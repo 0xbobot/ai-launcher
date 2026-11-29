@@ -23,9 +23,16 @@ import kotlin.random.Random
  * ① 纵向暖灰渐变 ② 顶部柔和暖光晕 ③ 极淡颗粒（均匀 ±28、平铺、深色 5% / 浅色 8%）。
  * 主题感知（跟随深/浅切换），只做背景层——调用点把原 `.background(...)` 换成
  * 本修饰符即可，布局/内容/交互/文字颜色一律不动。
+ * 半透明（2026-11-29）：`alpha` 默认 1f（不透明；设置页沿用）。应用中心抽屉
+ * 传 [AppCenterBackgroundAlpha]——回桌面白闪：系统手势窗口恢复约 130ms 里
+ * 首页要透出来，纹理层本身即唯一遮罩；外层 FullAppsOverlay 的实底随之去掉，
+ * 否则两层叠加盖住首页。
  */
+/** 应用中心抽屉背景不透明度：0.8——首页透 20% 出来，应用名/图标/字母导航仍清晰可读；不是 1（不透）也不是 0（抽屉像没打开）。 */
+const val AppCenterBackgroundAlpha = 0.8f
+
 @Composable
-fun Modifier.pageTextureBackground(): Modifier {
+fun Modifier.pageTextureBackground(alpha: Float = 1f): Modifier {
     val isDark = AILauncherColors.current.isDark
     // 深色按原型值（顶 #211E1A → 底 #0A0A0B，平均亮度与原 Background #1A1815 相当）；
     // 浅色同一结构换浅暖灰系（顶略暖亮 → 底主题暖灰，平均 ≈ 原 #F4F2EE，卡片/文字对比度不动）。
@@ -48,8 +55,11 @@ fun Modifier.pageTextureBackground(): Modifier {
         )
     }
     return this.drawBehind {
-        // ① 纵向暖灰渐变（不透明底，盖住旧实底色）。
-        drawRect(brush = Brush.verticalGradient(listOf(gradientTop, gradientBottom)))
+        // ① 纵向暖灰渐变（alpha = 1 时是不透明底；应用中心抽屉 alpha 0.8，首页透 20%）。
+        drawRect(
+            brush = Brush.verticalGradient(listOf(gradientTop, gradientBottom)),
+            alpha = alpha,
+        )
         // ② 顶部暖光晕（径向，中心在顶部中点，半径约 0.8 倍宽，向下淡出）。
         drawRect(
             brush = Brush.radialGradient(
@@ -59,10 +69,11 @@ fun Modifier.pageTextureBackground(): Modifier {
                 ),
                 center = Offset(size.width * 0.5f, 0f),
                 radius = size.width * 0.8f,
-            )
+            ),
+            alpha = alpha,
         )
         // ③ 颗粒（平铺；深色约 5%、浅色约 8%——与原型同量级，浅色下细颗粒看得见）。
-        drawRect(brush = grainBrush, alpha = grainAlpha)
+        drawRect(brush = grainBrush, alpha = grainAlpha * alpha)
     }
 }
 

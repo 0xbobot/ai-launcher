@@ -1190,10 +1190,11 @@ private fun FullAppsOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            // v0.68.68：D3 用实底——半透明 GlassCardStrong 会让壁纸颜色透出来
-            //（深色横屏时最左侧蓝条）；AppCenterContent 自己有实底背景，
-            // 这里用实底确保边缘无缝
-            .background(AILauncherColors.current.Background)
+            // 2026-11-29 抽屉半透明（回桌面白闪）：外层不再铺实底——AppCenterContent
+            // 的纹理层本身就是唯一遮罩（alpha 0.8），首页透 20% 出来；这里再铺一层
+            // 实底会把首页盖住、回到不透明。v0.68.68 的实底是为了盖住半透明玻璃的
+            // 边缘色差（深色横屏最左侧蓝条）；现在整屏只有一层均匀半透明纹理，没有
+            // 两层接缝，蓝条的成因已不存在。
     ) {
         AppCenterContent(
             onOpenSettings = onOpenSettings,
