@@ -91,6 +91,9 @@ internal fun blindStartExcluded(
 fun HomeScreen(
     onOpenAppDrawer: () -> Unit,
     cleanHome: Boolean = true,
+    // D3 抽屉半透明（2026-11-29，Bob）：应用中心打开时 hero 与智能卡片藏起来，
+    // 只剩壁纸在半透明抽屉下面；D3 关闭时淡回。MainScreen 按 dockState 传。
+    hideHeroAndCards: Boolean = false,
     onBlindActiveChange: (Boolean) -> Unit = {},
     // v0.68.32：扇形选择状态上报 MainScreen（扇形绘制层级提到 Dock 之上）
     // v0.68.35：Selecting 自带动态段列表，不再传自定义标签
@@ -362,6 +365,9 @@ fun HomeScreen(
                 blindActive = blindActive,
                 // Stageshow 桌面优化 3.1：叠层里有一览卡时 hero 安静。
                 quietHero = quietHero,
+                // D3 抽屉半透明（2026-11-29，Bob）：应用中心打开时 hero 与
+                // 智能卡片全藏（目标 alpha 0），只剩壁纸在半透明抽屉下面。
+                hideHeroAndCards = hideHeroAndCards,
                 // 智能卡片（447）：叠层槽位——会行下方独立一段，无卡零高度，
                 // 输入态与简报一起淡出。
                 // 449/v1.2.2：包裹 Box 捕获叠层 boundsInRoot，供盲操手势仲裁

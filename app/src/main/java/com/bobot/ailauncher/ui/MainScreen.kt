@@ -383,6 +383,9 @@ private fun HomeHost(
         HomeScreen(
             onOpenAppDrawer = onOpenAppDrawer,
             cleanHome = dockState != DockState.D3,
+            // D3 抽屉半透明（2026-11-29，Bob）：应用中心打开时 hero 与智能卡片
+            // 藏起来，只剩壁纸在半透明抽屉下面；D3 关闭时淡回。
+            hideHeroAndCards = dockState == DockState.D3,
             onBlindActiveChange = { blindActive = it },
             // v0.68.32：扇形状态上报（顶层绘制）+ Dock 区高度（圆心钳制）
             // v0.68.42：上报全状态（Selecting/Dismissing）

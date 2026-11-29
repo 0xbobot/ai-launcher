@@ -84,6 +84,15 @@ import kotlin.math.roundToInt
 internal fun fanDimTargetAlpha(blindActive: Boolean): Float =
     if (blindActive) 0.3f else 1f
 
+/**
+ * D3 抽屉半透明（2026-11-29，Bob）：应用中心打开时 hero 与智能卡片要藏起来——
+ * 半透明抽屉下 hero 大时间与卡片会和应用列表叠在一起、屏幕上方很乱。
+ * 目标 0（完全不可见），D3 关闭时淡回；与扇形淡化同容器、同 180ms tween。
+ * hide 优先于 blindActive：D3 打开时即使扇形也在唤起，hero 也必须全藏、不是 0.3。
+ */
+internal fun heroCardsTargetAlpha(hideHeroAndCards: Boolean, blindActive: Boolean): Float =
+    if (hideHeroAndCards) 0f else fanDimTargetAlpha(blindActive)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PetZone(
@@ -104,6 +113,10 @@ fun PetZone(
     // 同目标透明度 0.3、同 180ms tween（MainScreen.kt v0.68.32 Dock 口径）。
     // 本区含杂志 hero 与智能卡片叠层，一起淡化；Dock 自有同款实现，不在本处。
     blindActive: Boolean = false,
+    // D3 抽屉半透明（2026-11-29，Bob）：应用中心打开时 hero 与智能卡片
+    // 藏起来（目标 alpha 0），只剩壁纸在半透明抽屉下面；D3 关闭时淡回。
+    // MainScreen 按 dockState 传（hideHeroAndCards = dockState == D3）。
+    hideHeroAndCards: Boolean = false,
     // Stageshow 桌面优化 3.1（Bob 2026-11-21 定）：安静版 hero——叠层
     // 里有一览卡时 hero 不讲简报标题、不讲时段句，卡片当主角；由
     // HomeScreen 按叠层卡片列表算好传进来（isQuietHero）。2026-11-24
@@ -287,14 +300,15 @@ fun PetZone(
         BriefingTextMode.FALLBACK_SCRIM -> AILauncherColors.current.Accent
     }
 
-    // 扇形淡化（Bob 2026-11-14 10:43）：与 Dock 同款 animateFloatAsState，
-    // 目标 0.3/1、tween(PetMotion.FadeHandoff)（180ms）。只做视觉淡化，
+    // 扇形淡化（Bob 2026-11-14 10:43）＋ D3 藏 hero/卡片（2026-11-29，Bob）：
+    // 与 Dock 同款 animateFloatAsState，tween(PetMotion.FadeHandoff)（180ms）。
+    // 目标：D3 打开时 0（hero 与卡片全藏），否则扇形唤起 0.3、平时 1。只做视觉淡化，
     // 不拦点按——扇形打开期间手势归盲操层（Selecting）/扇形自身层（Editing），
     // 与 Dock 同口径：alpha 本身不禁触，扇形收起后恢复。
-    val fanDimAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = fanDimTargetAlpha(blindActive),
+    val heroCardsAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = heroCardsTargetAlpha(hideHeroAndCards, blindActive),
         animationSpec = androidx.compose.animation.core.tween(PetMotion.FadeHandoff),
-        label = "fanDimAlpha",
+        label = "heroCardsAlpha",
     )
 
     // v0.68.44（Bob）：封面模式——杂志 hero + 紧凑条；TodaySection 只跑数据不上 UI
@@ -326,7 +340,7 @@ fun PetZone(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { alpha = fanDimAlpha }
+                .graphicsLayer { alpha = heroCardsAlpha }
                 .onGloballyPositioned { briefingColumnHPx = it.size.height }
         ) {
         // v0.68.101（D-1）：横屏输入态 hero 整体让位——横屏 IME 抬升后
