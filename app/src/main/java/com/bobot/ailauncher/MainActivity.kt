@@ -22,6 +22,7 @@ import com.bobot.ailauncher.core.brain.AiBrain
 import com.bobot.ailauncher.core.context.ContextEngine
 import com.bobot.ailauncher.core.event.EventBus
 import com.bobot.ailauncher.data.CapabilityRegistry
+import com.bobot.ailauncher.data.HomeRequest
 import com.bobot.ailauncher.data.NotificationRepository
 import com.bobot.ailauncher.data.OtaUpdater
 import com.bobot.ailauncher.data.SmartCardRepository
@@ -190,6 +191,11 @@ class MainActivity : FragmentActivity() {
         // v0.32.3：长按快捷方式"检查更新"
         if (intent.action == "com.bobot.ailauncher.CHECK_UPDATE") {
             checkUpdateNow()
+        } else if (intent.action == Intent.ACTION_MAIN) {
+            // Home 意图（底部上滑手势 / 点应用图标）：请求复位到桌面首页。
+            // 只判 ACTION_MAIN，不区分 CATEGORY_HOME / CATEGORY_LAUNCHER——
+            // 和 AOSP Launcher3 一致，两种情况都应回首页。
+            HomeRequest.request()
         }
         // 其他情况不做任何事：MainScreen 的 Compose 状态保持，避免"空页面"
     }

@@ -428,6 +428,17 @@ class BlindCaptureController(
     }
 
     /**
+     * Home 意图复位（底部上滑回桌面）：关掉扇形——编辑态清钉住并同步
+     * 双端状态，选中态走收起动画；与 Launcher3 onNewIntent 的
+     * closeOpenViews 同口径。直接改 MainScreen 侧的 blindFanState
+     * 会让这里的 tracking/triggered/editPinned 副本残留，必须经
+     * controller 关。
+     */
+    fun dismissForHomeReset() {
+        if (editPinned) exitEditMode() else dismissFan()
+    }
+
+    /**
      * v0.68.40：本次手势的扇形段 = 拍照（系统唯一预设）+ 快捷装备
      * （快捷段排序前 4，槽位顺序 下方1/上方1/下方2/上方2）。
      * 每次触发时读最新装备列表。

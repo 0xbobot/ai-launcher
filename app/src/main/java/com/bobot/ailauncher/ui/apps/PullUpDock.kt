@@ -285,6 +285,10 @@ fun PullUpDock(
     // 单元 Box 自身上报真实单元矩形；内容卸载（D3／意图态）时经
     // DisposableEffect 报 null。
     onDockUnitBoundsChange: (androidx.compose.ui.geometry.Rect?) -> Unit = {},
+    // Home 意图复位信号（MainScreen 的 HomeRequest 序号；0 为初始值、不动作）：
+    // 收到时关掉「为什么」底 sheet，与 Launcher3 onNewIntent 的
+    // closeOpenViews 同口径。
+    homeResetSignal: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -310,6 +314,10 @@ fun PullUpDock(
     // Dock 按当前钟点重算一次），再开说明页——说明的原因与显示的顺序同源。
     var whyTick by remember { mutableIntStateOf(0) }
     var showWhySheet by remember { mutableStateOf(false) }
+    // Home 意图复位：关掉「为什么」底 sheet
+    LaunchedEffect(homeResetSignal) {
+        if (homeResetSignal != 0L) showWhySheet = false
+    }
     // v0.20：智能排序开关（设置页可关）；key 里带上开关值，切换后返回即生效
     val smartSort = UiPrefs.getDockSmartSort(context)
     // v0.35.0：用户置顶——排最前（按用户自定义顺序），后面用智能排序补齐并去重

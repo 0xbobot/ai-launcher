@@ -26,7 +26,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -57,6 +59,7 @@ import com.bobot.ailauncher.data.AppCatalog
 import com.bobot.ailauncher.data.AppUsageTracker
 import com.bobot.ailauncher.data.CalendarRepository
 import com.bobot.ailauncher.data.HiddenApps
+import com.bobot.ailauncher.data.HomeRequest
 import com.bobot.ailauncher.data.InstalledApps
 import com.bobot.ailauncher.data.NotificationRepository
 import com.bobot.ailauncher.data.OtaUpdater
@@ -94,6 +97,26 @@ import com.bobot.ailauncher.ui.island.IslandToasts
  * - v0.16：首页上滑直达 D3「应用中心」，不再经 D1；隐藏的唯一入口是 D1 右滑+确认框
  * - NavHost 只剩 "home" 和 "settings"（应用中心的齿轮进入）
  */
+
+/**
+ * Home 意图复位决策（纯函数，JVM 单测锁死）：给定当前路由与 Dock 档位，
+ * 算出复位动作。popToHome 只在当前不在 home 路由时真；dockTarget 只在
+ * D3（应用中心）时给记住的档位，其余档位不动。
+ */
+internal data class HomeResetAction(
+    val popToHome: Boolean,
+    val dockTarget: DockState?,
+)
+
+internal fun homeResetAction(
+    currentRoute: String?,
+    dockState: DockState,
+    rememberedDock: DockState,
+): HomeResetAction = HomeResetAction(
+    popToHome = currentRoute != "home",
+    dockTarget = if (dockState == DockState.D3) rememberedDock else null,
+)
+
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
@@ -126,6 +149,25 @@ fun MainScreen() {
             dockState = target
         }
         // 首页：不做事（消费掉返回键）
+    }
+    // Home 意图复位（底部上滑手势 / 点应用图标回桌面）：系统把 Home 意图
+    // 发给 singleTask 的 MainActivity，走 onNewIntent → HomeRequest；
+    // 这里收到序号变化就复位到首页——路由回 home、D3 回记住档、收键盘。
+    // 不加任何手势检测、不碰豁免区（和 AOSP Launcher3 onNewIntent 的
+    // closeOpenViews + goToState(NORMAL) 同口径）；已在首页时三个动作
+    // 都是空操作。浮层（盲操扇形、「为什么」底 sheet）由 HomeHost /
+    // PullUpDock 各自接同一信号关掉。
+    val homeRequest by HomeRequest.requests.collectAsState()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(homeRequest) {
+        if (homeRequest == 0L) return@LaunchedEffect
+        val remembered = if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1
+        val action = homeResetAction(currentRoute, dockState, remembered)
+        if (action.popToHome) navController.popBackStack("home", inclusive = false)
+        if (action.dockTarget != null) dockState = action.dockTarget
+        focusManager.clearFocus()
+        keyboardController?.hide()
     }
     // v0.15.1：Dock 状态机统一出口
     // - 记住行数：D1 提拉→D2 时记 2，D2 提拉→D1 时记 1
@@ -166,6 +208,7 @@ fun MainScreen() {
         composable("home") {
             HomeHost(
                 dockState = effectiveDockState,
+                homeResetSignal = homeRequest,
                 // v0.57.0：Dock 隐藏时上滑 → 先叫回 Dock；否则上滑开 D3
                 onOpenAppDrawer = {
                     if (!dockVisible) setDockVisibleAndRestore(true)
@@ -196,7 +239,9 @@ private fun HomeHost(
     onOpenAppDrawer: () -> Unit,
     onStateChange: (DockState) -> Unit,
     onD3SwipeRight: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    // Home 意图复位信号（MainScreen 的 HomeRequest 序号；0 为初始值、不动作）
+    homeResetSignal: Long = 0L,
 ) {
     val context = LocalContext.current
     // OTA：每天最多自动检查一次，有新版写进 latestAvailable，升级卡
@@ -226,6 +271,16 @@ private fun HomeHost(
     var blindFanState by remember { mutableStateOf<BlindUiState>(BlindUiState.Hidden) }
     // v0.68.64：controller 引用（HomeScreen 上报；退出编辑态时调 exitEditMode 清钉住）
     var blindCtlRef by remember { mutableStateOf<BlindCaptureController?>(null) }
+    // Home 意图复位：关掉盲操扇形——经 controller 关（选中态走收起动画，
+    // 编辑态清钉住），直接改 blindFanState 会让 HomeScreen 侧的 controller
+    // 副本残留、下次左滑无反应。controller 在 HomeScreen 组合期就上报，
+    // 扇形能打开时引用一定已就绪。
+    LaunchedEffect(homeResetSignal) {
+        if (homeResetSignal == 0L) return@LaunchedEffect
+        if (blindFanState != BlindUiState.Hidden) {
+            blindCtlRef?.dismissForHomeReset()
+        }
+    }
     // v0.68.165（瘦条批）：Dock 精确 bounds（boundsInRoot）——供 HomeScreen
     // 盲操手势仲裁：Dock 区内起始手势不转发盲操；D3 时置 null（应用中心
     // 全屏自有手势层，HomeScreen 根手势本就接不到事件，null 更稳妥）。
@@ -326,6 +381,7 @@ private fun HomeHost(
             state = dockState,
             onStateChange = onStateChange,
             onD3SwipeRight = onD3SwipeRight,
+            homeResetSignal = homeResetSignal,
             modifier = Modifier.graphicsLayer { alpha = dockAlpha },
             // v0.68.169（盲操扇形找回）：Dock bounds 改由单元回调上报——
             // 旧外层 modifier 的 onGloballyPositioned 挂在 fillMaxSize 根上，
