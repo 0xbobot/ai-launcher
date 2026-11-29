@@ -126,6 +126,13 @@ fun MainScreen() {
     var dockState by remember {
         mutableStateOf(if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1)
     }
+    // 2026-11-29（580 闪）：Home 意图复位时 D3 瞬时退出，不走下滑＋淡出。
+    // 系统手势的窗口动画已经做过一次过渡，应用再补一段退出动画就是重复——
+    // 应用中心会在窗口恢复后又多亮一拍，看起来闪。标志与 dockState 在同一
+    // 次复位里一起变，D3 AnimatedVisibility 在可见性翻为 false 的那次组合
+    // 里读到它，这次退出走瞬时；300ms 后清掉（另见 goDock 进 D3 时清），
+    // 返回键／右滑／下滑退出 D3 恢复正常动画。
+    var instantD3Exit by remember { mutableStateOf(false) }
     // 400 Dock 不显示修复：状态兜底——Dock 开着（dockVisible=true）
     // 但状态卡在 Hidden 时，正常流程里没有任何入口能把它叫回来
     // （隐藏入口已删，首页上滑叫回只在 dockVisible=false 时触发），
@@ -165,9 +172,21 @@ fun MainScreen() {
         val remembered = if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1
         val action = homeResetAction(currentRoute, dockState, remembered)
         if (action.popToHome) navController.popBackStack("home", inclusive = false)
-        if (action.dockTarget != null) dockState = action.dockTarget
+        if (action.dockTarget != null) {
+            // 当前是 D3：这次退出走瞬时（与 dockState 同一次组合变化）。
+            instantD3Exit = true
+            dockState = action.dockTarget
+        }
         focusManager.clearFocus()
         keyboardController?.hide()
+    }
+    // 瞬时退出标志只活一拍：300ms 后清掉（MotionTokens.Short=120ms，
+    // 退出 spec 在可见性翻转那次组合已读走，清掉不影响已开始的退出）。
+    LaunchedEffect(instantD3Exit) {
+        if (instantD3Exit) {
+            delay(300)
+            instantD3Exit = false
+        }
     }
     // v0.15.1：Dock 状态机统一出口
     // - 记住行数：D1 提拉→D2 时记 2，D2 提拉→D1 时记 1
@@ -180,6 +199,9 @@ fun MainScreen() {
         val remembered =
             if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1
         var target = requested
+        // 再进 D3 时瞬时退出标志清掉——下次从 D3 正常退出（返回键／右滑）
+        // 恢复下滑＋淡出动画，不被上一次 Home 复位带走。
+        if (requested == DockState.D3) instantD3Exit = false
         if (fromD3SwipeRight && cur == DockState.D3) target = remembered
         if (cur == DockState.Hidden && target == DockState.D1) target = remembered
         if (cur == DockState.D1 && target == DockState.D2) UiPrefs.setDockRows(context, 2)
@@ -209,6 +231,7 @@ fun MainScreen() {
             HomeHost(
                 dockState = effectiveDockState,
                 homeResetSignal = homeRequest,
+                instantD3Exit = instantD3Exit,
                 // v0.57.0：Dock 隐藏时上滑 → 先叫回 Dock；否则上滑开 D3
                 onOpenAppDrawer = {
                     if (!dockVisible) setDockVisibleAndRestore(true)
@@ -242,6 +265,8 @@ private fun HomeHost(
     onOpenSettings: () -> Unit,
     // Home 意图复位信号（MainScreen 的 HomeRequest 序号；0 为初始值、不动作）
     homeResetSignal: Long = 0L,
+    // Home 意图复位时 D3 瞬时退出（MainScreen 的瞬时标志，只活一拍）
+    instantD3Exit: Boolean = false,
 ) {
     val context = LocalContext.current
     // OTA：每天最多自动检查一次，有新版写进 latestAvailable，升级卡
@@ -382,6 +407,7 @@ private fun HomeHost(
             onStateChange = onStateChange,
             onD3SwipeRight = onD3SwipeRight,
             homeResetSignal = homeResetSignal,
+            instantD3Exit = instantD3Exit,
             modifier = Modifier.graphicsLayer { alpha = dockAlpha },
             // v0.68.169（盲操扇形找回）：Dock bounds 改由单元回调上报——
             // 旧外层 modifier 的 onGloballyPositioned 挂在 fillMaxSize 根上，
