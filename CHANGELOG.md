@@ -10,6 +10,10 @@
 
 ---
 
+## v1.4.36（versionCode 580）— 2026-11-29
+
+上滑回桌面：Home 意图复位——Bob 2026-11-29 实拍：应用中心／设置页底部上滑没反应，只能一层一层返回。根因：底部上滑时系统确实把 Home 意图（ACTION_MAIN + CATEGORY_HOME）发给默认桌面 MainActivity（singleTask，走 onNewIntent），但 onNewIntent 除冒烟 extra 与 CHECK_UPDATE 外对 Home 意图什么都不做，NavHost 停在设置页、Dock 停在应用中心。修法按系统逻辑（不加手势接管）：onNewIntent 认 ACTION_MAIN → HomeRequest（MutableStateFlow 序号）→ MainScreen 复位（popBackStack("home")、D3 回记住档、收键盘）；「为什么」底 sheet 与盲操扇形一并关。单测：MainScreenHomeResetTest 5 项 + HomeRequestTest 1 项，分支 CI 全绿。真机验收：①应用中心打开时底部上滑直回首页；②设置页打开时底部上滑直回首页；③已在首页时底部上滑仍开 D3；④从别的 App 上滑回桌面仍是首页；⑤键盘弹着时底部上滑收键盘并回首页；⑥浮层打开时底部上滑浮层关掉并回首页。
+
 ## v1.4.35（versionCode 579）— 2026-11-27
 
 Bob 2026-11-27 15:21 实拍：日历卡底部两角各有一个三角尖——白色卡面以 20dp 圆角收边，但圆角下方各露一个尖朝下的三角阴影楔（裁图已验）。根因：卡片 SmartCardView 修饰链里 `.shadow(elevation = SmartCardLiftShadow 8.dp, shape = 20dp 圆角)`，阴影不跟圆角、尖角从圆角后露出来；Dock 全程没有 .shadow()、只靠玻璃本身，所以 Dock 没有三角尖。修法：按 Bob 定的方向，卡片改和 Dock 同口径——`.shadow()` 调用与 SmartCardLiftShadow 常量整条拿掉，圆角 20dp 不动，clip(shape)、glassSurface（uniformGlass=true、0.95 衬底）、.background(tint)、卡片布局、卡种、轮播、复盘一字不动；卡片靠玻璃本身（模糊＋0.95 衬底＋描边＋顶部亮边）立住。单测：SmartCardStageshowTest 抬起阴影断言改写为无阴影锁死（衬底三档 0.95＋常量已删靠编译），全量 @Test 1143 项，分支 CI 全绿。真机验收：①卡片底部两角不再有三角尖；②卡片仍靠玻璃立得住、与 Dock 同观感；③圆角 20dp 与卡片布局不变；④回归：Dock、hero、卡种、轮播、复盘、应用中心都不变。
