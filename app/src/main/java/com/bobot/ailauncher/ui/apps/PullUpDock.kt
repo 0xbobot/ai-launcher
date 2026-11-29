@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.drawable.Drawable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -290,12 +289,6 @@ fun PullUpDock(
     // 收到时关掉「为什么」底 sheet，与 Launcher3 onNewIntent 的
     // closeOpenViews 同口径。
     homeResetSignal: Long = 0L,
-    // Home 意图复位时 D3 瞬时退出（MainScreen 的瞬时标志，只活一拍）：
-    // 系统手势的窗口动画已经做过一次过渡，D3 再下滑＋淡出就是重复，
-    // 应用中心会在窗口恢复后又多亮一拍、看起来闪。标志与 dockState 在
-    // 同一次复位里一起变，退出 spec 在可见性翻为 false 的那次组合里
-    // 读取，这次退出走瞬时；标志清掉后，后续退出恢复正常动画。
-    instantD3Exit: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -797,7 +790,10 @@ fun PullUpDock(
             else slideInVertically(
                 animationSpec = PetMotion.DockTierOffset
             ) { it } + fadeIn(tween(PetMotion.FadeQuick)),
-            exit = if (instantD3Exit) ExitTransition.None else slideOutVertically(
+            // 2026-11-29（Bob）：D3 退出一律下滑＋淡出——返回键、右滑、
+            // 下滑、系统上滑回首页全都一致。581 的瞬时退出（Home 意图复位
+            // 时 ExitTransition.None）已删。
+            exit = slideOutVertically(
                 animationSpec = PetMotion.DockTierOffset
             ) { it } + fadeOut(tween(MotionTokens.Short)),
             label = "fullOverlay"
