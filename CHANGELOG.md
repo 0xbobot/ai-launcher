@@ -10,6 +10,10 @@
 
 ---
 
+## v1.4.37（versionCode 581）— 2026-11-29
+
+回桌面闪烁：Bob 2026-11-29 10:54 实拍：580 上应用中心底部上滑回桌面时会闪。根因：两段动画叠出来——系统手势的窗口动画（手指上滑时整个窗口缩小＋变暗）先跑，应用的 D3 退出（下滑＋120ms 淡出）后跑，应用中心在窗口恢复后又多亮一拍（亮度 58→146）。修法：Home 意图复位时 D3 瞬时退出（ExitTransition.None），不再下滑＋淡出；系统已做过一次过渡，应用不再重复。返回键／右滑／下滑退出 D3 保持原样。真机验收：应用中心底部上滑回桌面直接消失不再闪；返回键／右滑退出仍有下滑＋淡出；首页上滑进应用中心、设置页上滑回首页不变。
+
 ## v1.4.36（versionCode 580）— 2026-11-29
 
 上滑回桌面：Home 意图复位——Bob 2026-11-29 实拍：应用中心／设置页底部上滑没反应，只能一层一层返回。根因：底部上滑时系统确实把 Home 意图（ACTION_MAIN + CATEGORY_HOME）发给默认桌面 MainActivity（singleTask，走 onNewIntent），但 onNewIntent 除冒烟 extra 与 CHECK_UPDATE 外对 Home 意图什么都不做，NavHost 停在设置页、Dock 停在应用中心。修法按系统逻辑（不加手势接管）：onNewIntent 认 ACTION_MAIN → HomeRequest（MutableStateFlow 序号）→ MainScreen 复位（popBackStack("home")、D3 回记住档、收键盘）；「为什么」底 sheet 与盲操扇形一并关。单测：MainScreenHomeResetTest 5 项 + HomeRequestTest 1 项，分支 CI 全绿。真机验收：①应用中心打开时底部上滑直回首页；②设置页打开时底部上滑直回首页；③已在首页时底部上滑仍开 D3；④从别的 App 上滑回桌面仍是首页；⑤键盘弹着时底部上滑收键盘并回首页；⑥浮层打开时底部上滑浮层关掉并回首页。
