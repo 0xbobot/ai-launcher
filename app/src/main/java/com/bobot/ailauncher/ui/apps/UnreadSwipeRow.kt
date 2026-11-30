@@ -150,11 +150,14 @@ internal fun ClearableUnreadRow(
     val swipeEnabled = enabled || onDisableNotifications != null
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
-    // 拖动时 snap 跟手（1:1），松手 spring 弹回原位。
+    // 拖动时 snap 跟手（1:1），松手 spring 回原位。松手回弹不反弹
+    //（2026-11-30，Bob）：阻尼改 NoBouncy——行内容本身不位移、只淡化，
+    // 弹簧冲过头只会让白卡片显隐进度回升、松手后又闪出来一次（Bob 录像
+    // 5.37→5.40、7.83→7.87 秒量到），没有任何好处；单调回 0，卡片一次淡出。
     val animatedOffset by animateFloatAsState(
         targetValue = dragOffset,
         animationSpec = if (isDragging) snap() else spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "unreadSwipeOffset"
