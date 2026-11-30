@@ -763,6 +763,17 @@ internal fun AppRail(
 }
 
 /**
+ * rail 字形共用描边：五处 glyph（房子／星星／眼睛／收纳盒／信封）同款细描边——
+ * 宽 = 字宽 8%，圆头圆角；各 glyph 注释里的“同款”此前是各自重复写。
+ * EyeOffGlyph 原先只写 cap 不写 join；oval/circle/line 没有接缝，join
+ * 不影响外观，统一后视觉不变。
+ */
+private fun railGlyphStrokeWidth(w: Float): Float = w * 0.08f
+
+private fun railGlyphStroke(w: Float): Stroke =
+    Stroke(width = railGlyphStrokeWidth(w), cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+/**
  * v0.68.8（Bob）：线条风星星——与房子同款细描边+圆角，和字母统一。
  */
 @Composable
@@ -773,7 +784,6 @@ private fun StarGlyph(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = w * 0.08f
         val cx = w * 0.5f
         val cy = h * 0.52f
         val outerR = w * 0.42f
@@ -791,11 +801,7 @@ private fun StarGlyph(
         drawPath(
             path = path,
             color = color,
-            style = Stroke(
-                width = stroke,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+            style = railGlyphStroke(w)
         )
     }
 }
@@ -811,8 +817,7 @@ private fun EyeOffGlyph(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = w * 0.08f
-        val style = Stroke(width = stroke, cap = StrokeCap.Round)
+        val style = railGlyphStroke(w)
         // 眼睛轮廓
         drawOval(
             color = color,
@@ -832,7 +837,7 @@ private fun EyeOffGlyph(
             color = color,
             start = Offset(w * 0.16f, h * 0.80f),
             end = Offset(w * 0.84f, h * 0.20f),
-            strokeWidth = stroke,
+            strokeWidth = railGlyphStrokeWidth(w),
             cap = StrokeCap.Round
         )
     }
@@ -850,8 +855,7 @@ private fun FoldGlyph(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = w * 0.08f
-        val style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val style = railGlyphStroke(w)
         // 盖：略宽于盒身的顶条
         drawRoundRect(
             color = color,
@@ -873,7 +877,7 @@ private fun FoldGlyph(
             color = color,
             start = Offset(w * 0.35f, h * 0.59f),
             end = Offset(w * 0.65f, h * 0.59f),
-            strokeWidth = stroke,
+            strokeWidth = railGlyphStrokeWidth(w),
             cap = StrokeCap.Round
         )
     }
@@ -896,8 +900,7 @@ internal fun UnreadGlyph(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = w * 0.08f
-        val style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val style = railGlyphStroke(w)
         // 信封外框
         drawRoundRect(
             color = color,
@@ -911,14 +914,14 @@ internal fun UnreadGlyph(
             color = color,
             start = Offset(w * 0.08f, h * 0.14f),
             end = Offset(w * 0.50f, h * 0.56f),
-            strokeWidth = stroke,
+            strokeWidth = railGlyphStrokeWidth(w),
             cap = StrokeCap.Round
         )
         drawLine(
             color = color,
             start = Offset(w * 0.92f, h * 0.14f),
             end = Offset(w * 0.50f, h * 0.56f),
-            strokeWidth = stroke,
+            strokeWidth = railGlyphStrokeWidth(w),
             cap = StrokeCap.Round
         )
     }
@@ -935,7 +938,6 @@ fun HouseGlyph(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = w * 0.08f
         val roofY = h * 0.44f
         val peakY = h * 0.14f
         val bodyBottom = h * 0.88f
@@ -959,11 +961,7 @@ fun HouseGlyph(
         drawPath(
             path = path,
             color = color,
-            style = Stroke(
-                width = stroke,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+            style = railGlyphStroke(w)
         )
     }
 }
