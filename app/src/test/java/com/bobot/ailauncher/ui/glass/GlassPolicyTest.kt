@@ -410,6 +410,9 @@ class GlassPolicyTest {
             tintAlpha = 0.95f
         )
         assertTrue("578 diff $diff must be <= 12", diff <= 12f)
-        assertTrue("578 show-through must be 5%", 1f - 0.95f == 0.05f)
+        // 透光＝1－衬底：578 的 0.95 只透 5%，本批的 0.60 透 40%（8 倍）。
+        // Float 减法不精确，用容差比，不用 ==。
+        assertEquals(0.05f, 1f - 0.95f, 0.001f)
+        assertEquals(0.40f, 1f - 0.60f, 0.001f)
     }
 }
