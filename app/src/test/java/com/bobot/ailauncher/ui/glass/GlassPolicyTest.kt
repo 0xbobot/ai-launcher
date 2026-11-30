@@ -376,8 +376,10 @@ class GlassPolicyTest {
     fun `card glass edge residual is within the no-rectangle criterion`() {
         // 方框不回来的判据（GlassPolicy.cardGlassEdgeResidual 的 KDoc）：
         // 高反差壁纸（暗红 82 → 粉红椭圆 230，边高 148）下卡面亮度差 ≤ 12
-        // 且最大局部斜率 ≤ 0.40/dp。本批（模糊 80dp＋衬底 0.60）：
-        // 亮度差约 10.5、斜率约 0.30/dp，均在判据内；透光 40%（578 只有 5%）。
+        // 且最大局部斜率 ≤ 0.40/dp。这是 587 的参数组合（模糊 80dp＋衬底
+        // 0.60），作为一维台阶模型的回归参照保留——注意 sigma 取名义值，
+        // 22:04 实测有效模糊 ≈ 0，故它不是真机渲染值；窄物体改走
+        // cardGlassObjectResidual（见下）。
         val (diff, slope) = GlassPolicy.cardGlassEdgeResidual(
             blurRadiusDp = 80f,
             tintAlpha = 0.60f
@@ -403,16 +405,110 @@ class GlassPolicyTest {
 
     @Test
     fun `578 opaque tier residual is tiny but opaque`() {
-        // 578（衬底 0.95）的残差确实很小（约 4），但透光只有 5%——
-        // 这正是本批要改掉的：靠不透明压住方框，玻璃味没了。
+        // 578（衬底 0.95）的残差确实很小（约 4），但透光只有 5%。
+        // 第五十八批注：587（衬底 0.60）想靠透光 40% 换玻璃味，结果教堂
+        // 藏不住——22:04 实测有效模糊 ≈ 0，衬底才是工作的杠杆；本批衬底
+        // 回到 0.90（透光约 10%），不是回到 578 的 0.95：0.90 已够把教堂
+        // 残差压到目标内（见 cardGlassObjectResidual 验算），多留 5% 透光。
         val (diff, _) = GlassPolicy.cardGlassEdgeResidual(
             blurRadiusDp = 26f,
             tintAlpha = 0.95f
         )
         assertTrue("578 diff $diff must be <= 12", diff <= 12f)
-        // 透光＝1－衬底：578 的 0.95 只透 5%，本批的 0.60 透 40%（8 倍）。
+        // 透光＝1－衬底：578 的 0.95 只透 5%，本批的 0.90 透 10%。
         // Float 减法不精确，用容差比，不用 ==。
         assertEquals(0.05f, 1f - 0.95f, 0.001f)
-        assertEquals(0.40f, 1f - 0.60f, 0.001f)
+        assertEquals(0.10f, 1f - 0.90f, 0.001f)
+    }
+
+    // ---- 二维独立物体残差（第五十八批，Bob 2026-11-30 22:04 实拍） ----
+
+    @Test
+    fun `object residual tower at tint 060 matches the screenshot`() {
+        // 22:04 图实测：塔身 35 图像像素宽 ≈ 16dp、与雪地对比 +110；
+        // 衬底 0.60＋有效模糊 0（实测）→ 卡面 +41，实测 +40，模型与真机吻合。
+        // 这是本批的基线：模糊没起作用，衬底才是工作的杠杆。
+        val residual = GlassPolicy.cardGlassObjectResidual(
+            effectiveBlurDp = GlassPolicy.CARD_GLASS_MEASURED_EFFECTIVE_BLUR_DP,
+            tintAlpha = 0.60f,
+            objectWidthDp = 16f,
+            objectContrast = 110f
+        )
+        assertEquals(41f, residual, 2f)
+    }
+
+    @Test
+    fun `object residual tower at tint 090 is about ten`() {
+        // 本批（衬底 0.90＋有效模糊 0）：塔身残差约 +10，形状基本看不出来；
+        // 透光 (1-0.90)×(1-0.07) ≈ 0.093。
+        val residual = GlassPolicy.cardGlassObjectResidual(
+            effectiveBlurDp = GlassPolicy.CARD_GLASS_MEASURED_EFFECTIVE_BLUR_DP,
+            tintAlpha = 0.90f,
+            objectWidthDp = 16f,
+            objectContrast = 110f
+        )
+        assertEquals(10f, residual, 2f)
+        assertTrue("tower residual $residual must be < 12", residual < 12f)
+    }
+
+    @Test
+    fun `object residual trunk at tint 090 is about minus six`() {
+        // 树干 10–20px 宽 ≈ 6dp、对比 −65：衬底 0.60 时残差 −24（实测 −23），
+        // 衬底 0.90 时约 −6。
+        val at060 = GlassPolicy.cardGlassObjectResidual(
+            effectiveBlurDp = GlassPolicy.CARD_GLASS_MEASURED_EFFECTIVE_BLUR_DP,
+            tintAlpha = 0.60f,
+            objectWidthDp = 6f,
+            objectContrast = -65f
+        )
+        assertEquals(-24f, at060, 2f)
+        val at090 = GlassPolicy.cardGlassObjectResidual(
+            effectiveBlurDp = GlassPolicy.CARD_GLASS_MEASURED_EFFECTIVE_BLUR_DP,
+            tintAlpha = 0.90f,
+            objectWidthDp = 6f,
+            objectContrast = -65f
+        )
+        assertEquals(-6f, at090, 2f)
+    }
+
+    @Test
+    fun `object residual nominal blur 80 would have hidden the tower`() {
+        // 反事实：若名义模糊 80dp 真落到屏上，塔身在衬底 0.60 下只剩约 +3，
+        // 587 本该是干净的；实测 +40 证实模糊没起作用——缺的是模糊，不是衬底。
+        val residual = GlassPolicy.cardGlassObjectResidual(
+            effectiveBlurDp = 80f,
+            tintAlpha = 0.60f,
+            objectWidthDp = 16f,
+            objectContrast = 110f
+        )
+        assertEquals(3f, residual, 1.5f)
+    }
+
+    @Test
+    fun `object residual zero blur is the conservative case`() {
+        // 有效模糊 0 时残留比例为 1（最大）；任何正模糊只会减小残差。
+        // 塔身在衬底 0.90 下：模糊 0 → +10，模糊 5dp → 更小。
+        val atZero = GlassPolicy.cardGlassObjectResidual(
+            effectiveBlurDp = 0f, tintAlpha = 0.90f,
+            objectWidthDp = 16f, objectContrast = 110f
+        )
+        val atFive = GlassPolicy.cardGlassObjectResidual(
+            effectiveBlurDp = 5f, tintAlpha = 0.90f,
+            objectWidthDp = 16f, objectContrast = 110f
+        )
+        assertTrue("blur 5 must beat blur 0: $atFive < $atZero", atFive < atZero)
+        assertEquals(10f, atZero, 1f)
+    }
+
+    @Test
+    fun `tint 090 brings card stddev to about three`() {
+        // 22:04 图无文字带标准差 11.7（教堂残差）；衬底 0.60→0.90 后
+        // 壁纸贡献按透光比缩放：(1-0.90)×(1-0.07) / ((1-0.60)×(1-0.07))
+        // = 0.10/0.40 = 0.25，标准差 11.7×0.25 ≈ 2.9，回到参照图 ~3 的水平。
+        // （33.4 是整卡含黑字的标准差，文字本就该锐利，不列入此判据。）
+        val ratio = (1f - 0.90f) / (1f - 0.60f)
+        val predicted = 11.7f * ratio
+        assertEquals(2.9f, predicted, 0.5f)
+        assertTrue("predicted stddev $predicted must be <= 3.5", predicted <= 3.5f)
     }
 }

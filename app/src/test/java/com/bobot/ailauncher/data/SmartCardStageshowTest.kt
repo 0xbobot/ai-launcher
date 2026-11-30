@@ -48,11 +48,11 @@ class SmartCardStageshowTest {
 
     @Test
     fun cardStandsOnGlassOnly_noLiftShadow() {
-        // 阴影拿掉后卡片靠玻璃本身立住：衬底全档 0.60（第五十七批），三档同值；
+        // 阴影拿掉后卡片靠玻璃本身立住：衬底全档 0.90（第五十八批），三档同值；
         // 圆角 20dp 不动（见 SmartCardStack.kt SmartCardView 修饰链）。
         // .shadow() 调用与 SmartCardLiftShadow 常量已删，残留引用即编不过。
-        assertEquals(0.60f, smartCardTintAlpha(BackdropKind.TEXTURED), 0.001f)
-        assertEquals(0.60f, smartCardTintAlpha(BackdropKind.FLAT), 0.001f)
-        assertEquals(0.60f, smartCardTintAlpha(null), 0.001f)
+        assertEquals(0.90f, smartCardTintAlpha(BackdropKind.TEXTURED), 0.001f)
+        assertEquals(0.90f, smartCardTintAlpha(BackdropKind.FLAT), 0.001f)
+        assertEquals(0.90f, smartCardTintAlpha(null), 0.001f)
     }
 }
