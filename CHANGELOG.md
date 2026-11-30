@@ -10,6 +10,10 @@
 
 ---
 
+## v1.4.42（versionCode 586）— 2026-11-30
+
+未读行左右划松手回弹不反弹：白卡片一次淡出，不再闪回来。
+
 ## v1.4.41（versionCode 585）— 2026-11-30
 
 每日代码循环精简批：删掉 LlmRouter 里 6 周无人调用的 httpErrorText（与 extractHttpError 重复）；应用中心 rail 字母分组两处实现合为一处；五处 rail 图标描边共用同一份描边。无功能变化。
