@@ -456,16 +456,6 @@ object LlmRouter {
         null
     }
 
-    /** 把 HTTP 错误拼成 "状态码: 服务端 error.message" 的可读文案（body 已预读传入） */
-    private fun httpErrorText(code: Int, rawBody: String): String {
-        val serverMsg = try {
-            JSONObject(rawBody).optJSONObject("error")?.optString("message").orEmpty()
-        } catch (_: Exception) {
-            ""
-        }.ifBlank { rawBody.take(200).ifBlank { "请求被拒绝" } }
-        return "$code: $serverMsg".take(300)
-    }
-
     private val SYSTEM_PROMPT = """
         你是一个手机桌面助手的意图路由模块。用户说一句话，你判断它对应哪个能力。
         能力 id 列表：
