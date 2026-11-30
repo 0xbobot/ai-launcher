@@ -549,4 +549,62 @@ class GlassPolicyTest {
         assertEquals(2.9f, predicted, 0.5f)
         assertTrue("predicted stddev $predicted must be <= 3.5", predicted <= 3.5f)
     }
+
+    // ---- 第六十批：Dock 底边细带重定位 ----
+
+    @Test
+    fun `dock bottom edge residual zero blur returns full contrast`() {
+        // 23:06 图（589 上）实测：Dock 底边 y1987 一步跌 26.1（x100），
+        // 有效模糊约 0 时残留就是整条台阶——细带原样还在，589 修法无效。
+        val residual = GlassPolicy.dockBottomEdgeResidual(
+            edgeContrast = 26f, effectiveBlurDp = 0f, density = 2.625f
+        )
+        assertEquals(26f, residual, 0.5f)
+    }
+
+    @Test
+    fun `dock bottom edge residual nominal blur hides the band`() {
+        // Dock 名义模糊 26dp 若真落到屏上：1px 台阶被抹开到 ±26dp，
+        // 相邻 1px 只剩约 0.15，远低于可见阈值 3——细带消失。
+        // 这是「底边无细带」的判据：模糊落地 ⟺ 细带消失。
+        val residual = GlassPolicy.dockBottomEdgeResidual(
+            edgeContrast = 26f, effectiveBlurDp = 26f, density = 2.625f
+        )
+        assertTrue("nominal blur must hide the band: $residual < 3", residual < 3f)
+    }
+
+    @Test
+    fun `dock bottom edge residual one dp blur still visible`() {
+        // 1dp 有效模糊只把 26 的台阶压到约 3.9，仍在可见阈值之上——
+        // 589 前后细带幅值 26 分文不动，说明 Dock 的有效模糊远小于 1dp，
+        // 不是「模糊弱了一点」，是基本没落地。
+        val residual = GlassPolicy.dockBottomEdgeResidual(
+            edgeContrast = 26f, effectiveBlurDp = 1f, density = 2.625f
+        )
+        assertTrue("1dp blur must still show the band: $residual >= 3", residual >= 3f)
+    }
+
+    @Test
+    fun `separate blur saturation only for dock`() {
+        // 拆链路只给 Dock（dockLight 非空）；卡片（dockLight 为空）保持
+        // 链式原样，一字不动。
+        assertTrue(GlassPolicy.useSeparateBlurSaturation(hasDockLight = true))
+        assertFalse(GlassPolicy.useSeparateBlurSaturation(hasDockLight = false))
+    }
+
+    @Test
+    fun `uniform glass skips sharp refraction`() {
+        // uniformGlass=true 时锐利层必须跳过（589 的开关本身没坏——
+        // 23:06 图上细带还在，错的是归因不是开关）。
+        assertFalse(
+            GlassPolicy.useSharpRefraction(
+                GlassTier.STRONG, shaderAvailable = true, uniformGlass = true
+            )
+        )
+        assertTrue(
+            GlassPolicy.useSharpRefraction(
+                GlassTier.STRONG, shaderAvailable = true, uniformGlass = false
+            )
+        )
+    }
 }

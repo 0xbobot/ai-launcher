@@ -133,6 +133,18 @@ object GlassPolicy {
         tier == GlassTier.STRONG && shaderAvailable && !uniformGlass
 
     /**
+     * Dock 是否走拆链模糊（第六十批）：Dock（dockLight 非空）走拆链——
+     * 饱和在 record 期经 saveLayer 落到壁纸上、模糊走单一 renderEffect，
+     * 不经过 createChainEffect；卡片（dockLight 为空）保持链式原样。
+     * 589 称细带是 AGSL 锐利层画的，但 23:06 图（589 上）证明跳过锐利层
+     * 后细带原样还在——锐利层不是来源。真因是壁纸自己的锐边透过玻璃显
+     * 出来，而玻璃的模糊在真机上约等于 0（588 实测）；链式效果是唯一
+     * 「双效果合一」的构造、单独的 shader 单效果工作正常，拆链是针对
+     * 该可疑点的修法。若拆链后模糊仍不落地，下一步查驱动对模糊半径的钳制。
+     */
+    fun useSeparateBlurSaturation(hasDockLight: Boolean): Boolean = hasDockLight
+
+    /**
      * 饱和颜色矩阵（4×5 行主序，Compose ColorMatrix 布局）。
      * 亮度权重取 0.213/0.715/0.072（与 Android ColorMatrix.setSaturation 同口径）。
      * s=1 恒等；s=0 全灰；s=1.35 即文档的「增色 135%」。
@@ -475,6 +487,33 @@ object GlassPolicy {
         val showThrough = (1.0 - tintAlpha.toDouble()).coerceIn(0.0, 1.0) *
             (1.0 - glassTintAlpha.toDouble()).coerceIn(0.0, 1.0)
         return (objectContrast.toDouble() * blurFactor * showThrough).toFloat()
+    }
+
+    /**
+     * Dock 底边细带残留模型（纯函数，第六十批）：壁纸一条 1px 锐边
+     * （台阶高 edgeContrast，屏上实测值，已含衬底与 dockLight 的稀释）
+     * 被高斯模糊（sigma = effectiveBlurDp）抹开后，相邻 1px 的残留台阶：
+     * residual = edgeContrast × (2Φ(0.5px/σ) − 1)，σ=0 时为 edgeContrast。
+     * density 为屏幕密度（0.5px 换算成 dp 用）。
+     *
+     * 验算（Bob 23:06 图，589 上，雪地壁纸，Dock 底边 y1987）：
+     * 台阶 26（x100 处跌 26.1）：有效模糊 0 → 26（细带原样在，与实测
+     * 一致）；名义模糊 26dp → 约 0.15（<3，不可见，细带消失）；
+     * 有效模糊 1dp → 约 3.9（仍可见）。589 前后细带幅值 26 分文不动，
+     * 说明 Dock 的有效模糊远小于 1dp、基本没落地——不是「弱了一点」。
+     * 本模型是「底边无细带」的判据：模糊落地 ⟺ 细带消失。
+     */
+    fun dockBottomEdgeResidual(
+        edgeContrast: Float,
+        effectiveBlurDp: Float,
+        density: Float,
+    ): Float {
+        val sigma = effectiveBlurDp.toDouble().coerceAtLeast(0.0)
+        if (sigma <= 0.0) return edgeContrast
+        val halfPxDp = 0.5 / density.toDouble()
+        val blurFactor = (normalCdf(halfPxDp / sigma) - normalCdf(-halfPxDp / sigma))
+            .coerceIn(0.0, 1.0)
+        return (edgeContrast.toDouble() * blurFactor).toFloat()
     }
 
     /**

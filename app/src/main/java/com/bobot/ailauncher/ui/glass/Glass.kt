@@ -23,16 +23,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ColorMatrixColorFilter as ComposeColorMatrixColorFilter
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -280,6 +285,13 @@ private fun createBlurSaturationEffect(blurPx: Float, saturation: Float): Render
     return PlatformRenderEffect.createChainEffect(blurEffect, satEffect).asComposeRenderEffect()
 }
 
+/** 单一模糊效果（平台 RenderEffect）：不串联饱和，供 Dock 拆链路用。 */
+@RequiresApi(GlassPolicy.API_RENDER_EFFECT)
+private fun createBlurEffect(blurPx: Float): RenderEffect =
+    PlatformRenderEffect.createBlurEffect(
+        blurPx, blurPx, PlatformShader.TileMode.DECAL
+    ).asComposeRenderEffect()
+
 /** 强玻璃 AGSL 效果（平台 RuntimeShader）：uContent 为输入纹理 uniform 名。 */
 @RequiresApi(GlassPolicy.API_RUNTIME_SHADER)
 private fun createShaderEffect(shader: android.graphics.RuntimeShader): RenderEffect =
@@ -338,9 +350,24 @@ private fun glassDraw(
     // 效果链走平台 RenderEffect + asComposeRenderEffect 桥（Compose 1.7.5 未公开
     // compose 版 ChainEffect/RuntimeShaderEffect 包装类）；本函数只在玻璃档组合，
     // 档位判定已保证 SDK ≥ 31（强档 ≥ 33），平台调用点另有显式 SDK 守卫。
-    val blurSatEffect = remember(params, composeDensity) {
+    // 第六十批（Dock 底边细带重定位）：Dock（dockLight 非空）走拆链模糊——
+    // 饱和在 record 期经 saveLayer 落到壁纸上、模糊走单一 renderEffect，
+    // 不经过 createChainEffect；卡片（dockLight 为空）保持链式原样、一字不动。
+    // 589 称细带是 AGSL 锐利层画的，但 23:06 图（589 上）证明跳过锐利层
+    // 后细带原样还在——锐利层不是来源。真因是壁纸自己的锐边（雪地前景
+    // 暗区／阴影边界，y1987、x100–500）透过玻璃显出来，而玻璃的模糊在
+    // 真机上约等于 0（588 实测有效 sigma 约 0–3.5dp，名义 80/26dp）。
+    // 链式效果是唯一「双效果合一」的构造，单独的 AGSL shader（单效果）
+    // 工作正常；拆链是针对该可疑点的修法。若拆链后模糊仍不落地，下一步
+    // 查驱动对模糊半径的钳制（见 GlassPolicy.dockBottomEdgeResidual）。
+    val separateBlurSaturation = GlassPolicy.useSeparateBlurSaturation(dockLight != null)
+    val blurSatEffect = remember(params, composeDensity, separateBlurSaturation) {
         if (Build.VERSION.SDK_INT >= GlassPolicy.API_RENDER_EFFECT) {
-            createBlurSaturationEffect(params.blurRadiusDp * composeDensity, params.saturation)
+            if (separateBlurSaturation) {
+                createBlurEffect(params.blurRadiusDp * composeDensity)
+            } else {
+                createBlurSaturationEffect(params.blurRadiusDp * composeDensity, params.saturation)
+            }
         } else {
             null
         }
@@ -402,8 +429,38 @@ private fun glassDraw(
                 cache.height = ph
                 val recordSize = IntSize(pw, ph)
                 patchBlur.record(recordSize) {
+                    // 拆链路的饱和在这里落：record 期经 saveLayer 把饱和矩阵
+                    // 画到壁纸上（GraphicsLayer 没有 colorFilter 属性，不走图层；
+                    // 也不走链式 RenderEffect）。顺序与链式路相同（先饱和、后
+                    // 模糊——模糊在绘制期经 renderEffect）。save 与 restore 分
+                    // 开写（各一次 drawIntoCanvas），中间的壁纸绘制直接走
+                    // DrawScope，不在 Canvas lambda 里嵌套调 DrawScope 方法。
+                    // 暖核在 restore 之后（只饱和壁纸，暖核是光效不是壁纸内容；
+                    // 与链式路相比暖核少一次 1.45× 增色，肉眼不可辨）。
+                    if (separateBlurSaturation) {
+                        drawIntoCanvas { canvas ->
+                            canvas.saveLayer(
+                                Rect(
+                                    0f, 0f,
+                                    recordSize.width.toFloat(), recordSize.height.toFloat()
+                                ),
+                                Paint().apply {
+                                    colorFilter = ComposeColorMatrixColorFilter(
+                                        ColorMatrix(
+                                            GlassPolicy.saturationMatrix(params.saturation)
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
                     withTransform({ translate(margin - relX.toFloat(), margin - relY.toFloat()) }) {
                         drawLayer(backdrop)
+                    }
+                    if (separateBlurSaturation) {
+                        drawIntoCanvas { canvas ->
+                            canvas.restore()
+                        }
                     }
                     // 玻璃质感 v2 暖核沉底：画进模糊补丁、随补丁一起被模糊 =
                     // 透过毛玻璃看的体内暖光（mock：中心 57% 宽、20% 高处、暖色、
