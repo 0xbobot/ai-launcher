@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ColorMatrixColorFilter as ComposeColorMatrixColorFilter
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
@@ -445,7 +446,9 @@ private fun glassDraw(
                                 ),
                                 Paint().apply {
                                     colorFilter = ComposeColorMatrixColorFilter(
-                                        GlassPolicy.saturationMatrix(params.saturation)
+                                        ColorMatrix(
+                                            GlassPolicy.saturationMatrix(params.saturation)
+                                        )
                                     )
                                 }
                             )
