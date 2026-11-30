@@ -428,35 +428,35 @@ private fun glassDraw(
                 cache.height = ph
                 val recordSize = IntSize(pw, ph)
                 patchBlur.record(recordSize) {
+                    // 拆链路的饱和在这里落：record 期经 saveLayer 把饱和矩阵
+                    // 画到壁纸上（GraphicsLayer 没有 colorFilter 属性，不走图层；
+                    // 也不走链式 RenderEffect）。顺序与链式路相同（先饱和、后
+                    // 模糊——模糊在绘制期经 renderEffect）。save 与 restore 分
+                    // 开写（各一次 drawIntoCanvas），中间的壁纸绘制直接走
+                    // DrawScope，不在 Canvas lambda 里嵌套调 DrawScope 方法。
+                    // 暖核在 restore 之后（只饱和壁纸，暖核是光效不是壁纸内容；
+                    // 与链式路相比暖核少一次 1.45× 增色，肉眼不可辨）。
                     if (separateBlurSaturation) {
-                        // 拆链路的饱和在这里落：record 期经 saveLayer 把饱和
-                        // 矩阵画到壁纸上（GraphicsLayer 没有 colorFilter 属性，
-                        // 不走图层；也不走链式 RenderEffect）。顺序与链式路
-                        // 相同（先饱和、后模糊——模糊在绘制期经 renderEffect）。
-                        // 暖核在 saveLayer 之外（只饱和壁纸，暖核是光效不
-                        // 是壁纸内容；与链式路相比暖核少一次 1.45× 增色，
-                        // 肉眼不可辨）。
                         drawIntoCanvas { canvas ->
-                            val paint = Paint().apply {
-                                colorFilter = ComposeColorMatrixColorFilter(
-                                    GlassPolicy.saturationMatrix(params.saturation)
-                                )
-                            }
                             canvas.saveLayer(
                                 Rect(
                                     0f, 0f,
                                     recordSize.width.toFloat(), recordSize.height.toFloat()
                                 ),
-                                paint
+                                Paint().apply {
+                                    colorFilter = ComposeColorMatrixColorFilter(
+                                        GlassPolicy.saturationMatrix(params.saturation)
+                                    )
+                                }
                             )
-                            withTransform({ translate(margin - relX.toFloat(), margin - relY.toFloat()) }) {
-                                drawLayer(backdrop)
-                            }
-                            canvas.restore()
                         }
-                    } else {
-                        withTransform({ translate(margin - relX.toFloat(), margin - relY.toFloat()) }) {
-                            drawLayer(backdrop)
+                    }
+                    withTransform({ translate(margin - relX.toFloat(), margin - relY.toFloat()) }) {
+                        drawLayer(backdrop)
+                    }
+                    if (separateBlurSaturation) {
+                        drawIntoCanvas { canvas ->
+                            canvas.restore()
                         }
                     }
                     // 玻璃质感 v2 暖核沉底：画进模糊补丁、随补丁一起被模糊 =
