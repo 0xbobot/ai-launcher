@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorMatrixColorFilter as ComposeColorMatrixColorFilter
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -280,6 +281,13 @@ private fun createBlurSaturationEffect(blurPx: Float, saturation: Float): Render
     return PlatformRenderEffect.createChainEffect(blurEffect, satEffect).asComposeRenderEffect()
 }
 
+/** 单一模糊效果（平台 RenderEffect）：不串联饱和，供 Dock 拆链路用。 */
+@RequiresApi(GlassPolicy.API_RENDER_EFFECT)
+private fun createBlurEffect(blurPx: Float): RenderEffect =
+    PlatformRenderEffect.createBlurEffect(
+        blurPx, blurPx, PlatformShader.TileMode.DECAL
+    ).asComposeRenderEffect()
+
 /** 强玻璃 AGSL 效果（平台 RuntimeShader）：uContent 为输入纹理 uniform 名。 */
 @RequiresApi(GlassPolicy.API_RUNTIME_SHADER)
 private fun createShaderEffect(shader: android.graphics.RuntimeShader): RenderEffect =
@@ -338,9 +346,31 @@ private fun glassDraw(
     // 效果链走平台 RenderEffect + asComposeRenderEffect 桥（Compose 1.7.5 未公开
     // compose 版 ChainEffect/RuntimeShaderEffect 包装类）；本函数只在玻璃档组合，
     // 档位判定已保证 SDK ≥ 31（强档 ≥ 33），平台调用点另有显式 SDK 守卫。
-    val blurSatEffect = remember(params, composeDensity) {
+    // 第六十批（Dock 底边细带重定位）：Dock（dockLight 非空）走拆链模糊——
+    // 饱和走图层 colorFilter、模糊走单一 renderEffect，不经过
+    // createChainEffect；卡片（dockLight 为空）保持链式原样、一字不动。
+    // 589 称细带是 AGSL 锐利层画的，但 23:06 图（589 上）证明跳过锐利层
+    // 后细带原样还在——锐利层不是来源。真因是壁纸自己的锐边（雪地前景
+    // 暗区／阴影边界，y1987、x100–500）透过玻璃显出来，而玻璃的模糊在
+    // 真机上约等于 0（588 实测有效 sigma 约 0–3.5dp，名义 80/26dp）。
+    // 链式效果是唯一「双效果合一」的构造，单独的 AGSL shader（单效果）
+    // 工作正常；拆链是针对该可疑点的修法。若拆链后模糊仍不落地，下一步
+    // 查驱动对模糊半径的钳制（见 GlassPolicy.dockBottomEdgeResidual）。
+    val separateBlurSaturation = GlassPolicy.useSeparateBlurSaturation(dockLight != null)
+    val blurSatEffect = remember(params, composeDensity, separateBlurSaturation) {
         if (Build.VERSION.SDK_INT >= GlassPolicy.API_RENDER_EFFECT) {
-            createBlurSaturationEffect(params.blurRadiusDp * composeDensity, params.saturation)
+            if (separateBlurSaturation) {
+                createBlurEffect(params.blurRadiusDp * composeDensity)
+            } else {
+                createBlurSaturationEffect(params.blurRadiusDp * composeDensity, params.saturation)
+            }
+        } else {
+            null
+        }
+    }
+    val saturationFilter = remember(params, separateBlurSaturation) {
+        if (separateBlurSaturation) {
+            ComposeColorMatrixColorFilter(GlassPolicy.saturationMatrix(params.saturation))
         } else {
             null
         }
@@ -433,6 +463,9 @@ private fun glassDraw(
                 }
             }
             if (blurSatEffect != null) patchBlur.renderEffect = blurSatEffect
+            // 拆链路：饱和经图层 colorFilter 落到补丁上；链式路为 null
+            // （饱和已在链内，不重复施加）。
+            patchBlur.colorFilter = saturationFilter
             patchBlur.topLeft = IntOffset(-cache.margin, -cache.margin)
             // v0.68.96：外侧暗描边——线心压在几何边缘上，外半线落在玻璃之外，
             // 在亮背景上衬出切面轮廓（亮边在浅色场景里单独不够辨认）。
