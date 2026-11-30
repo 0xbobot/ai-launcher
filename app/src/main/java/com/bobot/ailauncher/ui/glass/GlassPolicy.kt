@@ -134,8 +134,8 @@ object GlassPolicy {
 
     /**
      * Dock 是否走拆链模糊（第六十批）：Dock（dockLight 非空）走拆链——
-     * 饱和经图层 colorFilter、模糊走单一 renderEffect，不经过
-     * createChainEffect；卡片（dockLight 为空）保持链式原样。
+     * 饱和在 record 期经 saveLayer 落到壁纸上、模糊走单一 renderEffect，
+     * 不经过 createChainEffect；卡片（dockLight 为空）保持链式原样。
      * 589 称细带是 AGSL 锐利层画的，但 23:06 图（589 上）证明跳过锐利层
      * 后细带原样还在——锐利层不是来源。真因是壁纸自己的锐边透过玻璃显
      * 出来，而玻璃的模糊在真机上约等于 0（588 实测）；链式效果是唯一

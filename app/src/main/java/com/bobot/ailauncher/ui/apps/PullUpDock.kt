@@ -601,8 +601,9 @@ fun PullUpDock(
                             // 而玻璃的模糊在真机上约等于 0（588 实测有效 sigma
                             // 约 0–3.5dp，名义 80/26dp），抹不开这条边。
                             // 均匀玻璃保留（锐利层本就不该画）；真正的修法在
-                            // Glass.kt：Dock 走拆链模糊（饱和走图层 colorFilter、
-                            // 模糊走单一 renderEffect，不经 createChainEffect），
+                            // Glass.kt：Dock 走拆链模糊（饱和在 record 期经
+                            // saveLayer 落到壁纸上、模糊走单一 renderEffect，
+                            // 不经 createChainEffect），
                             // 针对链式效果丢模糊这一可疑点。折射／镜面随锐利层
                             // 一起拿掉，对角／高光／出口／暖核（dockLight）保留，
                             // Dock 光影性格不动。
