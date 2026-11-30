@@ -413,6 +413,9 @@ object GlassPolicy {
      * 贴近参照图的自然饱和）；叠色 0.07、描边 0.14、顶部亮边 0.75 不动；
      * 无折射／无镜面／无边缘带（uniformGlass 已跳过 shader，这里再写 0，
      * 口径一致）。
+     * 第五十八批（2026-11-30 22:04 实拍）：名义 blur 80dp 在真机渲染里
+     * 约等于零（见 CARD_GLASS_MEASURED_EFFECTIVE_BLUR_DP），本批保留 80
+     * 不动——改它也是 unverified 猜测；藏教堂改走衬底 0.90。
      */
     fun cardGlassParams(): GlassParams = GlassParams(
         blurRadiusDp = 80f,
@@ -424,6 +427,55 @@ object GlassPolicy {
         bandDp = 0f,
         rimAlpha = 0.14f,
     )
+
+    /**
+     * 587 实测有效模糊（第五十八批，2026-11-30 22:04 Bob 真机截图逐像素验证）：
+     * 名义 blur 80dp，卡内塔身（35 图像像素宽、与雪地对比 +110）仍留 +40
+     * （衰减仅约 12%，真 80dp 高斯模糊应压到约 8% 即 +9）；树干（10–20px
+     * 宽、对比 −65）仍留 −23（衰减约 5%）。两处独立证据反推有效 sigma
+     * ≈ 0–5dp，与 0 一致。0 是保守取值：若实际有 5dp，真实残差只会比
+     * 按 0 算出的更小。Android 文档确认 RenderEffect 均匀模糊半径无上限，
+     * 不是 API 封顶；机制待查（效果被丢弃／档位回退／驱动行为），收据里
+     * 如实写两种可能、不硬断言。模糊再大也是 unverified 猜测——本批不猜，
+     * 藏教堂改走衬底（见 smartCardTintAlpha 0.90）。
+     */
+    const val CARD_GLASS_MEASURED_EFFECTIVE_BLUR_DP = 0f
+
+    /**
+     * 卡片玻璃下二维独立物体的残差验算（纯函数，第五十八批）：物体是一条
+     * 宽 objectWidthDp、与周围背景亮度差 objectContrast（0..255，可正可负，
+     * 塔身亮于雪地取正、树干暗于雪地取负）的竖条；高斯模糊（sigma =
+     * effectiveBlurDp）把它抹开，峰值残留比例 = 2Φ(w/2σ) − 1（σ=0 时为 1，
+     * 即不抹）；再经玻璃自身叠色（glassTintAlpha）与背景衬底（tintAlpha）
+     * 两层透光。返回卡面上该物体的亮度残差（与周围卡面的差）。
+     *
+     * 验算（Bob 22:04 图，雪地壁纸＋教堂，实测基线）：
+     * 塔身 w=16dp、对比 +110：衬底 0.60＋有效模糊 0 → +41（实测 +40，
+     * 模型与真机吻合）；衬底 0.90＋有效模糊 0 → +10，形状基本看不出来。
+     * 树干 w=6dp、对比 −65：衬底 0.60 → −24（实测 −23）；衬底 0.90 → −6。
+     * 反事实：若名义模糊 80dp 真落到屏上，塔身在衬底 0.60 下只剩 +3——
+     * 587 本该是干净的；实测 +40 证实模糊没起作用，衬底才是工作的杠杆。
+     * 无文字带标准差 11.7 → 0.90 档约 2.9（透光比 0.093/0.372 = 0.25）。
+     */
+    fun cardGlassObjectResidual(
+        effectiveBlurDp: Float,
+        tintAlpha: Float,
+        objectWidthDp: Float,
+        objectContrast: Float,
+        glassTintAlpha: Float = 0.07f, // cardGlassParams 的叠色
+    ): Float {
+        val sigma = effectiveBlurDp.toDouble().coerceAtLeast(0.0)
+        val halfWidth = objectWidthDp.toDouble() / 2.0
+        // σ=0 时高斯不抹，残留比例为 1；σ>0 时竖条峰值残留 = 2Φ(w/2σ) − 1。
+        val blurFactor = if (sigma <= 0.0) {
+            1.0
+        } else {
+            (normalCdf(halfWidth / sigma) - normalCdf(-halfWidth / sigma)).coerceIn(0.0, 1.0)
+        }
+        val showThrough = (1.0 - tintAlpha.toDouble()).coerceIn(0.0, 1.0) *
+            (1.0 - glassTintAlpha.toDouble()).coerceIn(0.0, 1.0)
+        return (objectContrast.toDouble() * blurFactor * showThrough).toFloat()
+    }
 
     /**
      * 标准正态 CDF（Abramowitz-Stegun 7.1.26，误差 < 1.5e-7），供
@@ -449,8 +501,12 @@ object GlassPolicy {
      * 方框不回来的判据：亮度差 ≤ 12 且斜率 ≤ 0.40/dp。参照图雪地玻璃的
      * 斜率约 0.10/dp；2026-11-26 方框那版（模糊 26＋衬底 0.75）亮度差约
      * 19、斜率约 0.57/dp；578（衬底 0.95）亮度差约 4、斜率约 0.11/dp。
-     * 本批（模糊 80＋衬底 0.60）：亮度差约 10.5、斜率约 0.30/dp——在判据内，
+     * 587（模糊 80＋衬底 0.60）：亮度差约 10.5、斜率约 0.30/dp——在判据内，
      * 且透光 40%（578 只有 5%）。
+     * 第五十八批注：本函数的 sigma 取名义 blur 值；22:04 实测有效模糊
+     * ≈ 0，故 587 的预测值是“模糊如数落到屏上时”的值，不是真机渲染值。
+     * 窄物体改走 cardGlassObjectResidual；当前雪地壁纸无 148 亮度的锐利
+     * 台阶（大尺度渐变仅约 35 亮度、且平滑），方框不是本批的约束项。
      */
     fun cardGlassEdgeResidual(
         blurRadiusDp: Float,
