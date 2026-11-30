@@ -346,4 +346,70 @@ class GlassPolicyTest {
             GlassPolicy.contrastRatio(bronze, 1.0) >= 4.5
         )
     }
+
+    // ---- 智能卡片专属玻璃（第五十七批，Bob 2026-11-30：改成参照图的质感） ----
+
+    @Test
+    fun `card glass params match the reference look`() {
+        // 参照图（雪地玻璃收纳筐）：很透、模糊柔和、只有顶部一圈细亮边；
+        // 筐内饱和与壁纸基本一致（无增色），无折射／无镜面／无边缘带。
+        val p = GlassPolicy.cardGlassParams()
+        assertEquals(80f, p.blurRadiusDp, 0.001f)
+        assertEquals(1.20f, p.saturation, 0.001f)
+        assertEquals(0.07f, p.tintAlpha, 0.001f)
+        assertEquals(0f, p.refractionDp, 0.001f)
+        assertEquals(0f, p.specularStrength, 0.001f)
+        assertEquals(0f, p.bandDp, 0.001f)
+        assertEquals(0.75f, p.edgeTopAlpha, 0.001f)
+        assertEquals(0.14f, p.rimAlpha, 0.001f)
+    }
+
+    @Test
+    fun `normal cdf matches standard values`() {
+        assertEquals(0.5, GlassPolicy.normalCdf(0.0), 1e-6)
+        assertEquals(0.8413, GlassPolicy.normalCdf(1.0), 1e-4)
+        assertEquals(0.9750, GlassPolicy.normalCdf(1.96), 1e-4)
+        assertEquals(0.1587, GlassPolicy.normalCdf(-1.0), 1e-4)
+    }
+
+    @Test
+    fun `card glass edge residual is within the no-rectangle criterion`() {
+        // 方框不回来的判据（GlassPolicy.cardGlassEdgeResidual 的 KDoc）：
+        // 高反差壁纸（暗红 82 → 粉红椭圆 230，边高 148）下卡面亮度差 ≤ 12
+        // 且最大局部斜率 ≤ 0.40/dp。本批（模糊 80dp＋衬底 0.60）：
+        // 亮度差约 10.5、斜率约 0.30/dp，均在判据内；透光 40%（578 只有 5%）。
+        val (diff, slope) = GlassPolicy.cardGlassEdgeResidual(
+            blurRadiusDp = 80f,
+            tintAlpha = 0.60f
+        )
+        assertTrue("card diff $diff must be <= 12", diff <= 12f)
+        assertTrue("card slope $slope must be <= 0.40/dp", slope <= 0.40f)
+        assertTrue("card diff $diff must be > 0", diff > 0f)
+        assertTrue("card slope $slope must be > 0", slope > 0f)
+    }
+
+    @Test
+    fun `old glass params fail the no-rectangle criterion`() {
+        // 回归对照：2026-11-26 方框那版（模糊 26dp＋衬底 0.75）的高反差
+        // 壁纸残差超出判据——只降衬底不加模糊，方框一定回来；本批的
+        // 模糊 80dp 是方框不回来的关键，不是衬底一个数。
+        val (diff, slope) = GlassPolicy.cardGlassEdgeResidual(
+            blurRadiusDp = 26f,
+            tintAlpha = 0.75f
+        )
+        assertTrue("old diff $diff must be > 12", diff > 12f)
+        assertTrue("old slope $slope must be > 0.40/dp", slope > 0.40f)
+    }
+
+    @Test
+    fun `578 opaque tier residual is tiny but opaque`() {
+        // 578（衬底 0.95）的残差确实很小（约 4），但透光只有 5%——
+        // 这正是本批要改掉的：靠不透明压住方框，玻璃味没了。
+        val (diff, _) = GlassPolicy.cardGlassEdgeResidual(
+            blurRadiusDp = 26f,
+            tintAlpha = 0.95f
+        )
+        assertTrue("578 diff $diff must be <= 12", diff <= 12f)
+        assertTrue("578 show-through must be 5%", 1f - 0.95f == 0.05f)
+    }
 }

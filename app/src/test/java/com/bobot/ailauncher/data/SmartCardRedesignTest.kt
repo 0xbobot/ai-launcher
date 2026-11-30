@@ -24,8 +24,8 @@ import org.junit.Test
  * ＝80dp ≥ 72dp 的 3 行下限）；③小标右端内收 16dp（右缘距卡右缘 30dp）；
  * ④呼吸描边已删（2026-11-21，Stageshow 桌面优化 3.2：光晕常量与
  * breathingBorderModifier 整条拿掉，卡片靠玻璃面＋抬起阴影立住；残留引用
- * 即编不过）；⑤暖灰衬底透明度全档 0.95（第五十五批：0.75 时壁纸明暗透出来
- * 框成方框）；⑥叠层与 hero 的间距 8dp（8dp 网格）。
+ * 即编不过）；⑤暖灰衬底透明度全档 0.60（第五十七批：模糊 80dp＋衬底 0.60，
+ * 透光 40%，方框不回来，见 GlassPolicy.cardGlassEdgeResidual）；⑥叠层与 hero 的间距 8dp（8dp 网格）。
  * 正文 15sp Medium、去截断、卡内滚动、露边无字、小标换位本身是 Compose
  * 排版／绘制行为，见收据的 diff 复核＋Bob 真机验收。
  */
@@ -91,23 +91,25 @@ class SmartCardRedesignTest {
     // ---------- 暖灰衬底透明度 ----------
 
     @Test
-    fun tintAlpha_texturedBackdrop_is095() {
-        // 第五十五批（Bob 2026-11-27：卡内方框重定位）：0.75 档时壁纸的
-        // 大尺度明暗透过模糊＋衬底仍留约 25 亮度差、框成方框；0.95 压到
-        // 约 5 亮度以下，卡面均匀如系统通知卡片。
-        assertEquals(0.95f, smartCardTintAlpha(BackdropKind.TEXTURED), 0.001f)
+    fun tintAlpha_texturedBackdrop_is060() {
+        // 第五十七批（Bob 2026-11-30：卡片玻璃改成参照图的质感）：578 的
+        // 0.95 是靠不透明压住壁纸明暗来消方框的，玻璃味没了；这批模糊做强
+        // （卡片专属玻璃 blur 80dp）把壁纸明暗抹开，衬底降到 0.60（透光
+        // 40%），验算见 GlassPolicy.cardGlassEdgeResidual——高反差壁纸下
+        // 卡面亮度差约 10.5、斜率约 0.30/dp，在方框判据内，方框不回来。
+        assertEquals(0.60f, smartCardTintAlpha(BackdropKind.TEXTURED), 0.001f)
     }
 
     @Test
-    fun tintAlpha_flatBackdrop_is095() {
-        // 低对比环境同样走 0.95 全档，卡面不因壁纸种类变通透度。
-        assertEquals(0.95f, smartCardTintAlpha(BackdropKind.FLAT), 0.001f)
+    fun tintAlpha_flatBackdrop_is060() {
+        // 低对比环境同样走 0.60 全档，卡面不因壁纸种类变通透度。
+        assertEquals(0.60f, smartCardTintAlpha(BackdropKind.FLAT), 0.001f)
     }
 
     @Test
-    fun tintAlpha_noBackdropState_is095() {
-        // 玻璃状态没提供（无模糊可读）走安全档 0.95。
-        assertEquals(0.95f, smartCardTintAlpha(null), 0.001f)
+    fun tintAlpha_noBackdropState_is060() {
+        // 玻璃状态没提供（无模糊可读）同样走 0.60 全档，三档同值。
+        assertEquals(0.60f, smartCardTintAlpha(null), 0.001f)
     }
 
     @Test

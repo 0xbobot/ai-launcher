@@ -103,6 +103,7 @@ import com.bobot.ailauncher.data.shouldShowGuideVersion
 import com.bobot.ailauncher.data.visibleGuideCards
 import com.bobot.ailauncher.ui.components.AppIconImage
 import com.bobot.ailauncher.ui.glass.BackdropKind
+import com.bobot.ailauncher.ui.glass.GlassPolicy
 import com.bobot.ailauncher.ui.glass.GlassSurfaceKind
 import com.bobot.ailauncher.ui.glass.LocalGlassBackdrop
 import com.bobot.ailauncher.ui.glass.glassSurface
@@ -808,19 +809,22 @@ fun smartCardFactAreaHeight(): Dp =
 // （SmartCardHaloColor／SmartCardHaloStroke／SmartCardHaloInset／
 // SmartCardHaloCornerRadius／SmartCardHaloMinAlpha／SmartCardHaloMaxAlpha／
 // SmartCardHaloPeriodMs）、haloStrokeClearance 与 breathingBorderModifier
-// 已删；卡片靠玻璃面（全档 0.95，第五十五批）＋抬起阴影立住，轮换间隙完全静止。
+// 已删；卡片靠玻璃面（全档 0.60，第五十七批）立住，轮换间隙完全静止。
 
 /**
- * 暖灰半透明衬底的透明度（重设计 §2.1）：全档 0.95——第五十五批
- * （Bob 2026-11-27 定：卡内方框重定位）：0.75 档时壁纸的大尺度明暗
- * （暗红顶 → 粉红椭圆）透过 26dp 模糊＋0.75 衬底仍留约 25 亮度差，
- * 被表头／按钮行框成一个“更透的方框”；575 拿掉 shader 证实与锐利层
- * 无关。0.95 把壁纸残差压到约 5 亮度以下、慢渐变不成矩形，卡面与
- * 系统通知卡片一样干净均匀；模糊＋描边＋顶部亮边仍在，仍是玻璃。
+ * 暖灰半透明衬底的透明度（重设计 §2.1）：全档 0.60——第五十七批
+ * （Bob 2026-11-30 定：卡片玻璃改成参照图的质感）：578 的 0.95 是靠
+ * 不透明压住壁纸明暗来消方框的，玻璃味没了；这批往回走——模糊做强
+ * （卡片专属玻璃参数 blur 80dp，见 GlassPolicy.cardGlassParams），
+ * 把壁纸的大尺度明暗抹开，再把衬底降到 0.60（透光 40%，578 只有 5%）。
+ * 验算见 GlassPolicy.cardGlassEdgeResidual：高反差壁纸（暗红 82 →
+ * 粉红椭圆 230）下卡面亮度差约 10.5、斜率约 0.30/dp，在方框判据
+ * （差 ≤ 12、斜率 ≤ 0.40/dp）内，方框不回来；模糊＋描边＋顶部亮边
+ * 仍在，仍是玻璃，像参照图那样透、软、干净。
  */
 fun smartCardTintAlpha(backdropKind: BackdropKind?): Float = when (backdropKind) {
-    BackdropKind.TEXTURED -> 0.95f
-    else -> 0.95f
+    BackdropKind.TEXTURED -> 0.60f
+    else -> 0.60f
 }
 
 @Composable
@@ -1554,8 +1558,8 @@ internal fun carouselWaitMs(intervalMs: Long, resumeAtMillis: Long, nowMillis: L
  *   呼吸；减动效时静止）。第二十六批加粗加亮（Bob 2026-11-14：太淡感受不到）。
  * - 正文：Body 15sp Medium；不截断（maxLines=3＋Ellipsis 已删），全文在
  *   卡内滚动；卡高固定 192dp（第十六批由 168dp 抬高），正文区至少 3 行高
- *   （80dp，3.3 行，见 smartCardFactAreaHeight）。衬底全档 0.95（第五十五批：
- *   0.75 时壁纸明暗透出来框成方框，见 smartCardTintAlpha）。
+ *   （80dp，3.3 行，见 smartCardFactAreaHeight）。衬底全档 0.60（第五十七批：
+ *   模糊 80dp＋衬底 0.60，见 smartCardTintAlpha）。
  * - 内边距 14dp；圆角 20dp、两侧收边 24dp、按钮、金色庆祝不动；应用小标
  *   不再独占一行，搬到标题行右上角（§2.8）。
  * SIMULATED 档／无玻璃环境退回半透明暖灰 GlassCard（glassSurface 自带）。
@@ -1616,8 +1620,8 @@ private fun SmartCardView(
             checkScale.snapTo(1f)
         }
     }
-    // 暖灰半透明衬底（重设计 §2.1）：见 smartCardTintAlpha——第五十五批
-    // 全档 0.95（壁纸明暗不再透出来框成方框）；颜色取主题暖灰底（浅色 #F4F2EE／深色 #1A1815）。
+    // 暖灰半透明衬底（重设计 §2.1）：见 smartCardTintAlpha——第五十七批
+    // 全档 0.60（模糊 80dp 抹开壁纸明暗，方框不回来）；颜色取主题暖灰底（浅色 #F4F2EE／深色 #1A1815）。
     val tint = smartCardTint()
     // 正文滚动：事实＋准备清单＋已建提醒一起在卡内滚动。
     // 第四十三批（2026-11-15）：正文底部渐隐（factFade）已删——它用
@@ -1630,7 +1634,7 @@ private fun SmartCardView(
         modifier = modifier
             // 第五十六批（Bob 2026-11-27 定）：抬起阴影整条拿掉——阴影不跟圆角，
             // 尖角从 20dp 圆角后露出来，卡片底部两角各一个三角尖；卡片改和 Dock
-            // 同口径：全程没有 .shadow()，只靠玻璃本身（模糊＋0.95 衬底＋描边＋
+            // 同口径：全程没有 .shadow()，只靠玻璃本身（模糊 80dp＋0.60 衬底＋描边＋
             // 顶部亮边）立住。圆角 20dp 不动。
             .clip(shape)
             .graphicsLayer {
@@ -1646,7 +1650,10 @@ private fun SmartCardView(
                 // 折射层，整卡只剩模糊层 + 叠色，不再有 30dp 边缘带分界
                 // （分界线曾压在表头文字下沿，读成卡内一个更透的方框）；
                 // Dock 等其他玻璃面不传此参数，一字不动。
-                uniformGlass = true
+                uniformGlass = true,
+                // 卡片专属玻璃（第五十七批，Bob 2026-11-30 定：改成参照图
+                // 的质感）：模糊 80dp＋饱和 1.20，只给卡片用，Dock 等不动。
+                paramsOverride = GlassPolicy.cardGlassParams()
             )
             .background(
                 color = tint,

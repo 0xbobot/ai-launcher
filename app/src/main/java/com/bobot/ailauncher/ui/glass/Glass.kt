@@ -245,6 +245,9 @@ fun Modifier.glassSurface(
     noRim: Boolean = false,
     flareShader: FlareShaderParams? = null,
     uniformGlass: Boolean = false,
+    // 卡片专属玻璃参数（第五十七批）：非空时直接用它，不再走
+    // paramsFor(tier, bandKind) 的共享档位；默认 null，其他玻璃面一字不动。
+    paramsOverride: GlassParams? = null,
 ): Modifier {
     val fallbackShape = shape ?: RoundedCornerShape(cornerRadius)
     val state = LocalGlassBackdrop.current
@@ -261,7 +264,7 @@ fun Modifier.glassSurface(
         return this.background(fallbackColor, fallbackShape)
     }
     return this.then(
-        glassDraw(state, tier, cornerRadius, tintColor, fallbackColor, tintBoost, shape, dockLight, noRim, flareShader, uniformGlass)
+        glassDraw(state, tier, cornerRadius, tintColor, fallbackColor, tintBoost, shape, dockLight, noRim, flareShader, uniformGlass, paramsOverride)
     )
 }
 
@@ -303,6 +306,7 @@ private fun glassDraw(
     noRim: Boolean = false,
     flareShader: FlareShaderParams? = null,
     uniformGlass: Boolean = false,
+    paramsOverride: GlassParams? = null,
 ): Modifier {
     val composeDensity = LocalDensity.current.density
     val patchBlur = rememberGraphicsLayer()
@@ -319,7 +323,7 @@ private fun glassDraw(
     } else {
         state.backdropKind
     }
-    val params = GlassPolicy.paramsFor(tier, bandKind)
+    val params = paramsOverride ?: GlassPolicy.paramsFor(tier, bandKind)
     if (params == null) {
         return Modifier.background(fallbackColor, RoundedCornerShape(cornerRadius))
     }

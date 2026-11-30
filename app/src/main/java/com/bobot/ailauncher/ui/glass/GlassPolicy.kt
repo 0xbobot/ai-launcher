@@ -401,4 +401,73 @@ object GlassPolicy {
         val (hi, lo) = if (lumA >= lumB) lumA to lumB else lumB to lumA
         return (hi + 0.05) / (lo + 0.05)
     }
+
+    // ---------- 智能卡片专属玻璃（第五十七批，Bob 2026-11-30 定） ----------
+
+    /**
+     * 智能卡片专属玻璃参数（只给卡片用，Dock／hero／应用中心一字不动）：
+     * 参照图（雪地玻璃收纳筐）的质感——很透、模糊柔和、只有一圈很细很软的
+     * 亮边。578 的 0.95 衬底是靠不透明压住壁纸明暗来消方框的，玻璃味没了；
+     * 这批往回走：模糊做强（26→80dp，把壁纸的大尺度明暗抹开），衬底降
+     * 下来（0.95→0.60，见 smartCardTintAlpha），饱和收敛（1.45→1.20，
+     * 贴近参照图的自然饱和）；叠色 0.07、描边 0.14、顶部亮边 0.75 不动；
+     * 无折射／无镜面／无边缘带（uniformGlass 已跳过 shader，这里再写 0，
+     * 口径一致）。
+     */
+    fun cardGlassParams(): GlassParams = GlassParams(
+        blurRadiusDp = 80f,
+        saturation = 1.20f,
+        tintAlpha = 0.07f,
+        refractionDp = 0f,
+        specularStrength = 0f,
+        edgeTopAlpha = 0.75f,
+        bandDp = 0f,
+        rimAlpha = 0.14f,
+    )
+
+    /**
+     * 标准正态 CDF（Abramowitz-Stegun 7.1.26，误差 < 1.5e-7），供
+     * cardGlassEdgeResidual 用；无 Android 依赖，可单测。
+     */
+    fun normalCdf(x: Double): Double {
+        if (x == 0.0) return 0.5
+        val ax = kotlin.math.abs(x)
+        val t = 1.0 / (1.0 + 0.2316419 * ax)
+        val poly = t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
+        val phi = (1.0 / kotlin.math.sqrt(2.0 * Math.PI)) * kotlin.math.exp(-ax * ax / 2.0)
+        val cdf = 1.0 - phi * poly
+        return if (x > 0) cdf else 1.0 - cdf
+    }
+
+    /**
+     * 卡片玻璃在高反差壁纸下的残差验算（纯函数）：壁纸是一道高 edgeHeight
+     * （亮度 0..255）、表头与正文顶相距 separationDp、边缘居中的亮度台阶；
+     * 高斯模糊（sigma = blurRadiusDp，RenderEffect 半径即 sigma）把它抹开，
+     * 衬底 tintAlpha 再盖一层。返回（卡面表头-正文顶亮度差，卡面最大局部
+     * 斜率／亮度每 dp）。
+     *
+     * 方框不回来的判据：亮度差 ≤ 12 且斜率 ≤ 0.40/dp。参照图雪地玻璃的
+     * 斜率约 0.10/dp；2026-11-26 方框那版（模糊 26＋衬底 0.75）亮度差约
+     * 19、斜率约 0.57/dp；578（衬底 0.95）亮度差约 4、斜率约 0.11/dp。
+     * 本批（模糊 80＋衬底 0.60）：亮度差约 10.5、斜率约 0.30/dp——在判据内，
+     * 且透光 40%（578 只有 5%）。
+     */
+    fun cardGlassEdgeResidual(
+        blurRadiusDp: Float,
+        tintAlpha: Float,
+        edgeHeight: Float = 148f, // Bob 壁纸实测：暗红 82 → 粉红椭圆 230
+        separationDp: Float = 36f, // 表头中心到正文顶约 80 图像像素 ≈ 36dp
+    ): Pair<Float, Float> {
+        val sigma = blurRadiusDp.toDouble().coerceAtLeast(1.0)
+        val half = separationDp.toDouble() / 2.0
+        // 边缘居中：正文顶在 +half、表头在 -half；模糊后各自的 CDF 值之差
+        // 就是抹开后两点间还剩的台阶比例。
+        val frac = normalCdf(half / sigma) - normalCdf(-half / sigma)
+        val blurDiff = edgeHeight.toDouble() * frac
+        // 最大局部斜率在边缘中心：高斯 PDF 峰值 × 边高 / sigma。
+        val peakPdf = 1.0 / (sigma * kotlin.math.sqrt(2.0 * Math.PI))
+        val blurSlope = edgeHeight.toDouble() * peakPdf
+        val showThrough = (1.0 - tintAlpha.toDouble()).coerceIn(0.0, 1.0)
+        return ((blurDiff * showThrough).toFloat() to (blurSlope * showThrough).toFloat())
+    }
 }
