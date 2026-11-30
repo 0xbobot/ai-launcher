@@ -421,16 +421,11 @@ fun AppCenterContent(
     val foldVisible = foldMembers.isNotEmpty()
     val foldMemberPkgs = remember(foldMembers) { foldMembers.map { it.packageName }.toSet() }
     val azGroups: List<Pair<Char, List<AppInfo>>> = remember(azApps, foldMemberPkgs, unreadMemberPkgs) {
-        // 拼音首字母分组：用字典（20924 字），GB2312 区位码做兜底
-        val pinyinOf: (Char) -> Char = { c ->
-            val fromDict = AppSearchIndex.pinyinInitialOf(context, c)
-            if (fromDict != '#') fromDict else pinyinInitial(c)
-        }
         // 进折叠组 / 未读组的应用从字母组移出（只在一处出现）；某字母
         // 的应用全被移走时该字母组变空、rail 字母自动消失（与折叠组一致）。
         val rest = if (foldMemberPkgs.isEmpty() && unreadMemberPkgs.isEmpty()) azApps
             else azApps.filter { it.packageName !in foldMemberPkgs && it.packageName !in unreadMemberPkgs }
-        groupAppsByLetter(rest) { app -> groupKey(app.label, pinyinOf) }
+        groupAppsByLetter(rest) { app -> groupKey(app.label) { c -> pinyinInitialWithDict(context, c) } }
     }
     // Bob 2026-11-03 回滚：字母导航回 409 加过滤前——letters 只取 azGroups
     // （有应用字母集），不再跟搜索结果走；搜索态 rail 按上一条已隐藏

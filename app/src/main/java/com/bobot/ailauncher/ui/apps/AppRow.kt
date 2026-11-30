@@ -2,6 +2,7 @@
 
 package com.bobot.ailauncher.ui.apps
 
+import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bobot.ailauncher.data.AppInfo
+import com.bobot.ailauncher.data.AppSearchIndex
 import com.bobot.ailauncher.data.NotificationRepository
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
@@ -614,4 +616,14 @@ internal fun pinyinInitial(c: Char): Char {
     } catch (_: Exception) {
         '#'
     }
+}
+
+/**
+ * 拼音首字母（字典优先、GB2312 区位码兜底）：AppCenter.kt azGroups 与
+ * RailItems.kt railLettersFromVisibleApps 共用——此前两处各写一份
+ * lambda，字典升级时改一处漏一处。字典 20924 字，见 AppSearchIndex。
+ */
+internal fun pinyinInitialWithDict(context: Context, c: Char): Char {
+    val fromDict = AppSearchIndex.pinyinInitialOf(context, c)
+    return if (fromDict != '#') fromDict else pinyinInitial(c)
 }

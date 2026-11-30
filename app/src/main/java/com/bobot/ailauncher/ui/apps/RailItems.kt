@@ -2,7 +2,7 @@ package com.bobot.ailauncher.ui.apps
 
 import android.content.Context
 import com.bobot.ailauncher.data.AppInfo
-import com.bobot.ailauncher.data.AppSearchIndex
+import com.bobot.ailauncher.data.groupAppsByLetter
 
 /**
  * 三处字母导航（应用中心竖屏、应用中心横屏、首页选择器）共用的项目表构造。
@@ -51,19 +51,13 @@ internal fun buildRailItems(
  * Collator(CHINA) 排序）按拼音首字母分组，'#' 排最后。首页选择器 letters 取此，
  * 与应用中心 letters 同源；此前首页硬编码完整 A-Z 时，选一个应用中心没有的
  * 字母会落到应用中心的前后最近字母兜底，统一后该兜底不再被 picker 触发。
+ *
+ * 直接复用 [groupAppsByLetter]（与 azGroups 同一个分组实现）只取字母——
+ * 此前这里另写一份建表＋排序，与 azGroups 逐字重复，改一处漏一处。
  */
 internal fun railLettersFromVisibleApps(
     visibleApps: List<AppInfo>,
     context: Context,
-): List<Char> {
-    val map = linkedMapOf<Char, MutableList<AppInfo>>()
-    // 与 AppCenter.kt azGroups 逐字一致：字典优先，GB2312 区位码兜底。
-    val pinyinOf: (Char) -> Char = { c ->
-        val fromDict = AppSearchIndex.pinyinInitialOf(context, c)
-        if (fromDict != '#') fromDict else pinyinInitial(c)
-    }
-    visibleApps.forEach { app ->
-        map.getOrPut(groupKey(app.label, pinyinOf)) { mutableListOf() }.add(app)
-    }
-    return map.keys.sortedWith(compareBy({ if (it == '#') 1 else 0 }, { it }))
-}
+): List<Char> =
+    groupAppsByLetter(visibleApps) { app -> groupKey(app.label) { c -> pinyinInitialWithDict(context, c) } }
+        .map { it.first }
