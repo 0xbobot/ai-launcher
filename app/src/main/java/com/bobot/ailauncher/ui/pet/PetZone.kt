@@ -85,13 +85,16 @@ internal fun fanDimTargetAlpha(blindActive: Boolean): Float =
     if (blindActive) 0.3f else 1f
 
 /**
- * D3 抽屉半透明（2026-11-29，Bob）：应用中心打开时 hero 与智能卡片要藏起来——
+ * D3 瞬时藏显（2026-11-30，Bob）：应用中心打开时 hero 与智能卡片要藏起来——
  * 半透明抽屉下 hero 大时间与卡片会和应用列表叠在一起、屏幕上方很乱。
- * 目标 0（完全不可见），D3 关闭时淡回；与扇形淡化同容器、同 180ms tween。
- * hide 优先于 blindActive：D3 打开时即使扇形也在唤起，hero 也必须全藏、不是 0.3。
+ * 583 的 180ms 淡入淡出和抽屉滑动不同步（打开先暗后亮、关上两层重影），
+ * 真机报闪；改成瞬时：hide 时立刻 0，关闭时立刻回到扇形淡化值，
+ * 只剩抽屉一个滑动，没有重叠。hide 优先于扇形：D3 打开时即使扇形也在
+ * 唤起，hero 也必须全藏、不是 0.3。扇形淡化本身仍是 180ms tween，
+ * 由 fanDimAlpha 负责，本函数只做瞬时判断、不做动画。
  */
-internal fun heroCardsTargetAlpha(hideHeroAndCards: Boolean, blindActive: Boolean): Float =
-    if (hideHeroAndCards) 0f else fanDimTargetAlpha(blindActive)
+internal fun heroCardsAlpha(hideHeroAndCards: Boolean, fanDimAlpha: Float): Float =
+    if (hideHeroAndCards) 0f else fanDimAlpha
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -114,8 +117,10 @@ fun PetZone(
     // 本区含杂志 hero 与智能卡片叠层，一起淡化；Dock 自有同款实现，不在本处。
     blindActive: Boolean = false,
     // D3 抽屉半透明（2026-11-29，Bob）：应用中心打开时 hero 与智能卡片
-    // 藏起来（目标 alpha 0），只剩壁纸在半透明抽屉下面；D3 关闭时淡回。
-    // MainScreen 按 dockState 传（hideHeroAndCards = dockState == D3）。
+    // 藏起来（瞬时 0，不淡），只剩壁纸在半透明抽屉下面；D3 关闭时瞬时
+    // 回到扇形淡化值。2026-11-30 改瞬时：583 的 180ms 淡和抽屉滑动
+    // 不同步，真机报闪。MainScreen 按 dockState 传
+    // （hideHeroAndCards = dockState == D3）。
     hideHeroAndCards: Boolean = false,
     // Stageshow 桌面优化 3.1（Bob 2026-11-21 定）：安静版 hero——叠层
     // 里有一览卡时 hero 不讲简报标题、不讲时段句，卡片当主角；由
@@ -300,15 +305,17 @@ fun PetZone(
         BriefingTextMode.FALLBACK_SCRIM -> AILauncherColors.current.Accent
     }
 
-    // 扇形淡化（Bob 2026-11-14 10:43）＋ D3 藏 hero/卡片（2026-11-29，Bob）：
-    // 与 Dock 同款 animateFloatAsState，tween(PetMotion.FadeHandoff)（180ms）。
-    // 目标：D3 打开时 0（hero 与卡片全藏），否则扇形唤起 0.3、平时 1。只做视觉淡化，
-    // 不拦点按——扇形打开期间手势归盲操层（Selecting）/扇形自身层（Editing），
-    // 与 Dock 同口径：alpha 本身不禁触，扇形收起后恢复。
-    val heroCardsAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = heroCardsTargetAlpha(hideHeroAndCards, blindActive),
+    // 扇形淡化（Bob 2026-11-14 10:43）：与 Dock 同款 animateFloatAsState，
+    // tween(PetMotion.FadeHandoff)（180ms），扇形唤起 0.3、平时 1。
+    // D3 瞬时藏显（2026-11-30，Bob）：容器 alpha = heroCardsAlpha(...)，
+    // hide 时立刻 0、不经过动画，关闭时立刻回到扇形淡化值——583 的 180ms
+    // 淡和抽屉滑动不同步，真机报闪；瞬时只剩抽屉一个滑动，没有重叠。
+    // 只做视觉淡化，不拦点按——扇形打开期间手势归盲操层（Selecting）/
+    // 扇形自身层（Editing），与 Dock 同口径：alpha 本身不禁触，扇形收起后恢复。
+    val fanDimAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = fanDimTargetAlpha(blindActive),
         animationSpec = androidx.compose.animation.core.tween(PetMotion.FadeHandoff),
-        label = "heroCardsAlpha",
+        label = "fanDimAlpha",
     )
 
     // v0.68.44（Bob）：封面模式——杂志 hero + 紧凑条；TodaySection 只跑数据不上 UI
@@ -340,7 +347,7 @@ fun PetZone(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { alpha = heroCardsAlpha }
+                .graphicsLayer { alpha = heroCardsAlpha(hideHeroAndCards, fanDimAlpha) }
                 .onGloballyPositioned { briefingColumnHPx = it.size.height }
         ) {
         // v0.68.101（D-1）：横屏输入态 hero 整体让位——横屏 IME 抬升后
