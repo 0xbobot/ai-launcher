@@ -121,6 +121,44 @@ class GlassPolicyTest {
     }
 
     @Test
+    fun `dock uses uniform glass - bottom edge has no sharp band`() {
+        // 根因（Bob 2026-11-30 22:14 实拍，22:04 明天一览截图）：
+        // Dock 左下底部一条约 1mm 横向细带。实测（924×2048 截图）：
+        // 带顶 y1986（1px 锐边，亮度 148→122，跌 ~24）、带底即 Dock
+        // 底边 y2005，带厚 19px ≈ 9dp；左重右轻（x100–250 跌 ~24–28，
+        // x550 以后 ~0）；只在 Dock 内，壁纸同位置平滑无台阶。
+        // 锐利层（AGSL shader）是全仓唯一锐内容层：模糊／叠色／
+        // dockLight 渐变（对角／高光／出口）全是平滑的，不可能画出
+        // 1px 锐边；锐利层在边缘 30dp 带内画锐利壁纸（bandDp=30），
+        // 把壁纸的锐边（雪道／阴影界）透出来，落在底边成细带。
+        // Dock 传 uniformGlass=true 跳过锐利层，整面只剩模糊层＋
+        // 叠色＋dockLight 光影，细带消失；与智能卡片 575 同机制
+        // （卡内 30dp 分界线）。Dock 的调用点在 PullUpDock.kt。
+        assertFalse(
+            GlassPolicy.useSharpRefraction(GlassTier.STRONG, true, true)
+        )
+        // 对照：Dock 若不传 uniformGlass（默认 false），同样强玻璃＋
+        // shader 可用 → 画锐利层，底边细带就回来。
+        assertTrue(
+            GlassPolicy.useSharpRefraction(GlassTier.STRONG, true, false)
+        )
+    }
+
+    @Test
+    fun `dock keeps strong glass params with uniform glass - only sharp layer is skipped`() {
+        // 均匀玻璃只关锐利层一扇门，不降档、不改参数：Dock 仍是
+        // STRONG/TEXTURED（模糊 26、叠色 0.07、折射 16、带宽 30），
+        // 对角／高光／出口／暖核（dockLight）与模糊层一字不动；
+        // 拿掉的只是边缘 30dp 带内的锐利折射＋镜面。若哪天有人把
+        // Dock 的 tier 或 params 改了，本测试先拦住。
+        val p = GlassPolicy.paramsFor(GlassTier.STRONG, BackdropKind.TEXTURED)!!
+        assertEquals(26f, p.blurRadiusDp)
+        assertEquals(0.07f, p.tintAlpha)
+        assertEquals(16f, p.refractionDp)
+        assertEquals(30f, p.bandDp)
+    }
+
+    @Test
     fun `non-strong tiers never draw sharp refraction regardless of uniform flag`() {
         // 中玻璃本来就没有锐利层（refractionDp = 0、bandDp = 0），
         // uniformGlass 开关不改变它的行为；模拟档无参数也不画。
