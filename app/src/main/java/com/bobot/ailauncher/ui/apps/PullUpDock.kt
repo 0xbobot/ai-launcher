@@ -600,13 +600,15 @@ fun PullUpDock(
                             // x100–500，亮度跌 ~26、左重右轻）透过玻璃显出来，
                             // 而玻璃的模糊在真机上约等于 0（588 实测有效 sigma
                             // 约 0–3.5dp，名义 80/26dp），抹不开这条边。
-                            // 均匀玻璃保留（锐利层本就不该画）；真正的修法在
-                            // Glass.kt：Dock 走拆链模糊（饱和在 record 期经
-                            // saveLayer 落到壁纸上、模糊走单一 renderEffect，
-                            // 不经 createChainEffect），
-                            // 针对链式效果丢模糊这一可疑点。折射／镜面随锐利层
-                            // 一起拿掉，对角／高光／出口／暖核（dockLight）保留，
-                            // Dock 光影性格不动。
+                            // 均匀玻璃保留（锐利层本就不该画）。第六十批的拆链
+                            // 模糊（饱和在 record 期经 saveLayer、模糊走单一
+                            // renderEffect，不经 createChainEffect）也没让模糊
+                            // 落地——2026-12-01 08:25 图（590 上）细带逐像素
+                            // 不变。第六十一批改走预模糊壁纸：壁纸加载时 CPU
+                            // 下采样＋饱和＋栈模糊，Dock 直接画预模糊位图，
+                            // 不再经过 RenderEffect（见 Glass.kt／GlassPolicy）。
+                            // 折射／镜面随锐利层一起拿掉，对角／高光／出口／
+                            // 暖核（dockLight）保留，Dock 光影性格不动。
                             uniformGlass = true
                         )
                         // 图标中心涟漪（内容之上、细白圈、不盖字形）。
