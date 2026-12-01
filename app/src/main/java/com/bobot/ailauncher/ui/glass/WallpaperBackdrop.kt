@@ -39,6 +39,10 @@ internal data class LoadedWallpaper(
     val kinds: List<BackdropKind>,
     /** 简报字区（左 40% 横向范围）的带亮度，见 GlassPolicy.BRIEFING_TEXT_RIGHT_FRAC。 */
     val briefingLuminance: List<GlassPolicy.BandLuminance>,
+    /** 预模糊壁纸位图（Dock 专用，第六十一批）：下采样＋CPU 饱和＋栈模糊；null = 生成失败，Dock 回落原路。 */
+    val blurredBitmap: Bitmap?,
+    /** 预模糊位图相对屏幕的缩放（blurredWidth / screenWidth）；0 = 未生成。 */
+    val blurredScale: Float,
 )
 
 @Composable
@@ -68,6 +72,8 @@ internal fun SystemWallpaperLayer(state: GlassBackdropState, modifier: Modifier 
             bitmap = loaded.bitmap
             state.backdropBands = loaded.kinds
             state.briefingLuminance = loaded.briefingLuminance
+            state.blurredWallpaper = loaded.blurredBitmap?.asImageBitmap()
+            state.blurredWallpaperScale = loaded.blurredScale
         } else {
             // 读不到（动态壁纸 getDrawable 返回 null、个别厂商限制、异常）：
             // 亮度清空 → 简报沿用上次字色档（见 PetZone，C）；玻璃旧位图保持既有降级行为（不破相）。
@@ -110,11 +116,26 @@ private fun loadSystemWallpaper(context: Context): LoadedWallpaper? {
     val pixels = IntArray(thumb * thumb)
     small.getPixels(pixels, 0, thumb, 0, 0, thumb, thumb)
     // 简报字色另算一份左 40% 横向范围的带亮度（字区外深色块不许带偏均值）。
+    // 预模糊壁纸（Dock 专用，第六十一批）：CPU 下采样＋饱和＋栈模糊，
+    // 不依赖 RenderEffect（已在 IO 线程；全图取像素约 10MB 临时内存，
+    // 随本次加载释放）。失败时为 null，Dock 回落原 RenderEffect 路。
+    val preBlurred = runCatching {
+        val w = bmp.width
+        val h = bmp.height
+        val allPixels = IntArray(w * h)
+        bmp.getPixels(allPixels, 0, w, 0, 0, w, h)
+        val pre = GlassPolicy.preBlurredWallpaper(allPixels, w, h)
+        val out = Bitmap.createBitmap(pre.width, pre.height, Bitmap.Config.ARGB_8888)
+        out.setPixels(pre.pixels, 0, pre.width, 0, 0, pre.width, pre.height)
+        out to pre.scale
+    }.getOrNull()
     return LoadedWallpaper(
         bitmap = bmp,
         kinds = GlassPolicy.classifyBands(pixels, thumb, thumb),
         briefingLuminance = GlassPolicy.bandLuminanceRegion(
             pixels, thumb, thumb, 0f, GlassPolicy.BRIEFING_TEXT_RIGHT_FRAC
         ),
+        blurredBitmap = preBlurred?.first,
+        blurredScale = preBlurred?.second ?: 0f,
     )
 }

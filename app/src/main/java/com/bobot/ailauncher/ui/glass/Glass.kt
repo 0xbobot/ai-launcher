@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ColorMatrixColorFilter as ComposeColorMatrixColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawImage
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -95,6 +97,16 @@ class GlassBackdropState internal constructor() {
 
     /** 壁纸重采样 tick：壁纸变化监听回调时 +1，SystemWallpaperLayer 据此重载。 */
     var wallpaperTick by mutableIntStateOf(0)
+
+    /**
+     * 预模糊壁纸位图（Dock 专用，第六十一批）：壁纸下采样＋CPU 饱和＋栈模糊
+     * 后的位图（见 GlassPolicy.preBlurredWallpaper）；null = 未就绪，
+     * Dock 回落原 RenderEffect 路。卡片不用此位图。
+     */
+    var blurredWallpaper by mutableStateOf<ImageBitmap?>(null)
+
+    /** 预模糊位图相对屏幕的缩放（blurredWidth / screenWidth）；0 = 未就绪。 */
+    var blurredWallpaperScale by mutableStateOf(0f)
 
     /** 整图概览（无位置信息时的兜底）：任一带为照片即按照片对待。 */
     val backdropKind: BackdropKind get() = GlassPolicy.overallKind(backdropBands)
@@ -323,6 +335,9 @@ private fun glassDraw(
     val composeDensity = LocalDensity.current.density
     val patchBlur = rememberGraphicsLayer()
     val patchSharp = rememberGraphicsLayer()
+    // 预模糊壁纸（Dock 专用）：组合期读状态（壁纸换了就重组），绘制期用。
+    val blurredWallpaper = state.blurredWallpaper
+    val blurredScale = state.blurredWallpaperScale
     var posInWindow by remember { mutableStateOf(Offset.Zero) }
     var elemSize by remember { mutableStateOf(IntSize.Zero) }
     // v0.68.96：参数按「表面所在水平带」的背景分类取——同一张壁纸上，
@@ -360,6 +375,9 @@ private fun glassDraw(
     // 链式效果是唯一「双效果合一」的构造，单独的 AGSL shader（单效果）
     // 工作正常；拆链是针对该可疑点的修法。若拆链后模糊仍不落地，下一步
     // 查驱动对模糊半径的钳制（见 GlassPolicy.dockBottomEdgeResidual）。
+    // 第六十一批注：拆链后模糊仍没落地（2026-12-01 08:25 图，590 上细带
+    // 逐像素不变），三种 RenderEffect 构造都等于零；Dock 改走预模糊壁纸
+    // （见 usePreBlur），不再经过 RenderEffect。
     val separateBlurSaturation = GlassPolicy.useSeparateBlurSaturation(dockLight != null)
     val blurSatEffect = remember(params, composeDensity, separateBlurSaturation) {
         if (Build.VERSION.SDK_INT >= GlassPolicy.API_RENDER_EFFECT) {
@@ -420,9 +438,15 @@ private fun glassDraw(
             // 元素自身尺寸：record 块内 size 是补丁尺寸，此处先 capture 供暖核定位用。
             val elemW = size.width
             val elemH = size.height
+            // 预模糊路（Dock 专用，第六十一批）：只给 Dock（dockLight 非空）
+            // 且预模糊位图已就绪；卡片（dockLight 为空）永远走原路。
+            // 预模糊路不录补丁、不设 renderEffect、不走 RenderEffect。
+            val usePreBlur = GlassPolicy.usePreBlurredWallpaper(
+                dockLight != null, blurredWallpaper != null && blurredScale > 0f
+            )
             val key = ((pw.toLong() * 31 + ph) * 31 + relX) * 31 + relY xor
                 (tick.toLong() * 1_000_003L) xor params.hashCode().toLong()
-            if (cache.key != key) {
+            if (!usePreBlur && cache.key != key) {
                 cache.key = key
                 cache.margin = margin
                 cache.width = pw
@@ -489,8 +513,10 @@ private fun glassDraw(
                     }
                 }
             }
-            if (blurSatEffect != null) patchBlur.renderEffect = blurSatEffect
-            patchBlur.topLeft = IntOffset(-cache.margin, -cache.margin)
+            if (!usePreBlur) {
+                if (blurSatEffect != null) patchBlur.renderEffect = blurSatEffect
+                patchBlur.topLeft = IntOffset(-cache.margin, -cache.margin)
+            }
             // v0.68.96：外侧暗描边——线心压在几何边缘上，外半线落在玻璃之外，
             // 在亮背景上衬出切面轮廓（亮边在浅色场景里单独不够辨认）。
             if (!noRim && params.rimAlpha > 0f) {
@@ -524,7 +550,44 @@ private fun glassDraw(
                 addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radiusPx)))
             }
             clipPath(shapePath) {
-                drawLayer(patchBlur)
+                val preBmp = if (usePreBlur) blurredWallpaper else null
+                if (preBmp != null && blurredScale > 0f) {
+                    // 预模糊路：直接画预模糊壁纸位图（Dock 专用）。
+                    // src = Dock 窗口矩形 × 预模糊缩放（位图是壁纸下采样）；
+                    // dst = Dock 自身尺寸（双线性放大）。不再经过 RenderEffect。
+                    // src 矩形钳到图内（整数取整差 <1 下采样像素，不可越界）。
+                    val srcX = (relX * blurredScale).roundToInt().coerceIn(0, preBmp.width - 1)
+                    val srcY = (relY * blurredScale).roundToInt().coerceIn(0, preBmp.height - 1)
+                    val srcW = (size.width * blurredScale).roundToInt().coerceIn(1, preBmp.width - srcX)
+                    val srcH = (size.height * blurredScale).roundToInt().coerceIn(1, preBmp.height - srcY)
+                    drawImage(
+                        image = preBmp,
+                        srcOffset = IntOffset(srcX, srcY),
+                        srcSize = IntSize(srcW, srcH),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                    )
+                    // 暖核：原本画进模糊补丁（随补丁被模糊）；预模糊路不录
+                    // 补丁，改画在主绘制期（大尺度柔和渐变，模糊与否肉眼
+                    // 不可辨），位置与 record 版一致（相对 Dock 自身）。
+                    if (dockLight != null) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    dockLight.coreColor.copy(alpha = dockLight.corePeakAlpha),
+                                    dockLight.coreColor.copy(alpha = 0f),
+                                ),
+                                center = Offset(
+                                    dockLight.coreCenterX * elemW,
+                                    dockLight.coreCenterY * elemH,
+                                ),
+                                radius = glassRadialRadius(dockLight.coreRadiusFraction, elemW),
+                            ),
+                        )
+                    }
+                } else {
+                    drawLayer(patchBlur)
+                }
                 if (strong && shader != null && shaderEffect != null &&
                     Build.VERSION.SDK_INT >= GlassPolicy.API_RUNTIME_SHADER
                 ) {

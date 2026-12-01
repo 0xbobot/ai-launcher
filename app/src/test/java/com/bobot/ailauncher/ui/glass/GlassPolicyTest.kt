@@ -607,4 +607,162 @@ class GlassPolicyTest {
             )
         )
     }
+
+    // ---- 第六十一批：预模糊壁纸（Dock 专用，不依赖 RenderEffect）----
+
+    @Test
+    fun `pre-blurred wallpaper gate is dock only`() {
+        // 只给 Dock（dockLight 非空）且预模糊位图已就绪；卡片（dockLight
+        // 为空）永远走原 RenderEffect 路，一字不动；位图未就绪回落原路。
+        assertTrue(GlassPolicy.usePreBlurredWallpaper(hasDockLight = true, blurredAvailable = true))
+        assertFalse(GlassPolicy.usePreBlurredWallpaper(hasDockLight = true, blurredAvailable = false))
+        assertFalse(GlassPolicy.usePreBlurredWallpaper(hasDockLight = false, blurredAvailable = true))
+        assertFalse(GlassPolicy.usePreBlurredWallpaper(hasDockLight = false, blurredAvailable = false))
+    }
+
+    @Test
+    fun `pre-blur effective blur is about 26dp and hides the band`() {
+        // 等效 sigma 约 27dp（贴近 Dock 名义 26dp）；26 的台阶经此模糊
+        // 后相邻 1px 残留 < 3——细带消失。这是预模糊路的「底边无细带」判据。
+        val effective = GlassPolicy.preBlurEffectiveBlurDp(density = 2.625f)
+        assertEquals(27.3f, effective, 1.0f)
+        val residual = GlassPolicy.dockBottomEdgeResidual(
+            edgeContrast = 26f, effectiveBlurDp = effective, density = 2.625f
+        )
+        assertTrue("pre-blur must hide the band: $residual < 3", residual < 3f)
+    }
+
+    @Test
+    fun `pre-blurred wallpaper erases a 1px step edge`() {
+        // 端到端（纯函数）：320×320 灰图，一条 26 高的 1px 竖直台阶
+        // （08:25 图 Dock 底边 y1987 的实测幅值），经下采样＋饱和＋栈模糊，
+        // 再双线性放回原尺寸（模拟 drawImage 的缩放绘制）后，相邻 1px
+        // 的最大亮度台阶必须 < 3（不可见）。台阶落在下采样块边界上，
+        // 是下采样最不利的情况（块内不稀释）。
+        val w = 320
+        val h = 320
+        val pixels = IntArray(w * h) { i ->
+            val y = if (i % w < 160) 150 else 124
+            (0xFF shl 24) or (y shl 16) or (y shl 8) or y
+        }
+        val pre = GlassPolicy.preBlurredWallpaper(pixels, w, h)
+        val up = bilinearUpscale(pre.pixels, pre.width, pre.height, w, h)
+        var maxStep = 0f
+        for (y in 0 until h) {
+            for (x in 0 until w - 1) {
+                val step = kotlin.math.abs(luminance(up[y * w + x]) - luminance(up[y * w + x + 1]))
+                if (step > maxStep) maxStep = step
+            }
+        }
+        assertTrue("1px step after pre-blur must be invisible (<3), was $maxStep", maxStep < 3f)
+    }
+
+    @Test
+    fun `pre-blurred wallpaper preserves large-scale color`() {
+        // 大尺度色彩不能被抹平：左半暖、右半冷的两块宽色块，离边界
+        // 120px 处的 R−B 色差要保留 85% 以上（玻璃仍透出壁纸的大色块，
+        // 只抹掉细带这类 1px 锐边）。
+        val w = 320
+        val h = 320
+        val pixels = IntArray(w * h) { i ->
+            val x = i % w
+            if (x < 160) (0xFF shl 24) or (200 shl 16) or (120 shl 8) or 60
+            else (0xFF shl 24) or (60 shl 16) or (120 shl 8) or 200
+        }
+        val pre = GlassPolicy.preBlurredWallpaper(pixels, w, h)
+        val up = bilinearUpscale(pre.pixels, pre.width, pre.height, w, h)
+        var sumRB = 0.0
+        var count = 0
+        for (y in 0 until h) {
+            for (x in 20..60) {
+                val px = up[y * w + x]
+                sumRB += ((px shr 16) and 0xFF) - (px and 0xFF)
+                count++
+            }
+        }
+        val meanRB = sumRB / count
+        assertTrue("large-scale color must survive: R-B $meanRB > 119", meanRB > 119.0)
+    }
+
+    @Test
+    fun `saturation is baked into pixels`() {
+        // 饱和矩阵逐像素乘进：R200/G100/B50 经 1.45 增色后约 R237/G92/B20，
+        // alpha 不变。这是预模糊路「绘制期不再走颜色滤镜」的前提——
+        // 饱和已在 CPU 步骤里落进像素。
+        val px = (0xFF shl 24) or (200 shl 16) or (100 shl 8) or 50
+        val out = GlassPolicy.saturatePixels(intArrayOf(px), saturation = 1.45f)
+        assertEquals(1, out.size)
+        val got = out[0]
+        assertEquals(255, (got ushr 24) and 0xFF)
+        assertEquals(237f, ((got shr 16) and 0xFF).toFloat(), 1f)
+        assertEquals(92f, ((got shr 8) and 0xFF).toFloat(), 1f)
+        assertEquals(20f, (got and 0xFF).toFloat(), 1f)
+    }
+
+    @Test
+    fun `pre-blurred wallpaper leaves flat areas unchanged`() {
+        // 平坦区不能被模糊带偏：均匀灰图经全流程后每像素仍是原值 ±1
+        //（下采样均值、饱和（灰图无色可增）、栈模糊（均匀区）都不该改值）。
+        // 这是滑动窗口除数（恒为 2r+1）与边缘复制正确的直接证据。
+        val w = 64
+        val h = 64
+        val pixels = IntArray(w * h) {
+            (0xFF shl 24) or (150 shl 16) or (150 shl 8) or 150
+        }
+        val pre = GlassPolicy.preBlurredWallpaper(pixels, w, h)
+        for (px in pre.pixels) {
+            assertEquals(150f, ((px shr 16) and 0xFF).toFloat(), 1f)
+            assertEquals(150f, ((px shr 8) and 0xFF).toFloat(), 1f)
+            assertEquals(150f, (px and 0xFF).toFloat(), 1f)
+        }
+    }
+
+    @Test
+    fun `pre-blurred wallpaper downscale size and scale`() {
+        // 下采样尺寸与缩放：320 → 40（1/8），scale = 0.125；非整除
+        // 尺寸（322）向下取整 40，不崩。绘制期用此 scale 换算 src 矩形。
+        val pre = GlassPolicy.preBlurredWallpaper(IntArray(320 * 320) { 0xFF000000.toInt() }, 320, 320)
+        assertEquals(40, pre.width)
+        assertEquals(40, pre.height)
+        assertEquals(0.125f, pre.scale, 0.001f)
+        val odd = GlassPolicy.preBlurredWallpaper(IntArray(322 * 322) { 0xFF000000.toInt() }, 322, 322)
+        assertEquals(40, odd.width)
+        assertEquals(40, odd.height)
+    }
+
+    /** 双线性放大（测试用，模拟 drawImage 的缩放绘制）：把下采样图放回原尺寸。 */
+    private fun bilinearUpscale(pixels: IntArray, width: Int, height: Int, outW: Int, outH: Int): IntArray {
+        val out = IntArray(outW * outH)
+        for (y in 0 until outH) {
+            val sy = (y + 0.5f) * height / outH - 0.5f
+            val y0 = sy.toInt().coerceIn(0, height - 1)
+            val y1 = (y0 + 1).coerceIn(0, height - 1)
+            val fy = (sy - y0).coerceIn(0f, 1f)
+            for (x in 0 until outW) {
+                val sx = (x + 0.5f) * width / outW - 0.5f
+                val x0 = sx.toInt().coerceIn(0, width - 1)
+                val x1 = (x0 + 1).coerceIn(0, width - 1)
+                val fx = (sx - x0).coerceIn(0f, 1f)
+                fun chan(shift: Int): Int {
+                    val c00 = (pixels[y0 * width + x0] shr shift) and 0xFF
+                    val c10 = (pixels[y0 * width + x1] shr shift) and 0xFF
+                    val c01 = (pixels[y1 * width + x0] shr shift) and 0xFF
+                    val c11 = (pixels[y1 * width + x1] shr shift) and 0xFF
+                    val top = c00 + (c10 - c00) * fx
+                    val bot = c01 + (c11 - c01) * fx
+                    return (top + (bot - top) * fy).toInt()
+                }
+                out[y * outW + x] = (0xFF shl 24) or (chan(16) shl 16) or (chan(8) shl 8) or chan(0)
+            }
+        }
+        return out
+    }
+
+    /** 亮度（与 GlassPolicy.backdropStats 同权重 0.213/0.715/0.072）。 */
+    private fun luminance(px: Int): Float {
+        val r = (px shr 16) and 0xFF
+        val g = (px shr 8) and 0xFF
+        val b = px and 0xFF
+        return 0.213f * r + 0.715f * g + 0.072f * b
+    }
 }

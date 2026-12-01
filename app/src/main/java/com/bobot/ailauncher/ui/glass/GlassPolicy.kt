@@ -516,6 +516,199 @@ object GlassPolicy {
         return (edgeContrast.toDouble() * blurFactor).toFloat()
     }
 
+    // ---- 第六十一批：预模糊壁纸（Dock 专用，不依赖 RenderEffect）----
+    //
+    // 背景（591）：590 的拆链模糊也没让模糊落到屏上——链式、单一、拆链
+    // 三种 RenderEffect 构造在真机上都约等于零（有效 sigma 约 0–3.5dp，
+    // 名义 80/26dp），效果已创建、已设置、已绘制，但驱动／平台层把它
+    // 丢了（nubia M153／MyOS／Android 16）。再换一种 RenderEffect
+    // 构造是猜测，本批不猜。
+    // 修法：模糊改走 CPU——壁纸加载时（已在 IO 线程）在像素上先下采样
+    // 再饱和再栈模糊，得到一张预模糊位图；Dock 绘制期直接 drawImage
+    // 这张位图（辅以双线性放大），不再经过 RenderEffect。drawImage、
+    // 位图加载、CPU 像素运算都是已在真机上证实工作的操作。
+    // 只动 Dock（dockLight 非空且预模糊位图就绪才走这条路）；卡片一字不动。
+
+    /** 预模糊下采样倍数：壁纸先缩到 1/8 再模糊。 */
+    const val PRE_BLUR_DOWNSCALE: Int = 8
+
+    /** 预模糊栈模糊半径（下采样后像素）：15px ≈ 等效 sigma 约 27dp（见 preBlurEffectiveBlurDp），贴近 Dock 名义 26dp。 */
+    const val PRE_BLUR_STACK_RADIUS: Int = 15
+
+    /** 预模糊内建饱和度：Dock 照片档的 1.45（paramsFor STRONG/TEXTURED），在 CPU 步骤里直接乘进像素，绘制期不再走颜色滤镜。 */
+    const val PRE_BLUR_SATURATION: Float = 1.45f
+
+    /** 预模糊壁纸一次生成的全部产物：下采样后的像素＋尺寸＋相对原图的缩放。 */
+    data class PreBlurredPixels(
+        val pixels: IntArray,
+        val width: Int,
+        val height: Int,
+        /** 下采样后宽 / 原图宽（X/Y 同一倍数，整数取整差 <1 下采样像素）。 */
+        val scale: Float,
+    )
+
+    /**
+     * 预模糊是否启用（纯函数）：只给 Dock（dockLight 非空），且预模糊位图
+     * 已就绪；卡片（dockLight 为空）永远走原 RenderEffect 路，一字不动。
+     */
+    fun usePreBlurredWallpaper(hasDockLight: Boolean, blurredAvailable: Boolean): Boolean =
+        hasDockLight && blurredAvailable
+
+    /**
+     * 预模糊的有效模糊（纯函数）：两遍 box 模糊（横＋竖，各半径 radius，
+     * 下采样后像素）的等效高斯 sigma = sqrt(((2r+1)^2−1)/12) 下采样像素，
+     * 换算到屏上 dp。下采样本身的约 8px 全分辨率模糊相对 70px 可忽略，
+     * 不计入。density 为屏幕密度。
+     */
+    fun preBlurEffectiveBlurDp(density: Float): Float {
+        val r = PRE_BLUR_STACK_RADIUS.toDouble()
+        val sigmaDownscaled = kotlin.math.sqrt(((2.0 * r + 1.0) * (2.0 * r + 1.0) - 1.0) / 12.0)
+        return (sigmaDownscaled * PRE_BLUR_DOWNSCALE / density.toDouble()).toFloat()
+    }
+
+    /**
+     * 预模糊全流程（纯函数，无 Android 依赖，可单测）：下采样 → 饱和 →
+     * 栈模糊。输入为原图 ARGB 像素（行主序），输出为下采样后的预模糊像素。
+     * 不改动入参数组。
+     */
+    fun preBlurredWallpaper(pixels: IntArray, width: Int, height: Int): PreBlurredPixels {
+        val down = downscalePixels(pixels, width, height, PRE_BLUR_DOWNSCALE)
+        val saturated = saturatePixels(down.pixels, PRE_BLUR_SATURATION)
+        val blurred = stackBlurPixels(saturated, down.width, down.height, PRE_BLUR_STACK_RADIUS)
+        return PreBlurredPixels(blurred, down.width, down.height, down.scale)
+    }
+
+    /**
+     * 盒式下采样（纯函数）：每 factor×factor 块取均值；边缘不足一块的
+     * 按实际像素数平均，不丢行。输出宽 = width/factor（向下取整，≥1）。
+     */
+    fun downscalePixels(pixels: IntArray, width: Int, height: Int, factor: Int): PreBlurredPixels {
+        val f = factor.coerceAtLeast(1)
+        val outW = (width / f).coerceAtLeast(1)
+        val outH = (height / f).coerceAtLeast(1)
+        val out = IntArray(outW * outH)
+        for (oy in 0 until outH) {
+            for (ox in 0 until outW) {
+                var sumA = 0
+                var sumR = 0
+                var sumG = 0
+                var sumB = 0
+                var count = 0
+                for (dy in 0 until f) {
+                    val sy = oy * f + dy
+                    if (sy >= height) break
+                    val rowStart = sy * width
+                    for (dx in 0 until f) {
+                        val sx = ox * f + dx
+                        if (sx >= width) break
+                        val px = pixels[rowStart + sx]
+                        sumA += (px ushr 24) and 0xFF
+                        sumR += (px ushr 16) and 0xFF
+                        sumG += (px ushr 8) and 0xFF
+                        sumB += px and 0xFF
+                        count++
+                    }
+                }
+                val n = count.coerceAtLeast(1)
+                out[oy * outW + ox] = ((sumA / n) shl 24) or ((sumR / n) shl 16) or
+                    ((sumG / n) shl 8) or (sumB / n)
+            }
+        }
+        return PreBlurredPixels(out, outW, outH, outW.toFloat() / width.toFloat())
+    }
+
+    /**
+     * 逐像素饱和（纯函数）：按 saturationMatrix(s) 的 4×5 矩阵乘进每个像素，
+     * alpha 不变（矩阵第 4 行为 0,0,0,1,0）。返回新数组，不改动入参。
+     */
+    fun saturatePixels(pixels: IntArray, saturation: Float): IntArray {
+        val m = saturationMatrix(saturation)
+        val out = IntArray(pixels.size)
+        for (i in pixels.indices) {
+            val px = pixels[i]
+            val a = (px ushr 24) and 0xFF
+            val r = (px ushr 16) and 0xFF
+            val g = (px ushr 8) and 0xFF
+            val b = px and 0xFF
+            val r2 = Math.round(m[0] * r + m[1] * g + m[2] * b + m[3] * a + m[4]).coerceIn(0, 255)
+            val g2 = Math.round(m[5] * r + m[6] * g + m[7] * b + m[8] * a + m[9]).coerceIn(0, 255)
+            val b2 = Math.round(m[10] * r + m[11] * g + m[12] * b + m[13] * a + m[14]).coerceIn(0, 255)
+            val a2 = Math.round(m[15] * r + m[16] * g + m[17] * b + m[18] * a + m[19]).coerceIn(0, 255)
+            out[i] = (a2 shl 24) or (r2 shl 16) or (g2 shl 8) or b2
+        }
+        return out
+    }
+
+    /**
+     * 栈模糊（纯函数）：横竖各一遍滑动窗口盒式模糊（边缘复制），等效
+     * 二维盒式模糊。radius < 1 时原样返回副本。返回新数组，不改动入参。
+     */
+    fun stackBlurPixels(pixels: IntArray, width: Int, height: Int, radius: Int): IntArray {
+        if (radius < 1 || width < 1 || height < 1 || pixels.isEmpty()) return pixels.copyOf()
+        val tmp = IntArray(pixels.size)
+        boxBlurHorizontal(pixels, tmp, width, height, radius)
+        val out = IntArray(pixels.size)
+        boxBlurVertical(tmp, out, width, height, radius)
+        return out
+    }
+
+    /** 一维横向盒式模糊（滑动窗口，边缘复制；窗口恒为 2r+1 项，除数恒为 2r+1）。 */
+    private fun boxBlurHorizontal(src: IntArray, dst: IntArray, width: Int, height: Int, radius: Int) {
+        val div = radius * 2 + 1
+        for (y in 0 until height) {
+            val rowStart = y * width
+            var sumA = 0
+            var sumR = 0
+            var sumG = 0
+            var sumB = 0
+            for (i in -radius..radius) {
+                val px = src[rowStart + i.coerceIn(0, width - 1)]
+                sumA += (px ushr 24) and 0xFF
+                sumR += (px ushr 16) and 0xFF
+                sumG += (px ushr 8) and 0xFF
+                sumB += px and 0xFF
+            }
+            for (x in 0 until width) {
+                dst[rowStart + x] = ((sumA / div) shl 24) or ((sumR / div) shl 16) or
+                    ((sumG / div) shl 8) or (sumB / div)
+                val outPx = src[rowStart + (x - radius).coerceIn(0, width - 1)]
+                val inPx = src[rowStart + (x + radius + 1).coerceIn(0, width - 1)]
+                sumA += ((inPx ushr 24) and 0xFF) - ((outPx ushr 24) and 0xFF)
+                sumR += ((inPx ushr 16) and 0xFF) - ((outPx ushr 16) and 0xFF)
+                sumG += ((inPx ushr 8) and 0xFF) - ((outPx ushr 8) and 0xFF)
+                sumB += (inPx and 0xFF) - (outPx and 0xFF)
+            }
+        }
+    }
+
+    /** 一维纵向盒式模糊（滑动窗口，边缘复制；窗口恒为 2r+1 项，除数恒为 2r+1）。 */
+    private fun boxBlurVertical(src: IntArray, dst: IntArray, width: Int, height: Int, radius: Int) {
+        val div = radius * 2 + 1
+        for (x in 0 until width) {
+            var sumA = 0
+            var sumR = 0
+            var sumG = 0
+            var sumB = 0
+            for (i in -radius..radius) {
+                val px = src[i.coerceIn(0, height - 1) * width + x]
+                sumA += (px ushr 24) and 0xFF
+                sumR += (px ushr 16) and 0xFF
+                sumG += (px ushr 8) and 0xFF
+                sumB += px and 0xFF
+            }
+            for (y in 0 until height) {
+                dst[y * width + x] = ((sumA / div) shl 24) or ((sumR / div) shl 16) or
+                    ((sumG / div) shl 8) or (sumB / div)
+                val outPx = src[(y - radius).coerceIn(0, height - 1) * width + x]
+                val inPx = src[(y + radius + 1).coerceIn(0, height - 1) * width + x]
+                sumA += ((inPx ushr 24) and 0xFF) - ((outPx ushr 24) and 0xFF)
+                sumR += ((inPx ushr 16) and 0xFF) - ((outPx ushr 16) and 0xFF)
+                sumG += ((inPx ushr 8) and 0xFF) - ((outPx ushr 8) and 0xFF)
+                sumB += (inPx and 0xFF) - (outPx and 0xFF)
+            }
+        }
+    }
+
     /**
      * 标准正态 CDF（Abramowitz-Stegun 7.1.26，误差 < 1.5e-7），供
      * cardGlassEdgeResidual 用；无 Android 依赖，可单测。
