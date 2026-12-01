@@ -478,12 +478,7 @@ object GlassPolicy {
     ): Float {
         val sigma = effectiveBlurDp.toDouble().coerceAtLeast(0.0)
         val halfWidth = objectWidthDp.toDouble() / 2.0
-        // σ=0 时高斯不抹，残留比例为 1；σ>0 时竖条峰值残留 = 2Φ(w/2σ) − 1。
-        val blurFactor = if (sigma <= 0.0) {
-            1.0
-        } else {
-            (normalCdf(halfWidth / sigma) - normalCdf(-halfWidth / sigma)).coerceIn(0.0, 1.0)
-        }
+        val blurFactor = gaussianStepFactor(halfWidth, sigma)
         val showThrough = (1.0 - tintAlpha.toDouble()).coerceIn(0.0, 1.0) *
             (1.0 - glassTintAlpha.toDouble()).coerceIn(0.0, 1.0)
         return (objectContrast.toDouble() * blurFactor * showThrough).toFloat()
@@ -511,8 +506,7 @@ object GlassPolicy {
         val sigma = effectiveBlurDp.toDouble().coerceAtLeast(0.0)
         if (sigma <= 0.0) return edgeContrast
         val halfPxDp = 0.5 / density.toDouble()
-        val blurFactor = (normalCdf(halfPxDp / sigma) - normalCdf(-halfPxDp / sigma))
-            .coerceIn(0.0, 1.0)
+        val blurFactor = gaussianStepFactor(halfPxDp, sigma)
         return (edgeContrast.toDouble() * blurFactor).toFloat()
     }
 
@@ -710,8 +704,19 @@ object GlassPolicy {
     }
 
     /**
+     * 高斯台阶残留比例（三处残差模型共用）：宽 2×halfWidth 的亮度台阶经
+     * sigma 高斯模糊后峰值还剩的比例 = 2Φ(halfWidth/σ) − 1；σ=0 时
+     * 高斯不抹，比例为 1。halfWidth 与 sigma 同单位（dp 或 px 皆可，
+     * 只要一致）。结果钳在 0..1（CDF 之差理论上恒在此区间）。
+     */
+    private fun gaussianStepFactor(halfWidth: Double, sigma: Double): Double =
+        if (sigma <= 0.0) 1.0
+        else (normalCdf(halfWidth / sigma) - normalCdf(-halfWidth / sigma))
+            .coerceIn(0.0, 1.0)
+
+    /**
      * 标准正态 CDF（Abramowitz-Stegun 7.1.26，误差 < 1.5e-7），供
-     * cardGlassEdgeResidual 用；无 Android 依赖，可单测。
+     * gaussianStepFactor 用；无 Android 依赖，可单测。
      */
     fun normalCdf(x: Double): Double {
         if (x == 0.0) return 0.5
@@ -750,7 +755,7 @@ object GlassPolicy {
         val half = separationDp.toDouble() / 2.0
         // 边缘居中：正文顶在 +half、表头在 -half；模糊后各自的 CDF 值之差
         // 就是抹开后两点间还剩的台阶比例。
-        val frac = normalCdf(half / sigma) - normalCdf(-half / sigma)
+        val frac = gaussianStepFactor(half, sigma)
         val blurDiff = edgeHeight.toDouble() * frac
         // 最大局部斜率在边缘中心：高斯 PDF 峰值 × 边高 / sigma。
         val peakPdf = 1.0 / (sigma * kotlin.math.sqrt(2.0 * Math.PI))
