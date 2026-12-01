@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
+import com.bobot.ailauncher.data.CardBandPx
 import com.bobot.ailauncher.ui.theme.AILauncherType
 import com.bobot.ailauncher.ui.theme.MotionTokens
 import com.bobot.ailauncher.ui.theme.PetMotion
@@ -120,6 +122,26 @@ internal fun cardBandInRail(
     val bottom = (cardBandInRoot.second - railTopInRoot).coerceIn(0f, railHeightPx)
     if (bottom <= top) return null
     return top to bottom
+}
+
+/**
+ * 卡片带在 rail 宽度内的横向重叠（2026-12-01，首页 picker 气泡修，纯函数，
+ * JVM 单测覆盖见 RailCardBandTest）：
+ * 卡片右缘 [cardRightInRoot] 与 rail 左缘 [railLeftInRoot] 的差，夹到
+ * [0, railWidthPx]。返回 rail 左侧应断开触摸的宽度（卡片覆盖的部分）；
+ * 剩余右侧仍保留触摸（长按选应用）。
+ * 451 只断上下缘、断满 rail 宽——卡片只盖住 rail 左侧一部分，右侧本应
+ * 保留长按触发；断满宽导致卡带高度内 rail 长按永远不触发、picker 字母
+ * 与气泡出不来（Bob 2026-12-01 录像）。卡片不与 rail 重叠时返回 0
+ * （不断带）；卡片盖满 rail 时返回 railWidthPx（整条断开，与 451 同）。
+ */
+internal fun cardBandOverlapWidthPx(
+    cardRightInRoot: Float,
+    railLeftInRoot: Float,
+    railWidthPx: Float
+): Float {
+    if (railWidthPx <= 0f) return 0f
+    return (cardRightInRoot - railLeftInRoot).coerceIn(0f, railWidthPx)
 }
 
 /**
@@ -198,10 +220,13 @@ internal fun WaveRail(
     // v0.68.23（Bob）：主屏 picker 长按后拖拽（避免与桌面手势冲突），统一滑动体验
     requireLongPress: Boolean = false,
     onLongPressStart: () -> Unit = {},
-    // 451：卡片叠层带（根坐标上下缘 px）——首页传卡片带，触摸层在卡带处断开，
-    // 卡片右侧按钮的点按不再被 48dp 隐形触发条偷走；默认 null（应用中心等
+    // 451：卡片叠层带（根坐标上下缘 + 右缘 px）——首页传卡片带，触摸层在卡带处
+    // 断开，卡片右侧按钮的点按不再被 48dp 隐形触发条偷走；默认 null（应用中心等
     // 不传），触摸层整条不断。
-    cardStackBandPx: Pair<Float, Float>? = null,
+    // 2026-12-01：断带不断满 rail 宽——只断卡片盖住的左侧（见
+    // cardBandOverlapWidthPx），右侧留长按触发；否则卡带高度内 rail 长按
+    // 永远不触发、picker 字母与气泡出不来（Bob 录像）。
+    cardStackBandPx: CardBandPx? = null,
     // 横屏应用中心修（Bob 2026-10-24）：rail 占比与字母字号可参——
     // 默认 12sp/18sp；可见的三处 rail 都显式传 14sp/20sp（v0.55.3 教训：
     // G/S 底部被截断就是行高不够；2026-11-22：563 换宋体后 16sp 行高又装不下）。
@@ -224,6 +249,8 @@ internal fun WaveRail(
     var activeIndex by remember { mutableIntStateOf(-1) }
     // 451：rail 顶在根坐标里的 y（卡带换算用；onGloballyPositioned 写）。
     var railTopInRoot by remember { mutableStateOf(0f) }
+    // 2026-12-01：rail 左缘在根坐标里的 x（卡带横向重叠换算用；同上写）。
+    var railLeftInRoot by remember { mutableStateOf(0f) }
     // v0.41.1：点按后的延迟收波浪任务——点按不能立刻 onRelease，
     // 否则右侧 rail 的 stopGlide 会把刚启动的 animateScrollToItem 直接掐掉
     var tapReleaseJob by remember { mutableStateOf<Job?>(null) }
@@ -265,14 +292,26 @@ internal fun WaveRail(
             .width(railWidth)
             .onGloballyPositioned { coords ->
                 // 451：rail 顶在根坐标里的 y，供卡带换算用。
-                railTopInRoot = coords.positionInRoot().y
+                // 2026-12-01：同时记左缘 x，供卡带横向重叠换算用。
+                val pos = coords.positionInRoot()
+                railTopInRoot = pos.y
+                railLeftInRoot = pos.x
             }
     ) {
         val hPx = constraints.maxHeight.toFloat()
         if (hPx <= 0f || items.isEmpty()) return@BoxWithConstraints
         // 451：卡片带（rail 本地坐标，null = 不断带）——卡片叠层在根坐标里的
         // 上下缘减 rail 顶，夹到 rail 高度内；无卡或带与 rail 无交集时为 null。
-        val band = cardBandInRail(cardStackBandPx, railTopInRoot, hPx)
+        val band = cardBandInRail(
+            cardStackBandPx?.let { it.top to it.bottom },
+            railTopInRoot,
+            hPx
+        )
+        // 2026-12-01：卡带在 rail 宽度内的横向重叠（px）——卡片盖住的左侧
+        // 宽度；剩余右侧保留触摸（长按选应用）。无带时为 0。
+        val railWidthPx = with(density) { railWidth.toPx() }
+        val bandOverlapPx = if (band == null || cardStackBandPx == null) 0f
+        else cardBandOverlapWidthPx(cardStackBandPx.right, railLeftInRoot, railWidthPx)
         // Bob 2026-11-03：字母少时 rail 不拉满——行高封顶 32dp，整列靠下收紧；
         // 字母多时行高低于封顶，仍按原比例铺满（不变）。仅可见 rail 封顶，
         // 左侧隐形触发区行高仍不封顶，但同套底部对齐（触摸映射对齐）。
@@ -444,11 +483,41 @@ internal fun WaveRail(
                         .height(with(density) { band.first.toDp() })
                         .then(railTouch)
                 )
-                Spacer(
+                // 2026-12-01：卡带不断满 rail 宽——只断卡片盖住的一侧（左 rail
+                // 卡片在右、右 rail 卡片在左），另一侧保留触摸（长按选应用）。
+                // 451 的整条 Spacer 会让卡带高度内 rail 长按永远不触发、
+                // picker 字母与气泡出不来（Bob 2026-12-01 录像）；卡片按钮
+                // 仍不受影响（按钮在卡片盖住的那一侧，触摸层已断开）。
+                // overlap 为 0（卡片不盖 rail）时整行保留触摸；overlap 盖满
+                // rail 宽时整行断开（与 451 同）。
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(with(density) { (band.second - band.first).toDp() })
-                )
+                ) {
+                    val overlapDp = with(density) { bandOverlapPx.toDp() }
+                    if (side == RailSide.RIGHT) {
+                        if (bandOverlapPx > 0f) {
+                            Spacer(modifier = Modifier.width(overlapDp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .then(railTouch)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .then(railTouch)
+                        )
+                        if (bandOverlapPx > 0f) {
+                            Spacer(modifier = Modifier.width(overlapDp))
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -716,9 +785,10 @@ internal fun AppRail(
     requireLongPress: Boolean = false,
     onLongPressStart: () -> Unit = {},
     visible: Boolean = true,
-    // 451：卡片叠层带（根坐标上下缘 px）——首页传卡片带，WaveRail 把触摸层
+    // 451：卡片叠层带（根坐标上下缘 + 右缘 px）——首页传卡片带，WaveRail 把触摸层
     // 在卡带处断开；应用中心不传（默认 null，触摸层整条不断）。
-    cardStackBandPx: Pair<Float, Float>? = null,
+    // 2026-12-01：断带不断满 rail 宽（只断卡片盖住的一侧，见 WaveRail）。
+    cardStackBandPx: CardBandPx? = null,
     // 横屏应用中心修（Bob 2026-10-24）：rail 高度可参——默认 400dp（竖屏
     // 不动）；传 null 则不写死高度、跟随调用方容器（横屏满高，根因是
     // 400dp 写死在横屏屏高不足时上下裁掉首尾字母）。

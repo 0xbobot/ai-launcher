@@ -71,4 +71,46 @@ class RailCardBandTest {
         assertEquals(true, 890f in top..bottom)
         assertEquals(true, 1220f in top..bottom)
     }
+
+    // ---- 卡带横向重叠（2026-12-01，首页 picker 气泡修）----
+    // rail：48dp 宽，左缘在根坐标 x=954px（屏宽 1080 - 126px）。
+
+    @Test
+    fun cardBandOverlap_noOverlapGivesZero() {
+        // 卡片右缘在 rail 左缘以左（卡片够不到 rail）→ 不断带
+        assertEquals(0f, cardBandOverlapWidthPx(900f, 954f, 126f))
+        assertEquals(0f, cardBandOverlapWidthPx(954f, 954f, 126f))
+    }
+
+    @Test
+    fun cardBandOverlap_partialOverlap() {
+        // 卡片右缘伸进 rail 一半 → 只断左半，右半留触摸
+        assertEquals(63f, cardBandOverlapWidthPx(1017f, 954f, 126f))
+    }
+
+    @Test
+    fun cardBandOverlap_fullCoverClampsToRailWidth() {
+        // 卡片右缘超过 rail 右缘（盖满 rail）→ 整条断开（与 451 同）
+        assertEquals(126f, cardBandOverlapWidthPx(1200f, 954f, 126f))
+        assertEquals(126f, cardBandOverlapWidthPx(1080f, 954f, 126f))
+    }
+
+    @Test
+    fun cardBandOverlap_zeroOrNegativeRailWidthGivesZero() {
+        assertEquals(0f, cardBandOverlapWidthPx(1010f, 954f, 0f))
+        assertEquals(0f, cardBandOverlapWidthPx(1010f, 954f, -10f))
+    }
+
+    @Test
+    fun cardBandOverlap_videoGeometryLeavesRightStripTouchable() {
+        // Bob 2026-12-01 录像实测几何（1080×2392）：卡片右缘约 x=1010px，
+        // rail 左缘 x=954px（48dp，密度约 2.625 → 126px），rail 宽 126px。
+        // 重叠 56px（约 21dp）——只断 rail 左侧 56px，右侧余 70px（约 27dp）
+        // 仍保留触摸：Bob 手指在右缘（x 约 1049px）长按能触发 picker，
+        // 字母与气泡随之出现；卡片按钮（x < 1010px）仍在断开区内，不被偷。
+        val overlap = cardBandOverlapWidthPx(1010f, 954f, 126f)
+        assertEquals(56f, overlap)
+        assertEquals(true, overlap < 126f)
+        assertEquals(true, 126f - overlap >= 48f)
+    }
 }

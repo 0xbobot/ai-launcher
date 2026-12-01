@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import com.bobot.ailauncher.data.CardBandPx
 import com.bobot.ailauncher.data.NotificationRepository
 import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.service.LauncherNotificationService
@@ -380,9 +381,11 @@ fun HomeScreen(
                             cardStackBoundsInRoot = bounds
                             // 451：同时把叠层上下缘发给 UiPrefs，供首页 picker
                             // 触摸层断带用；无卡时槽位零高度、bounds 零面积，发 null。
+                            // 2026-12-01：同时发右缘——断带只断卡片盖住的左侧，
+                            // 右侧留长按触发（见 UiPrefs.CardBandPx）。
                             UiPrefs.cardStackBandPx.value =
                                 if (bounds.isEmpty) null
-                                else (bounds.top to bounds.bottom)
+                                else CardBandPx(bounds.top, bounds.bottom, bounds.right)
                         }
                     ) { SmartCardStackHost(onQuietHeroChange = { quietHero = it }) }
                 },

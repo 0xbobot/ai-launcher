@@ -3,6 +3,16 @@ package com.bobot.ailauncher.data
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 
+/**
+ * 卡片叠层带（根坐标 px）——首页 picker 触摸层断带用。
+ * [top]/[bottom] 为卡片叠层上下缘，[right] 为卡片右缘。
+ * 2026-12-01（首页 picker 气泡修）：451 只存上下缘，断带断满 rail 宽——
+ * 卡片只盖住 rail 左侧一部分，右侧（无卡处）本应保留长按触发；断满宽导致
+ * 卡带高度内 rail 长按永远不触发、picker 字母与气泡出不来（Bob 录像）。
+ * 加右缘后断带只断卡片盖住的左侧，右侧留长按触发。
+ */
+data class CardBandPx(val top: Float, val bottom: Float, val right: Float)
+
 /** 界面偏好：存 SharedPreferences "ui_prefs" */
 object UiPrefs {
     private const val PREFS = "ui_prefs"
@@ -55,13 +65,16 @@ object UiPrefs {
     // 首页选择器读它做等高；首次进应用中心前为 null，首页回退跟随容器。
     // 进程内状态，不持久化；转屏/字号变化后下次进应用中心重测即自愈。
     val appCenterListHeightPx = MutableStateFlow<Int?>(null)
-    // 智能卡片叠层带（451）：首页卡片叠层在根坐标里的上下缘（px，top to bottom），
+    // 智能卡片叠层带（451）：首页卡片叠层在根坐标里的上下缘 + 右缘（px），
     // 由 HomeScreen 卡片槽位 onGloballyPositioned 写入；MainScreen 首页 picker
     // （AppRail）读它，把触摸层在卡带处断开——卡片右侧按钮（连接/×）落在
     // 48dp 隐形长按触发条内时点按会被条偷走、到不了卡片（449 实拍）；带内不挂
     // 触摸层、点按落到卡片，带外仍挂、长按开 picker。无卡时为 null，触摸层整条
     // 不断。进程内状态，不持久化；卡片换张/高度变时重写。
-    val cardStackBandPx = MutableStateFlow<Pair<Float, Float>?>(null)
+    // 2026-12-01（首页 picker 气泡修）：带里加右缘——卡片只盖住 rail 左侧
+    // 一部分，断带不断满 rail 宽（只断卡片盖住的左侧，右侧留长按触发）；否则
+    // 卡带高度内 rail 长按永远不触发、picker 字母与气泡出不来（Bob 录像）。
+    val cardStackBandPx = MutableStateFlow<CardBandPx?>(null)
     fun bumpDock() {
         dockTick.value++
     }
