@@ -119,11 +119,15 @@ internal fun homeResetAction(
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
+    // 记住的 Dock 档位（UiPrefs 记的行数：2 行 → D2，否则 D1）：本函数
+    // 6 处共用，每次现读偏好、与原先逐处写同一表达式语义一致。
+    fun rememberedDockState(): DockState =
+        if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1
     val navController = rememberNavController()
     var dockVisible by remember { mutableStateOf(UiPrefs.getDockVisible(context)) }
     // v0.15.1：Dock 默认显示记住的行数（默认 D1 一行），不再默认隐藏
     var dockState by remember {
-        mutableStateOf(if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1)
+        mutableStateOf(rememberedDockState())
     }
     // 400 Dock 不显示修复：状态兜底——Dock 开着（dockVisible=true）
     // 但状态卡在 Hidden 时，正常流程里没有任何入口能把它叫回来
@@ -131,7 +135,7 @@ fun MainScreen() {
     // 面板会永久不显示。此时直接回记住的档位，不等用户再上滑一次。
     androidx.compose.runtime.LaunchedEffect(dockVisible, dockState) {
         if (dockVisible && dockState == DockState.Hidden) {
-            dockState = if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1
+            dockState = rememberedDockState()
         }
     }
     // v0.68.50：深色模式随系统主题；批B ③：调色板由 AILauncherTheme 经
@@ -144,7 +148,7 @@ fun MainScreen() {
     androidx.activity.compose.BackHandler(enabled = currentRoute == "home") {
         if (dockState == DockState.D3) {
             // 应用中心返回主页
-            val target = if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1
+            val target = rememberedDockState()
             dockState = target
         }
         // 首页：不做事（消费掉返回键）
@@ -161,7 +165,7 @@ fun MainScreen() {
     val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(homeRequest) {
         if (homeRequest == 0L) return@LaunchedEffect
-        val remembered = if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1
+        val remembered = rememberedDockState()
         val action = homeResetAction(currentRoute, dockState, remembered)
         if (action.popToHome) navController.popBackStack("home", inclusive = false)
         if (action.dockTarget != null) {
@@ -180,8 +184,7 @@ fun MainScreen() {
     // （v0.12 的首次 peek 引导已删除：默认显示，不需要了）
     fun goDock(requested: DockState, fromD3SwipeRight: Boolean = false) {
         val cur = dockState
-        val remembered =
-            if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1
+        val remembered = rememberedDockState()
         var target = requested
         if (fromD3SwipeRight && cur == DockState.D3) target = remembered
         if (cur == DockState.Hidden && target == DockState.D1) target = remembered
@@ -195,7 +198,7 @@ fun MainScreen() {
         UiPrefs.setDockVisible(context, visible)
         dockVisible = visible
         if (visible) {
-            goDock(if (UiPrefs.getDockRows(context) == 2) DockState.D2 else DockState.D1)
+            goDock(rememberedDockState())
         } else {
             dockState = DockState.Hidden
         }
