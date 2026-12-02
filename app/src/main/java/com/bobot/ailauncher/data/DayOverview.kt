@@ -567,8 +567,7 @@ fun parseDayOverviewConclusion(rawBody: String): DayOverviewConclusion? {
         return null
     }
     if (content.isBlank()) return null
-    val jsonText = content.trim()
-        .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+    val jsonText = stripCodeFence(content)
     val obj = try {
         JSONObject(jsonText)
     } catch (_: Exception) {

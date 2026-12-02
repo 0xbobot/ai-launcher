@@ -364,7 +364,7 @@ fun extractModelContent(rawBody: String): String? {
     }
 }
 
-/** 去 markdown 代码块围栏（与 LlmRouter.parseResult 同款清洗）。 */
+/** 去 markdown 代码块围栏（模型返回清洗唯一实现；DailyReview／DayOverview／LlmRouter 共用）。 */
 fun stripCodeFence(content: String): String {
     return content.trim()
         .removePrefix("```json").removePrefix("```")

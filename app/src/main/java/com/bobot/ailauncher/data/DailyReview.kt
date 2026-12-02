@@ -265,9 +265,7 @@ private fun reviewResponseContent(rawBody: String): String? {
         return null
     }
     if (content.isBlank()) return null
-    return content.trim()
-        .removePrefix("```json").removePrefix("```")
-        .removeSuffix("```").trim()
+    return stripCodeFence(content)
 }
 
 /** JSONArray → 建议列表（纯函数）：单条缺 hash/fact 就跳过那条，其余照收。 */
