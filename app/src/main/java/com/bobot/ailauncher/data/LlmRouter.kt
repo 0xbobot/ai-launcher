@@ -551,9 +551,7 @@ object LlmRouter {
                 .getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").getString("content")
             // 模型可能包了 markdown 代码块，先清洗
-            val clean = content.trim()
-                .removePrefix("```json").removePrefix("```")
-                .removeSuffix("```").trim()
+            val clean = stripCodeFence(content)
             val obj = JSONObject(clean)
             var id = obj.optString("capability_id", "none")
             if (id !in validIds) id = "none"
