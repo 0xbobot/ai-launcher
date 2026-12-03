@@ -898,38 +898,21 @@ private fun SmartSectionBody(
                     color = AILauncherColors.current.Hint,
                     lineHeight = 18.sp
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                byKey[UiPrefs.CONNECTOR_MESSAGE]?.let { state ->
-                    SettingsConnectorRow(
-                        state = state,
-                        onToggle = { onConnectorToggle(state, it) }
-                    )
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                byKey[UiPrefs.CONNECTOR_NOTIFICATION]?.let { state ->
-                    SettingsConnectorRow(
-                        state = state,
-                        onToggle = { onConnectorToggle(state, it) }
-                    )
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                byKey[UiPrefs.CONNECTOR_CALENDAR]?.let { state ->
-                    SettingsConnectorRow(
-                        state = state,
-                        onToggle = { onConnectorToggle(state, it) }
-                    )
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                byKey[UiPrefs.CONNECTOR_PHONE]?.let { state ->
-                    // 电话拨号器开关跟着通知走（设计稿 §2，2026-11-08 Bob 定；
-                    // 第十三批改为跟着通知的权限走）：它的 granted 本就是
-                    // 从通知推导的，直接按 state 渲染；通知没接上时行变灰
-                    // 点不动（isDialerRowEnabled），不能单独开。
-                    SettingsConnectorRow(
-                        state = state,
-                        enabled = isDialerRowEnabled(connectorStates),
-                        onToggle = { onConnectorToggle(state, it) }
-                    )
+                // 来源行按 SMART_SOURCE_ORDER 循环（顺序与 GuideCards 同一份表）：
+                // 电话拨号器开关跟着通知走（设计稿 §2，2026-11-08 Bob 定；
+                // 第十三批改为跟着通知的权限走）：它的 granted 本就是
+                // 从通知推导的，直接按 state 渲染；通知没接上时行变灰
+                // 点不动（isDialerRowEnabled），不能单独开。
+                SMART_SOURCE_ORDER.forEach { key ->
+                    Spacer(modifier = Modifier.height(16.dp))
+                    byKey[key]?.let { state ->
+                        SettingsConnectorRow(
+                            state = state,
+                            enabled = if (key == UiPrefs.CONNECTOR_PHONE)
+                                isDialerRowEnabled(connectorStates) else true,
+                            onToggle = { onConnectorToggle(state, it) }
+                        )
+                    }
                 }
             }
         }
