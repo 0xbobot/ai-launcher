@@ -278,6 +278,22 @@ class DockSuggestionsTest {
     }
 
     @Test
+    fun `parseSuggestionEvidence reads fromPkg fallback and value types`() {
+        val withFromPkg = parseSuggestionEvidence(
+            JSONObject("{\"metric\":\"transfer\",\"pkg\":\"a\",\"fromPkg\":\"b\",\"value\":3}")
+        )
+        assertEquals("b", withFromPkg.fromPkg)
+        assertEquals(3, withFromPkg.intValue)
+        assertNull(withFromPkg.boolValue)
+        val withBool = parseSuggestionEvidence(
+            JSONObject("{\"metric\":\"pinned\",\"pkg\":\"a\",\"value\":true}")
+        )
+        assertEquals(true, withBool.boolValue)
+        assertNull(withBool.intValue)
+        assertNull(withBool.fromPkg)
+    }
+
+    @Test
     fun `parse strips code fence`() {
         val parsed = parseSuggestionsResponse(rawBody("```json\n${pinJson()}\n```"))
         assertNotNull(parsed)

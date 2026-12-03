@@ -312,15 +312,7 @@ class DockSuggestionStore(private val context: Context) {
                 if (evArr != null) {
                     for (j in 0 until evArr.length()) {
                         val e = evArr.optJSONObject(j) ?: continue
-                        evidence += SuggestionEvidence(
-                            metric = e.optString("metric"),
-                            pkg = e.optString("pkg"),
-                            fromPkg = e.optString("from", "").ifBlank { null },
-                            dayType = e.optString("dayType", "").ifBlank { null },
-                            hour = if (e.has("hour")) e.optInt("hour") else null,
-                            intValue = if (e.has("value") && e.opt("value") is Number) e.optInt("value") else null,
-                            boolValue = if (e.has("value") && e.opt("value") is Boolean) e.optBoolean("value") else null,
-                        )
+                        evidence += parseSuggestionEvidence(e)
                     }
                 }
                 DockSuggestion(

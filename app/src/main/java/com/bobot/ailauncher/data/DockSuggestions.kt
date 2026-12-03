@@ -372,6 +372,25 @@ fun stripCodeFence(content: String): String {
 }
 
 /**
+ * 单条证据解析（纯函数）：模型返回与本地缓存共用——
+ * DockSuggestionStore.loadLastResult 读缓存时走同一份构造，字段缺失语义一致
+ * （metric/pkg 缺失为空串；from 优先读 "from"，兼容旧 "fromPkg"；value 按类型
+ * 分流 int/bool）。2026-12-02：两处内联构造合一（原各约 14 行）。
+ */
+internal fun parseSuggestionEvidence(e: JSONObject): SuggestionEvidence {
+    return SuggestionEvidence(
+        metric = e.optString("metric", ""),
+        pkg = e.optString("pkg", ""),
+        fromPkg = e.optString("from", "").ifBlank { null }
+            ?: e.optString("fromPkg", "").ifBlank { null },
+        dayType = e.optString("dayType", "").ifBlank { null },
+        hour = if (e.has("hour")) e.optInt("hour") else null,
+        intValue = if (e.has("value") && e.opt("value") is Number) e.optInt("value") else null,
+        boolValue = if (e.has("value") && e.opt("value") is Boolean) e.optBoolean("value") else null,
+    )
+}
+
+/**
  * 解析模型返回的建议 JSON（纯函数）：顶层解析失败 → null（整轮丢弃）；
  * 单条结构坏 → 跳过该条；suggestions 缺失 → 空列表。
  */
@@ -391,16 +410,7 @@ fun parseSuggestionsResponse(rawBody: String): List<ParsedSuggestion>? {
         if (evArr != null) {
             for (j in 0 until evArr.length()) {
                 val e = evArr.optJSONObject(j) ?: continue
-                evidence += SuggestionEvidence(
-                    metric = e.optString("metric", ""),
-                    pkg = e.optString("pkg", ""),
-                    fromPkg = e.optString("from", "").ifBlank { null }
-                        ?: e.optString("fromPkg", "").ifBlank { null },
-                    dayType = e.optString("dayType", "").ifBlank { null },
-                    hour = if (e.has("hour")) e.optInt("hour") else null,
-                    intValue = if (e.has("value") && e.opt("value") is Number) e.optInt("value") else null,
-                    boolValue = if (e.has("value") && e.opt("value") is Boolean) e.optBoolean("value") else null,
-                )
+                evidence += parseSuggestionEvidence(e)
             }
         }
         val actionObj = o.optJSONObject("action")
