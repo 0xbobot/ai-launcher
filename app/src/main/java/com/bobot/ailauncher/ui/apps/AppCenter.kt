@@ -1174,6 +1174,9 @@ fun AppCenterContent(
                 indexLoading = catalog == null && query.isNotBlank(),
                 // 横屏首页修：把主屏 picker 会话状态透传给横屏 rail 门（同竖屏 AppCenter.kt:1419）
                 homeTarget = homeTarget,
+                // 2026-12-03（主页触发横屏跟手）：主屏 picker 当前字母与 homeTarget 一起透传，
+                // 横屏 homeTarget effect 按它瞬时落位（竖屏 v0.67.13 同款）。
+                homeLetter = homeLetter,
                 // 反馈闭环（Bob 2026-11-06）：横屏空态重试提示——
                 // 与竖屏同一状态、同一触发口径、同一行。
                 showRetryPrompt = showRetryPrompt,

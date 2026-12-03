@@ -3,6 +3,7 @@ package com.bobot.ailauncher.ui.apps
 import android.graphics.drawable.ColorDrawable
 import androidx.compose.ui.unit.dp
 import com.bobot.ailauncher.data.AppInfo
+import com.bobot.ailauncher.data.UiPrefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -344,5 +345,57 @@ class AppCenterLandscapeGridTest {
     @Test
     fun `resolve letter anchor returns null when no letters exist`() {
         assertNull(resolveLetterAnchor('M', emptyMap()))
+    }
+
+    // ---- 主页触发落点解析（2026-12-03，横屏主页触发跟手）----
+    // homeTarget effect 只按此解析的锚点瞬时落位（scrollToItem）；effect
+    // 本身是 Compose 运行时、无 JVM 单测源集，由分支 CI 编译＋代码核对
+    // 兜底；此处锁死映射（LETTER 直中／往后往前兜底／无字母／字母 null、
+    // DOCK 有无收藏、HIDDEN 有无隐藏组、target null）。
+
+    @Test
+    fun `resolve home target anchor letter hits directly`() {
+        // LETTER 直中：F → 16。
+        val letters = mapOf('A' to 0, 'F' to 16, 'N' to 40)
+        assertEquals(16, resolveHomeTargetAnchor(UiPrefs.HomeRailTarget.LETTER, 'F', letters, 8, 64))
+    }
+
+    @Test
+    fun `resolve home target anchor letter searches forward then backward`() {
+        // G 无应用 → 往后最近 H（24）；Z 之后无应用 → 往前最近 N（40）。
+        val letters = mapOf('A' to 0, 'F' to 16, 'H' to 24, 'N' to 40)
+        assertEquals(24, resolveHomeTargetAnchor(UiPrefs.HomeRailTarget.LETTER, 'G', letters, 8, 64))
+        assertEquals(40, resolveHomeTargetAnchor(UiPrefs.HomeRailTarget.LETTER, 'Z', letters, 8, 64))
+    }
+
+    @Test
+    fun `resolve home target anchor letter returns null without letters`() {
+        // 无字母表 → null；字母为 null → null（不跳转）。
+        val letters = mapOf('A' to 0, 'F' to 16, 'N' to 40)
+        assertNull(resolveHomeTargetAnchor(UiPrefs.HomeRailTarget.LETTER, 'M', emptyMap(), 8, 64))
+        assertNull(resolveHomeTargetAnchor(UiPrefs.HomeRailTarget.LETTER, null, letters, 8, 64))
+    }
+
+    @Test
+    fun `resolve home target anchor dock goes to favorites or top`() {
+        // DOCK：有收藏 → 收藏组头 8；无收藏 → 0（与竖屏 scrollToItem(0) 同款）。
+        val letters = mapOf('A' to 0, 'F' to 16, 'N' to 40)
+        assertEquals(8, resolveHomeTargetAnchor(UiPrefs.HomeRailTarget.DOCK, null, letters, 8, 64))
+        assertEquals(0, resolveHomeTargetAnchor(UiPrefs.HomeRailTarget.DOCK, null, letters, null, 64))
+    }
+
+    @Test
+    fun `resolve home target anchor hidden goes to hidden or null`() {
+        // HIDDEN：有隐藏组 → 64；无隐藏组 → null（不跳转）。
+        val letters = mapOf('A' to 0, 'F' to 16, 'N' to 40)
+        assertEquals(64, resolveHomeTargetAnchor(UiPrefs.HomeRailTarget.HIDDEN, null, letters, 8, 64))
+        assertNull(resolveHomeTargetAnchor(UiPrefs.HomeRailTarget.HIDDEN, null, letters, 8, null))
+    }
+
+    @Test
+    fun `resolve home target anchor null target returns null`() {
+        // target 为 null → null（不跳转）。
+        val letters = mapOf('A' to 0, 'F' to 16, 'N' to 40)
+        assertNull(resolveHomeTargetAnchor(null, 'F', letters, 8, 64))
     }
 }

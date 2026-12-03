@@ -181,6 +181,11 @@ fun AppCenterLandscape(
     // 进场手势未松手时只显示首页 picker rail，松手后 dismissPicker 置 null，
     // 应用中心自己的 rail 再出现。默认 null 保持旧调用点行为不变。
     homeTarget: UiPrefs.HomeRailTarget? = null,
+    // 2026-12-03（主页触发横屏跟手）：主屏 picker 当前字母（由调用点透传竖屏已有的
+    // UiPrefs.homeRailLetter collectAsState 值）；与 homeTarget 一起驱动下文的
+    // homeTarget effect——手指不松开时字母一变网格就瞬时落位（竖屏 v0.67.13 同款）。
+    // 默认 null 保持旧调用点行为不变。
+    homeLetter: Char? = null,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -331,6 +336,20 @@ fun AppCenterLandscape(
                     initialScrollDone = true
                     gridState.scrollToItem(target)
                 }
+            }
+        }
+
+        // 2026-12-03（主页触发横屏跟手，竖屏 v0.67.13 同款）：主屏 picker
+        // 会话中，homeLetter 一变就按 homeTarget 瞬时落位——手指不松开时
+        // 网格持续跟随；松手后 homeTarget 置 null，effect 不再动作，网格
+        // 停在最后的字母上。初始定位不动：它只在首次进入时消耗一次，
+        // homeTarget effect 在字母变化时重跑、会盖过初始定位（竖屏同款口径）。
+        // anchors 作 key：catalog 迟到时锚点变了再跑一次，不丢首字母落位。
+        LaunchedEffect(homeTarget, homeLetter, anchors) {
+            resolveHomeTargetAnchor(
+                homeTarget, homeLetter, anchors.letters, anchors.fav, anchors.hidden
+            )?.let { anchor ->
+                gridState.scrollToItem(anchor)
             }
         }
 
@@ -1214,6 +1233,30 @@ internal fun resolveLetterAnchor(letter: Char, letters: Map<Char, Int>): Char? {
     while (c >= 'A' && !letters.containsKey(c)) c--
     if (c >= 'A') return c
     return null
+}
+
+/**
+ * 主页触发落点解析（2026-12-03，横屏主页触发跟手，纯函数，可单测）：
+ * homeTarget→网格锚点下标（瞬时 scrollToItem 用，不用动画）。LETTER：
+ * 按 homeLetter 找字母锚点（往后优先、再往前兜底，见 resolveLetterAnchor），
+ * homeLetter 为 null 或无字母时返回 null（不跳转）；DOCK：收藏组头，
+ * 无收藏时 0（与竖屏 scrollToItem(0) 同款）；HIDDEN：已隐藏组头，
+ * 无隐藏组时 null（不跳转）；null：null。
+ */
+internal fun resolveHomeTargetAnchor(
+    homeTarget: UiPrefs.HomeRailTarget?,
+    homeLetter: Char?,
+    letters: Map<Char, Int>,
+    fav: Int?,
+    hidden: Int?
+): Int? {
+    return when (homeTarget) {
+        UiPrefs.HomeRailTarget.LETTER ->
+            homeLetter?.let { resolveLetterAnchor(it, letters)?.let { letters[it] } }
+        UiPrefs.HomeRailTarget.DOCK -> fav ?: 0
+        UiPrefs.HomeRailTarget.HIDDEN -> hidden
+        null -> null
+    }
 }
 
 /** 收起态右上角悬浮钮的种类（顺序见 landscapeFabOrder）。 */
