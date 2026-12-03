@@ -729,12 +729,9 @@ fun AppCenterLandscape(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(1.dp)
-                    .background(AILauncherColors.current.Divider)
-            )
+            // 2026-12-03（Bob 23:40 录像）：松手后 rail 左侧亮出一条竖线分隔、拖动时没有——
+            // 这块 1dp Divider 是 v0.68.62 横屏双栏时加的、常驻 rail 门外；删掉，松手后与
+            // 拖动时一致，也与竖屏一致（竖屏没有任何 width(1.dp) 竖线）。
             // v0.68.74（Bob）：右：波浪字母导航（复用竖屏 WaveRail，字母为有应用字母集）
             // v0.68.75（Bob）：加回收藏★和隐藏👁，核心功能不能丢
             // Bob 2026-11-03 回滚：字母导航回 409 加过滤前（搜索态 rail 按上一条隐藏）
