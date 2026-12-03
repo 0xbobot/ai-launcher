@@ -1221,24 +1221,31 @@ private fun SettingsConnectorRow(
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Filled.Check,
-                contentDescription = null,
-                tint = if (connected) AILauncherColors.current.Success
-                    else AILauncherColors.current.Hint,
-                modifier = Modifier
-                    .size(16.dp)
-                    .semantics { invisibleToUser() }
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = connectorStatusText(state),
-                fontSize = AILauncherType.Footnote.fontSize,
-                color = if (connected) AILauncherColors.current.Success
-                    else AILauncherColors.current.Hint
-            )
-        }
+        SettingsStatusRow(ok = connected, text = connectorStatusText(state))
+    }
+}
+
+/** 设置页状态行（连接行与默认桌面行同款）：16dp 对勾＋8dp 间隔＋Footnote 状态文；
+ * 接上／已设为默认走 Success 色，否则 Hint 色。 */
+@Composable
+private fun SettingsStatusRow(ok: Boolean, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            Icons.Filled.Check,
+            contentDescription = null,
+            tint = if (ok) AILauncherColors.current.Success
+                else AILauncherColors.current.Hint,
+            modifier = Modifier
+                .size(16.dp)
+                .semantics { invisibleToUser() }
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = text,
+            fontSize = AILauncherType.Footnote.fontSize,
+            color = if (ok) AILauncherColors.current.Success
+                else AILauncherColors.current.Hint
+        )
     }
 }
 
@@ -1291,21 +1298,6 @@ private fun SettingsPermissionRow(
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Filled.Check,
-                contentDescription = null,
-                tint = if (granted) AILauncherColors.current.Success else AILauncherColors.current.Hint,
-                modifier = Modifier
-                    .size(16.dp)
-                    .semantics { invisibleToUser() }
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (granted) doneText else todoText,
-                fontSize = AILauncherType.Footnote.fontSize,
-                color = if (granted) AILauncherColors.current.Success else AILauncherColors.current.Hint
-            )
-        }
+        SettingsStatusRow(ok = granted, text = if (granted) doneText else todoText)
     }
 }
