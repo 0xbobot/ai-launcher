@@ -602,42 +602,24 @@ private fun VersionSectionBody() {
                     // 下完态：副文已删，行内直接给「安装」按钮（与
                     // 「去更新」同款 TextButton）；整行可点＋按钮双通道，
                     // 点按钮与点整行是同一个安装动作（onCardClick）。
-                    dlDone -> TextButton(
-                        onClick = {
-                            view.tickHaptic()
-                            onCardClick?.invoke()
-                        },
-                        contentPadding = PaddingValues(0.dp)
-                    ) {
-                        Text(
-                            text = UPDATE_INSTALL_LABEL,
-                            fontSize = AILauncherType.Footnote.fontSize,
-                            color = AILauncherColors.current.Accent
-                        )
-                    }
+                    dlDone -> VersionActionButton(
+                        text = UPDATE_INSTALL_LABEL,
+                        onClick = { onCardClick?.invoke() }
+                    )
                     dlFailed -> {
                         // 失败态：副文已删，行内直接给「重试」按钮（与
                         // 「去更新」同款）；标题「这次没下载下来」留作
                         // 失败原因；「用浏览器自己下载」按钮不动。
-                        TextButton(
-                            onClick = {
-                                view.tickHaptic()
-                                onCardClick?.invoke()
-                            },
-                            contentPadding = PaddingValues(0.dp)
-                        ) {
-                            Text(
-                                text = UPDATE_RETRY_LABEL,
-                                fontSize = AILauncherType.Footnote.fontSize,
-                                color = AILauncherColors.current.Accent
-                            )
-                        }
+                        VersionActionButton(
+                            text = UPDATE_RETRY_LABEL,
+                            onClick = { onCardClick?.invoke() }
+                        )
                         val apkUrl = availableInfo?.apkUrl
                         if (!apkUrl.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(8.dp))
-                            TextButton(
+                            VersionActionButton(
+                                text = "用浏览器自己下载",
                                 onClick = {
-                                    view.tickHaptic()
                                     try {
                                         val intent = Intent(
                                             Intent.ACTION_VIEW,
@@ -647,15 +629,8 @@ private fun VersionSectionBody() {
                                     } catch (_: Exception) {
                                         IslandToasts.show("浏览器打不开，换个方式试试吧")
                                     }
-                                },
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Text(
-                                    text = "用浏览器自己下载",
-                                    fontSize = AILauncherType.Footnote.fontSize,
-                                    color = AILauncherColors.current.Accent
-                                )
-                            }
+                                }
+                            )
                         }
                     }
                     availableInfo != null -> Text(
@@ -680,19 +655,10 @@ private fun VersionSectionBody() {
                     !downloading && !dlDone && !dlFailed
                 ) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    TextButton(
-                        onClick = {
-                            view.tickHaptic()
-                            OtaDownloader.start(context, availableInfo)
-                        },
-                        contentPadding = PaddingValues(0.dp)
-                    ) {
-                        Text(
-                            text = "去更新",
-                            fontSize = AILauncherType.Footnote.fontSize,
-                            color = AILauncherColors.current.Accent
-                        )
-                    }
+                    VersionActionButton(
+                        text = "去更新",
+                        onClick = { OtaDownloader.start(context, availableInfo) }
+                    )
                 }
             }
         if (checking || downloading) {
@@ -751,6 +717,25 @@ private fun VersionSectionBody() {
                 }
             )
         }
+    }
+}
+
+/**
+ * 版本区行内小按钮（安装／重试／用浏览器自己下载／去更新四处同款）：
+ * 零内边距 TextButton + Footnote Accent 色文字；点按补 tick。
+ */
+@Composable
+private fun VersionActionButton(text: String, onClick: () -> Unit) {
+    val view = LocalView.current
+    TextButton(
+        onClick = { view.tickHaptic(); onClick() },
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Text(
+            text = text,
+            fontSize = AILauncherType.Footnote.fontSize,
+            color = AILauncherColors.current.Accent
+        )
     }
 }
 
