@@ -147,4 +147,46 @@ class RailCardBandTest {
         assertEquals(0, railIndexAt(400f, 900f, 1400f, 28))
         assertEquals(10, railIndexAt(railTouchY(400f, 1000f), 900f, 1400f, 28))
     }
+
+    // ---- 卡带中段触摸宽度下限（2026-12-03，问题 2）----
+    // cardStackBandPx.right 是卡片槽位右缘（满宽）、不是视觉卡片右缘——
+    // 视觉卡片两侧各留 SmartCardStackSideMargin（24dp）。竖屏实测几何
+    // （1080×2392，密度约 2.625）：rail 48dp=126px、左缘 x=954px、
+    // 槽位右缘 x=1080px → overlap 算满 126px，触摸 Box 只剩 0dp，
+    // 卡带高度内右侧长按不唤起字母导航（Bob 2026-12-03 报）；视觉卡片
+    // 右缘 x≈1017px（槽位右缘 − 24dp），最右侧 63px 内无卡片按钮。
+    // 下限 = 24dp = 63px；Spacer 封顶到 rail 宽 − 下限，恰好盖住视觉
+    // 卡片的重叠区，不盖按钮。
+
+    @Test
+    fun cardBandTouchWidth_fullOverlapKeepsFloor() {
+        // 回归：槽位右缘算出的满宽 overlap（126px）——触摸 Box 仍保留
+        // 24dp（63px），不再是 0dp。
+        assertEquals(63f, cardBandTouchWidthPx(126f, 126f, 63f))
+    }
+
+    @Test
+    fun cardBandTouchWidth_partialOverlapAboveFloorUnchanged() {
+        // 视觉卡片右缘算出的 overlap（56px，约 21dp）→ 触摸 70px（约 27dp），
+        // 在下限之上，不动（592 的既有行为）。
+        assertEquals(70f, cardBandTouchWidthPx(56f, 126f, 63f))
+    }
+
+    @Test
+    fun cardBandTouchWidth_noOverlapGivesFullWidth() {
+        // 卡片够不到 rail（横屏）→ 整行保留触摸。
+        assertEquals(126f, cardBandTouchWidthPx(0f, 126f, 63f))
+    }
+
+    @Test
+    fun cardBandTouchWidth_zeroOrNegativeRailWidthGivesZero() {
+        assertEquals(0f, cardBandTouchWidthPx(126f, 0f, 63f))
+        assertEquals(0f, cardBandTouchWidthPx(126f, -10f, 63f))
+    }
+
+    @Test
+    fun cardBandTouchWidth_floorAboveRailWidthClampsToFullWidth() {
+        // 下限大于 rail 宽时不抛错、整行保留触摸（防 coerceIn 越界）。
+        assertEquals(126f, cardBandTouchWidthPx(126f, 126f, 200f))
+    }
 }

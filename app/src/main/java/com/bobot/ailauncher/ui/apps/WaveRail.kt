@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import com.bobot.ailauncher.data.CardBandPx
+import com.bobot.ailauncher.ui.smartcard.SmartCardStackSideMargin
 import com.bobot.ailauncher.ui.theme.AILauncherType
 import com.bobot.ailauncher.ui.theme.MotionTokens
 import com.bobot.ailauncher.ui.theme.PetMotion
@@ -154,6 +155,29 @@ internal fun cardBandOverlapWidthPx(
 ): Float {
     if (railWidthPx <= 0f) return 0f
     return (cardRightInRoot - railLeftInRoot).coerceIn(0f, railWidthPx)
+}
+
+/**
+ * 卡片带中段触摸宽度（2026-12-03，问题 2，纯函数，JVM 单测覆盖见
+ * RailCardBandTest）：
+ * 卡片带在 rail 宽内的重叠 [bandOverlapPx] 决定断开区（Spacer）宽、
+ * 剩余为触摸 Box 宽；但 cardStackBandPx.right 是卡片槽位右缘（满宽）、
+ * 不是视觉卡片右缘——视觉卡片两侧各留 SmartCardStackSideMargin
+ * （24dp），竖屏时 overlap 会算满整条 rail 宽、触摸 Box 只剩 0dp
+ * （Bob 2026-12-03：卡带高度内右侧长按不唤起字母导航；上下段正常，
+ * 横屏卡片够不到 rail、不受影响）。视觉卡片右缘 = 槽位右缘 − 该边距，
+ * rail 最右侧该宽内无卡片按钮，触摸 Box 至少保留 [minTouchWidthPx]；
+ * 返回触摸 Box 应占的宽度（px）。调用方据此封顶 Spacer 宽，触摸层向
+ * 卡片侧只扩到不盖住按钮的位置（451 的断开原则不变）。
+ */
+internal fun cardBandTouchWidthPx(
+    bandOverlapPx: Float,
+    railWidthPx: Float,
+    minTouchWidthPx: Float
+): Float {
+    if (railWidthPx <= 0f) return 0f
+    val floor = minOf(minTouchWidthPx, railWidthPx)
+    return (railWidthPx - bandOverlapPx).coerceIn(floor, railWidthPx)
 }
 
 /**
@@ -505,16 +529,24 @@ internal fun WaveRail(
                 // picker 字母与气泡出不来（Bob 2026-12-01 录像）；卡片按钮
                 // 仍不受影响（按钮在卡片盖住的那一侧，触摸层已断开）。
                 // overlap 为 0（卡片不盖 rail）时整行保留触摸；overlap 盖满
-                // rail 宽时整行断开（与 451 同）。
+                // rail 宽时按触摸下限封顶（2026-12-03，见下），不再整行断开。
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(with(density) { (band.second - band.first).toDp() })
                 ) {
-                    val overlapDp = with(density) { bandOverlapPx.toDp() }
+                    // 2026-12-03（问题 2）：Spacer 宽按触摸下限封顶——
+                    // bandOverlapPx 用槽位右缘算、竖屏会满宽（48dp），
+                    // 封顶后触摸 Box 至少保留 SmartCardStackSideMargin
+                    // （24dp，视觉卡片右缘到槽位右缘的距离、其内无按钮），
+                    // 卡带高度内右侧长按恢复触发；卡片按钮仍在断开区内。
+                    val minTouchPx = with(density) { SmartCardStackSideMargin.toPx() }
+                    val touchWidthPx = cardBandTouchWidthPx(bandOverlapPx, railWidthPx, minTouchPx)
+                    val spacerPx = railWidthPx - touchWidthPx
+                    val spacerDp = with(density) { spacerPx.toDp() }
                     if (side == RailSide.RIGHT) {
-                        if (bandOverlapPx > 0f) {
-                            Spacer(modifier = Modifier.width(overlapDp))
+                        if (spacerPx > 0f) {
+                            Spacer(modifier = Modifier.width(spacerDp))
                         }
                         Box(
                             modifier = Modifier
@@ -529,8 +561,8 @@ internal fun WaveRail(
                                 .fillMaxHeight()
                                 .then(railTouch(band.first))
                         )
-                        if (bandOverlapPx > 0f) {
-                            Spacer(modifier = Modifier.width(overlapDp))
+                        if (spacerPx > 0f) {
+                            Spacer(modifier = Modifier.width(spacerDp))
                         }
                     }
                 }

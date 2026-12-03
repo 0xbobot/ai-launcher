@@ -53,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -260,11 +261,6 @@ fun AppCenterLandscape(
         }
         // rail 点按 / 初始定位的锚点下标（组标签与未读首项在项表里的位置）。
         val anchors = remember(gridItems) { landscapeGridAnchors(gridItems) }
-        fun scrollToLetter(letter: Char) {
-            anchors.letters[letter]?.let { idx ->
-                scope.launch { gridState.animateScrollToItem(idx) }
-            }
-        }
         // 搜索滚动收起（Bob 2026-11-23）：网格往下滚出初始落点行后，顶部
         // 搜索栏收起，右上角出现悬浮搜索/齿轮按钮；滚回初始落点行（或之
         // 上）时顶部栏回来。初始落点行＝未读组标签行（有未读时）或首字母
@@ -727,6 +723,44 @@ fun AppCenterLandscape(
             // 否则进场手势未松手时首页 picker rail 与本 rail 同时在场）
             // Bob 2026-11-03：搜索后隐藏字母导航（同竖屏门）
             if (homeTarget == null && searchResults == null) {
+            // 横屏 glide（2026-12-03，问题 1：竖屏 v0.68.93 同款搬过来）——
+            // 旧 scrollToLetter 每换一个字母就新起一个 animateScrollToItem，
+            // 拖动中互相取消/重启，网格到不了目标（Bob 2026-12-03 录像：
+            // 气泡 F→G→H→N 跟手、网格 6 秒一格没动）。只记最新目标，单个
+            // effect 等一帧把同帧多次改向合并成一次瞬时落位，网格位置与
+            // 手指字母严格对应；点按字母同走此路（瞬时落位）。
+            var glideTarget by remember { mutableStateOf<Char?>(null) }
+            var latestGlideLetter by remember { mutableStateOf<Char?>(null) }
+            LaunchedEffect(glideTarget) {
+                val letter = glideTarget ?: return@LaunchedEffect
+                withFrameNanos { }
+                val anchor = anchors.letters[letter] ?: return@LaunchedEffect
+                if (gridState.firstVisibleItemIndex != anchor ||
+                    gridState.firstVisibleItemScrollOffset != 0
+                ) {
+                    gridState.scrollToItem(anchor)
+                }
+            }
+            val glideToLetter: (Char) -> Unit = { letter ->
+                latestGlideLetter = letter
+                glideTarget = letter
+            }
+            val stopGlide: () -> Unit = {
+                // 松手收尾——最后一次改向的目标可能还差一帧没落位（effect
+                // 等帧期间松手），按最后记录的字母补一次瞬时落位，已在位
+                // 则无操作；下面的 pull 复位沿 onRelease 旧口径。
+                latestGlideLetter?.let { letter ->
+                    val anchor = anchors.letters[letter]
+                    if (anchor != null && gridState.firstVisibleItemIndex != anchor) {
+                        scope.launch { gridState.scrollToItem(anchor) }
+                    }
+                }
+                housePull = 0f
+                housePullCommitted = false
+                eyePull = 0f
+                eyePullCommitted = false
+                eyePullArmed = true
+            }
             // 右侧挖孔：rail 整块左让 cutoutRight（无右侧挖孔时为 0，
             // 布局不变）；不要只修左不修右。
             Box(
@@ -743,11 +777,19 @@ fun AppCenterLandscape(
                     buildRailItems(favApps.isNotEmpty(), letters, hiddenApps.isNotEmpty(), hasFold = foldApps.isNotEmpty(), hasUnread = unreadApps.isNotEmpty())
                 },
                 onActiveItem = { item ->
+                    // 466（竖屏同款）：非字母项不是 glide——松手时 stopGlide
+                    // 不许弹回任何字母。latestGlideLetter 只在字母路径
+                    // （glideToLetter）赋值，滑过字母再到 ★/✉ 时清掉两者，
+                    // 松手补位便不再触发。
+                    if (item !is RailItem.Letter) {
+                        latestGlideLetter = null
+                        glideTarget = null
+                    }
                     when (item) {
                         // 竖屏同口径：点房子本身不跳转，回首页走上拉手势。
                         is RailItem.House -> {}
                         is RailItem.Star -> {
-                            scope.launch { gridState.animateScrollToItem(anchors.fav ?: 0) }
+                            scope.launch { gridState.scrollToItem(anchors.fav ?: 0) }
                         }
                         // 横屏隐藏补齐（竖屏同款）：未解锁时点 👁触发生物
                         // 识别解锁；解锁后点 👁滚到隐藏列。
@@ -756,33 +798,27 @@ fun AppCenterLandscape(
                                 onUnlockHiddenAppsState.value()
                             } else {
                                 anchors.hidden?.let { idx ->
-                                    scope.launch { gridState.animateScrollToItem(idx) }
+                                    scope.launch { gridState.scrollToItem(idx) }
                                 }
                             }
                         }
                         is RailItem.Letter -> {
                             // 找该字母或之后最近有应用的字母（过滤后一般直
-                            // 中，兜底保留作保险）
-                            var c = item.char
-                            while (c <= 'Z' && !anchors.letters.containsKey(c)) c++
-                            if (c <= 'Z') scrollToLetter(c)
-                            else {
-                                // 往前找
-                                c = item.char
-                                while (c >= 'A' && !anchors.letters.containsKey(c)) c--
-                                if (c >= 'A') scrollToLetter(c)
+                            // 中，兜底保留作保险），走 glide（瞬时落位）。
+                            resolveLetterAnchor(item.char, anchors.letters)?.let { c ->
+                                glideToLetter(c)
                             }
                         }
                         // 折叠组（419）：收纳盒专位 → 折叠区头所在项
                         is RailItem.Fold -> {
                             anchors.fold?.let { idx ->
-                                scope.launch { gridState.animateScrollToItem(idx) }
+                                scope.launch { gridState.scrollToItem(idx) }
                             }
                         }
                         // 未读组：信封专位 → 未读应用所在项（464 起区头已删）
                         is RailItem.Unread -> {
                             anchors.unread?.let { idx ->
-                                scope.launch { gridState.animateScrollToItem(idx) }
+                                scope.launch { gridState.scrollToItem(idx) }
                             }
                         }
                         else -> {}
@@ -820,13 +856,7 @@ fun AppCenterLandscape(
                         lastEyePull = cp
                     }
                 },
-                onRelease = {
-                    housePull = 0f
-                    housePullCommitted = false
-                    eyePull = 0f
-                    eyePullCommitted = false
-                    eyePullArmed = true
-                },
+                onRelease = stopGlide,
                 // Rail 高度跟随容器（Bob 2026-10-24）：不再写死 400dp（横屏
                 // 屏高不足时上下裁字母），占比 0.95、字母 14sp/20sp 行高。
                 // 字母 B 方案：对比度拉满（横屏路径）——透明度 1.0 + Normal
@@ -1168,6 +1198,22 @@ internal fun landscapeGridAnchors(items: List<LandscapeGridItem>): LandscapeGrid
         }
     }
     return LandscapeGridAnchors(fav, unread, unreadHeader, letters, fold, hidden)
+}
+
+/**
+ * 字母锚点解析（2026-12-03，横屏 glide，纯函数，可单测）：找该字母或
+ * 之后最近有应用的字母；都没有则往前找；再没有返回 null（调用方不跳转）。
+ * 与 onActiveItem 里旧的 inline 搜索逐字一致，仅抽成纯函数供 glide 与
+ * 单测共用（glide 只记最新目标，effect 按此解析的字母落位）。
+ */
+internal fun resolveLetterAnchor(letter: Char, letters: Map<Char, Int>): Char? {
+    var c = letter
+    while (c <= 'Z' && !letters.containsKey(c)) c++
+    if (c <= 'Z') return c
+    c = letter
+    while (c >= 'A' && !letters.containsKey(c)) c--
+    if (c >= 'A') return c
+    return null
 }
 
 /** 收起态右上角悬浮钮的种类（顺序见 landscapeFabOrder）。 */

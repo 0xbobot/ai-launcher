@@ -320,4 +320,29 @@ class AppCenterLandscapeGridTest {
         assertNull(anchors.fold)
         assertNull(anchors.hidden)
     }
+
+    // ---- 横屏 glide 字母锚点解析（2026-12-03，问题 1）----
+    // glide 只记最新目标，LaunchedEffect 等一帧后按此解析的字母瞬时落位
+    // （scrollToItem，不用动画）；★/👁/折叠/未读同走瞬时落位。effect 的
+    // 合并行为与竖屏 v0.68.93 同构（Compose 运行时，无 JVM 单测源集），
+    // 由分支 CI 编译＋代码核对兜底；此处锁死锚点解析（直中／往后／往前／无）。
+
+    @Test
+    fun `resolve letter anchor hits the letter directly`() {
+        // 直中：F 有应用 → F。
+        assertEquals('F', resolveLetterAnchor('F', mapOf('A' to 0, 'F' to 16, 'N' to 40)))
+    }
+
+    @Test
+    fun `resolve letter anchor searches forward then backward`() {
+        // G 无应用 → 往后最近 H；Z 之后无应用 → 往前最近 N。
+        val letters = mapOf('A' to 0, 'F' to 16, 'H' to 24, 'N' to 40)
+        assertEquals('H', resolveLetterAnchor('G', letters))
+        assertEquals('N', resolveLetterAnchor('Z', letters))
+    }
+
+    @Test
+    fun `resolve letter anchor returns null when no letters exist`() {
+        assertNull(resolveLetterAnchor('M', emptyMap()))
+    }
 }
