@@ -106,6 +106,18 @@ internal fun railIndexAt(y: Float, railTopPx: Float, railHpx: Float, size: Int):
 }
 
 /**
+ * 分段触摸层 y 换算（2026-12-03，首页 picker 按点与气泡错位修，纯函数，
+ * JVM 单测覆盖见 RailCardBandTest）：
+ * 卡带分段后各段 pointerInput 报的是段内局部 y（相对该段顶边），而
+ * indexAt/handleDragY 要的是 rail 容器内 y；须加上段顶在 rail 容器内
+ * 的偏移（上段 0、中段 band.first、下段 band.second）。不加时中/下段
+ * 的 y 偏小、railIndexAt 得负数夹到 0（房子），气泡钉在房子上不动
+ * （Bob 2026-12-03 录像：手指在 P 区、气泡在房子上）。
+ */
+internal fun railTouchY(localY: Float, segmentTopPx: Float): Float =
+    localY + segmentTopPx
+
+/**
  * 智能卡片叠层带换算（451，纯函数，JVM 单测覆盖见 RailCardBandTest）：
  * 卡片叠层在根坐标里的上下缘 → rail 本地坐标里的带。[cardBandInRoot]
  * 为 (top, bottom) 根坐标 px，[railTopInRoot] 为 rail 顶在根坐标里的 y，
@@ -406,21 +418,25 @@ internal fun WaveRail(
         // 因为起笔在卡片中部、条外）。卡带内不挂触摸层（点按落到卡片），带外
         // 仍挂（长按开 picker）；长按后拖过卡带靠手势捕获续流，picker 选字母
         // 不受影响（home 的 picker 只走长按拖拽、不靠点选）。无卡时 band 为
-        // null，不断带（现状）。两段共用同一套检测器（railTouch），key 里带
-        // band——卡片出现/消失/换高度时触摸层重启。
-        val railTouch = Modifier
-            .pointerInput(items, hPx, requireLongPress, band) {
+        // null，不断带（现状）。各段共用同一套检测器（railTouch），key 里带
+        // band——卡片出现/消失/换高度时触摸层重启；2026-12-03：railTouch
+        // 带段顶偏移参数（见下），key 里另带 yOffsetPx。
+        // 2026-12-03：railTouch 带段顶偏移——分段后各段 pointerInput 报段内
+        // 局部 y，indexAt/handleDragY 要 rail 容器内 y；上段偏移 0、中段
+        // band.first、下段 band.second（见 railTouchY）。
+        fun railTouch(yOffsetPx: Float): Modifier = Modifier
+            .pointerInput(items, hPx, requireLongPress, band, yOffsetPx) {
                 if (requireLongPress) {
                     detectDragGesturesAfterLongPress(
                         onDragStart = { offset ->
                             hapticView.confirmHaptic()
                             onLongPressStart()
                             cancelPendingTapRelease()
-                            emitItem(indexAt(offset.y))
+                            emitItem(indexAt(railTouchY(offset.y, yOffsetPx)))
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            handleDragY(change.position.y)
+                            handleDragY(railTouchY(change.position.y, yOffsetPx))
                         },
                         onDragEnd = {
                             activeIndex = -1
@@ -434,7 +450,7 @@ internal fun WaveRail(
                 } else {
                     detectTapGestures(onTap = { offset ->
                         // 点按：直接跳转
-                        val i = indexAt(offset.y)
+                        val i = indexAt(railTouchY(offset.y, yOffsetPx))
                         cancelPendingTapRelease()
                         activeIndex = -1 // 允许点按重复触发同一字母
                         emitItem(i)
@@ -450,13 +466,13 @@ internal fun WaveRail(
                     })
                 }
             }
-            .pointerInput(items, hPx, requireLongPress, band) {
+            .pointerInput(items, hPx, requireLongPress, band, yOffsetPx) {
                 if (!requireLongPress) {
                     detectVerticalDragGestures(
                         onDragStart = { offset ->
                             // 点按后立刻转拖动：掐掉点按的延迟收波浪，拖动接管
                             cancelPendingTapRelease()
-                            emitItem(indexAt(offset.y))
+                            emitItem(indexAt(railTouchY(offset.y, yOffsetPx)))
                         },
                         onDragEnd = {
                             activeIndex = -1
@@ -468,20 +484,20 @@ internal fun WaveRail(
                         },
                         onVerticalDrag = { change, _ ->
                             change.consume()
-                            handleDragY(change.position.y)
+                            handleDragY(railTouchY(change.position.y, yOffsetPx))
                         }
                     )
                 }
             }
         if (band == null) {
-            Box(modifier = Modifier.fillMaxSize().then(railTouch))
+            Box(modifier = Modifier.fillMaxSize().then(railTouch(0f)))
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(with(density) { band.first.toDp() })
-                        .then(railTouch)
+                        .then(railTouch(0f))
                 )
                 // 2026-12-01：卡带不断满 rail 宽——只断卡片盖住的一侧（左 rail
                 // 卡片在右、右 rail 卡片在左），另一侧保留触摸（长按选应用）。
@@ -504,14 +520,14 @@ internal fun WaveRail(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .then(railTouch)
+                                .then(railTouch(band.first))
                         )
                     } else {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .then(railTouch)
+                                .then(railTouch(band.first))
                         )
                         if (bandOverlapPx > 0f) {
                             Spacer(modifier = Modifier.width(overlapDp))
@@ -522,7 +538,7 @@ internal fun WaveRail(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .then(railTouch)
+                        .then(railTouch(band.second))
                 )
             }
         }

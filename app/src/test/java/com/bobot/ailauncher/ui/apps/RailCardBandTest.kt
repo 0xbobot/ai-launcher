@@ -113,4 +113,38 @@ class RailCardBandTest {
         assertEquals(true, overlap < 126f)
         assertEquals(true, 126f - overlap >= 48f)
     }
+
+    // ---- 分段触摸层 y 换算（2026-12-03，首页 picker 按点与气泡错位修）----
+    // 卡带分段后各段 pointerInput 报段内局部 y，indexAt 要 rail 容器内 y；
+    // 须加段顶偏移（上段 0、中段 band.first、下段 band.second）。合成值：
+    // railTopPx=900f、railHpx=1400f、size=28（房子/星星/26 字母）。
+
+    @Test
+    fun railTouchY_addsSegmentTop() {
+        assertEquals(1900f, railTouchY(200f, 1700f))
+        assertEquals(1400f, railTouchY(400f, 1000f))
+        assertEquals(1200f, railTouchY(1200f, 0f))
+    }
+
+    @Test
+    fun touchY_bottomSegmentUncorrectedClampsToHouse() {
+        // 回归：手指在 rail y=1900（下段，卡带下缘 band.second=1700），
+        // 段内局部 y=200；不加偏移直接 indexAt(200) 得负数、夹到 0（房子）——
+        // Bob 2026-12-03 录像：手指在 P 区、气泡钉在房子上。
+        assertEquals(0, railIndexAt(200f, 900f, 1400f, 28))
+    }
+
+    @Test
+    fun touchY_bottomSegmentCorrectedFollowsFinger() {
+        // 加段顶偏移后局部 y=200 → rail 内 y=1900，index 20（不是房子）。
+        assertEquals(20, railIndexAt(railTouchY(200f, 1700f), 900f, 1400f, 28))
+    }
+
+    @Test
+    fun touchY_middleSegmentCorrectedFollowsFinger() {
+        // 中段：卡带上缘 band.first=1000，局部 y=400 → rail 内 y=1400。
+        // 不加偏移 indexAt(400) 夹到 0；加偏移后 index 10。
+        assertEquals(0, railIndexAt(400f, 900f, 1400f, 28))
+        assertEquals(10, railIndexAt(railTouchY(400f, 1000f), 900f, 1400f, 28))
+    }
 }
