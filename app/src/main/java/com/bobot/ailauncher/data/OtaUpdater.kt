@@ -88,7 +88,6 @@ object OtaUpdater {
     suspend fun checkForUpdate(context: Context): OtaInfo? =
         (checkForUpdateResult(context) as? OtaCheckResult.UpdateAvailable)?.info
 
-    suspend fun checkForUpdateResult(context: Context): OtaCheckResult =
     /**
      * 两处 manifest GET 共用（update.json 检查 + 正式版档案刷新）：
      * 10 秒超时 GET，失败（非 2xx／空体／异常）返回 null，调用方按失败处理。
@@ -110,6 +109,7 @@ object OtaUpdater {
         }
     }
 
+    suspend fun checkForUpdateResult(context: Context): OtaCheckResult =
         withContext(Dispatchers.IO) {
             val body = fetchManifestText(MANIFEST_URL)
                 ?: return@withContext OtaCheckResult.Failed
