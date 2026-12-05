@@ -177,8 +177,9 @@ class RailIndexTest {
             "横屏槽高 $landscapeSlotDp 应 ≥ 段落高 $paragraphDp",
             landscapeSlotDp >= paragraphDp,
         )
-        // 竖屏：rail 高约 449dp（容器 528dp × 0.85）
-        val portraitSlotDp = 449f / slots.size
+        // 竖屏：可用高约 577–601dp（Bob 设备代码推算，旧 449dp 为
+        // 731dp 高代表机数字），取低端 577dp 仍远超段落高
+        val portraitSlotDp = 577f / slots.size
         assertTrue(portraitSlotDp >= paragraphDp)
         // 项目少时 32dp 封顶绑定：槽高 = 32×项目数/槽数，项目数≥槽数
         // 恒成立，故槽高下限 32dp，仍 ≥ 段落高 26dp

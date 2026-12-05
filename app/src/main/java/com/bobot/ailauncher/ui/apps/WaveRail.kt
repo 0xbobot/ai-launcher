@@ -57,7 +57,9 @@ import com.bobot.ailauncher.ui.theme.tickHaptic
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -446,14 +448,15 @@ internal fun WaveRail(
         val rawRailHpx = hPx * railFraction
         val railHpx = if (visible) minOf(rawRailHpx, items.size * maxRowHpx) else rawRailHpx
         // 尺寸自适应（Bob 2026-12-05）：按 rail 实际可用高度（容器高×
-        // 占比实测）与未过滤全量项目数判模式——全字母槽高装得下段落
-        // 完整高度（20dp×字号倍率）就每字母一槽，装不下切凝缩段锚点；
-        // 横竖屏同一条规则。项目表不含搜索过滤，搜索不触发模式切换。
+        // 占比实测）与未过滤全量项目数判模式——全字母槽高装得下字形
+        // 所需高度（RAIL_GLYPH_NEEDED_SP×字号倍率，spike 实测盒高
+        // +余量）就每字母一槽，装不下切凝缩段锚点；横竖屏同一条
+        // 规则。项目表不含搜索过滤，搜索不触发模式切换。
         val displayMode = railDisplayMode(
             availableHeightDp = rawRailHpx / density.density,
             itemCount = items.size,
             fontScale = density.fontScale,
-            paragraphHeightSp = AILauncherType.RailLabel.lineHeight.value,
+            neededHeightSp = RAIL_GLYPH_NEEDED_SP,
         )
         val slots = remember(items, displayMode) {
             railDisplaySlots(items, displayMode)
@@ -726,7 +729,21 @@ internal fun WaveRail(
                 ) {
                     when (slot) {
                         is RailDisplaySlot.Segment -> {
-                            val labelStyle = AILauncherType.RailLabel
+                            // 显式 trim + 关 fontPadding：spike 实测现行默认
+                            // 段落盒已是 trim 后字体度量高（16.38dp@14sp），
+                            // 显式写死防 Compose 版本漂移，盒高不变、无视觉
+                            // 变化；门槛 RAIL_GLYPH_NEEDED_SP 与此绘制一致。
+                            // 凝缩段标签与全字母共用此绘制，两模式同风格。
+                            val labelStyle = AILauncherType.RailLabel.copy(
+                                lineHeightStyle = LineHeightStyle(
+                                    alignment =
+                                        LineHeightStyle.Alignment.Proportional,
+                                    trim = LineHeightStyle.Trim.Both,
+                                ),
+                                platformStyle = PlatformTextStyle(
+                                    includeFontPadding = false,
+                                ),
+                            )
                             Text(
                                 text = slot.label,
                                 style = labelStyle,
@@ -734,9 +751,11 @@ internal fun WaveRail(
                                     .copy(alpha = letterAlpha),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                // 槽高 32dp 起、段落高 20sp（字号 1.3 时
-                                // 26dp）装得下，字形完整落在节点内不再被裁；
-                                // 显式高度沿 566 口径保留，防 weight 槽位钳制。
+                                // 显式高度沿 566 口径保留不动：凝缩槽 32dp 起、
+                                // 全字母槽 ≥ 门槛 17.4dp×字号倍率，段落盒
+                                // 16.38dp（字号 1.3 时 22.10dp）都装得下，
+                                // 字形完整不被裁（spike 渲染验证）；改此高度
+                                // 会挪动已认可的凝缩段标签纵向位置。
                                 modifier = Modifier
                                     .height(
                                         (labelStyle.lineHeight.value *

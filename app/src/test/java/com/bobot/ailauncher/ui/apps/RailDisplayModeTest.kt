@@ -8,81 +8,104 @@ import org.junit.Test
 /**
  * rail 尺寸自适应模式 + 图标几何不变量（Bob 2026-12-05）。
  *
- * 模式按尺寸判、不按横竖屏：全字母槽高 ≥ 段落完整高度
- * （20dp×字号倍率）用全字母，装不下切凝缩段锚点。几何数字取
- * 599 收据实测：竖屏可用高约 449dp、横屏约 391dp。
+ * 模式按尺寸判、不按横竖屏：全字母槽高 ≥ 字形所需高度
+ * （RAIL_GLYPH_NEEDED_SP 17.4sp×字号倍率，spike 实测段落盒高
+ * 16.38dp@14sp + 约 1dp 余量）用全字母，装不下切凝缩段锚点。
+ * 可用高度取 Bob 设备代码推算：竖屏约 589dp（577–601 区间中值，
+ * 旧 449dp 为 731dp 高代表机数字、已纠正）、横屏约 391dp。
  */
 class RailDisplayModeTest {
 
     @Test
-    fun `slot exactly paragraph height is full`() {
-        // 边界：槽高恰等于段落高 → 全字母（≥ 判全）
+    fun `slot exactly glyph needed height is full`() {
+        // 边界：槽高恰等于所需高度 → 全字母（≥ 判全）。
+        // itemCount=1 时槽高＝可用高，与函数内 neededDp 同式计算，
+        // 浮点恰等，锁死 ≥ 语义。
         assertEquals(
             RailDisplayMode.FULL,
-            railDisplayMode(availableHeightDp = 400f, itemCount = 20, fontScale = 1f)
+            railDisplayMode(
+                availableHeightDp = RAIL_GLYPH_NEEDED_SP * 1f,
+                itemCount = 1,
+                fontScale = 1f,
+            )
         )
-        // 字号 1.3：段落 26dp，520/20 = 26 恰等 → 全字母
         assertEquals(
             RailDisplayMode.FULL,
-            railDisplayMode(availableHeightDp = 520f, itemCount = 20, fontScale = 1.3f)
+            railDisplayMode(
+                availableHeightDp = RAIL_GLYPH_NEEDED_SP * 1.3f,
+                itemCount = 1,
+                fontScale = 1.3f,
+            )
         )
     }
 
     @Test
-    fun `slot slightly below paragraph height is condensed`() {
+    fun `slot slightly below glyph needed height is condensed`() {
         assertEquals(
             RailDisplayMode.CONDENSED,
-            railDisplayMode(availableHeightDp = 399f, itemCount = 20, fontScale = 1f)
+            railDisplayMode(
+                availableHeightDp = RAIL_GLYPH_NEEDED_SP * 1f - 0.01f,
+                itemCount = 1,
+                fontScale = 1f,
+            )
         )
         assertEquals(
             RailDisplayMode.CONDENSED,
-            railDisplayMode(availableHeightDp = 519f, itemCount = 20, fontScale = 1.3f)
+            railDisplayMode(
+                availableHeightDp = RAIL_GLYPH_NEEDED_SP * 1.3f - 0.01f,
+                itemCount = 1,
+                fontScale = 1.3f,
+            )
         )
     }
 
     @Test
-    fun `portrait and landscape measured heights at full and typical counts`() {
-        // 竖屏可用约 449dp：34 项槽高 13.2dp、24 项 18.7dp，
-        // 字号 1.0（需 20dp）与 1.3（需 26dp）都装不下 → 凝缩
+    fun `portrait typical counts full landscape condensed`() {
+        // 竖屏可用约 589dp、字号 1.0（门槛 17.4dp）：22–32 项槽高
+        // 26.8/24.5/22.7/21.0/19.6/18.4dp 全为全字母（项目数上限
+        // 32，满配也稳落全字母）；34 项槽高 17.3dp 凝缩（实际到不了）
+        for (count in listOf(22, 24, 26, 28, 30, 32)) {
+            assertEquals(
+                "竖屏 $count 项字号 1.0 应全字母",
+                RailDisplayMode.FULL,
+                railDisplayMode(589f, itemCount = count, fontScale = 1f)
+            )
+        }
         assertEquals(
             RailDisplayMode.CONDENSED,
-            railDisplayMode(449f, itemCount = 34, fontScale = 1f)
+            railDisplayMode(589f, itemCount = 34, fontScale = 1f)
         )
-        assertEquals(
-            RailDisplayMode.CONDENSED,
-            railDisplayMode(449f, itemCount = 24, fontScale = 1f)
-        )
-        assertEquals(
-            RailDisplayMode.CONDENSED,
-            railDisplayMode(449f, itemCount = 24, fontScale = 1.3f)
-        )
-        // 竖屏项目少时全字母：22 项槽高 20.4dp ≥ 20 → 全；
-        // 字号 1.3 需 26dp，17 项槽高 26.4dp → 全，18 项 24.9dp → 凝缩
+        // 竖屏字号 1.3（门槛 22.62dp）：26 项槽高 22.7dp 全字母，
+        // 28/30/32 项凝缩（字号调大自动切凝缩不裁）
         assertEquals(
             RailDisplayMode.FULL,
-            railDisplayMode(449f, itemCount = 22, fontScale = 1f)
+            railDisplayMode(589f, itemCount = 26, fontScale = 1.3f)
         )
+        for (count in listOf(28, 30, 32)) {
+            assertEquals(
+                "竖屏 $count 项字号 1.3 应凝缩",
+                RailDisplayMode.CONDENSED,
+                railDisplayMode(589f, itemCount = count, fontScale = 1.3f)
+            )
+        }
+        // 横屏可用约 391dp、字号 1.0：22 项槽高 17.8dp 全字母，
+        // 24 项 16.3dp、30 项 13.0dp 凝缩（典型项目数横屏凝缩）
         assertEquals(
             RailDisplayMode.FULL,
-            railDisplayMode(449f, itemCount = 17, fontScale = 1.3f)
+            railDisplayMode(391f, itemCount = 22, fontScale = 1f)
         )
         assertEquals(
             RailDisplayMode.CONDENSED,
-            railDisplayMode(449f, itemCount = 18, fontScale = 1.3f)
-        )
-        // 横屏可用约 391dp：34 项 11.5dp、24 项 16.3dp → 凝缩；
-        // 19 项 20.6dp 字号 1.0 → 全
-        assertEquals(
-            RailDisplayMode.CONDENSED,
-            railDisplayMode(391f, itemCount = 34, fontScale = 1f)
+            railDisplayMode(391f, itemCount = 24, fontScale = 1f)
         )
         assertEquals(
             RailDisplayMode.CONDENSED,
-            railDisplayMode(391f, itemCount = 24, fontScale = 1.3f)
+            railDisplayMode(391f, itemCount = 30, fontScale = 1f)
         )
+        // 横屏字号 1.3：22 项槽高 17.8dp < 22.62 → 凝缩
         assertEquals(
-            RailDisplayMode.FULL,
-            railDisplayMode(391f, itemCount = 19, fontScale = 1f)
+            RailDisplayMode.CONDENSED,
+            railDisplayMode(391f, itemCount = 22, fontScale = 1.3f)
         )
     }
 
@@ -91,15 +114,15 @@ class RailDisplayModeTest {
         // 同一可用高度：项目变多或字号变大，模式只从全字母切凝缩
         assertEquals(
             RailDisplayMode.FULL,
-            railDisplayMode(449f, itemCount = 20, fontScale = 1f)
+            railDisplayMode(589f, itemCount = 28, fontScale = 1f)
         )
         assertEquals(
             RailDisplayMode.CONDENSED,
-            railDisplayMode(449f, itemCount = 20, fontScale = 1.3f)
+            railDisplayMode(589f, itemCount = 28, fontScale = 1.3f)
         )
         assertEquals(
             RailDisplayMode.CONDENSED,
-            railDisplayMode(449f, itemCount = 30, fontScale = 1f)
+            railDisplayMode(391f, itemCount = 28, fontScale = 1f)
         )
     }
 

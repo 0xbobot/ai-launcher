@@ -65,29 +65,44 @@ internal sealed interface RailDisplaySlot {
 
 /**
  * rail 显示模式（Bob 2026-12-05 定：按尺寸自适应、不按横竖屏）：
- * 全字母槽高装得下段落完整高度就每字母一槽完整显示，装不下切
+ * 全字母槽高装得下字形所需高度就每字母一槽完整显示，装不下切
  * 凝缩段锚点。横竖屏同一条规则，不写 orientation 分支——竖屏
  * 分辨率/显示大小调大、可用高度变小，同样自动切凝缩。
  */
 internal enum class RailDisplayMode { FULL, CONDENSED }
 
 /**
+ * 全字母每槽所需高度（sp，乘系统字号倍率得 dp 门槛）。
+ *
+ * 来历（2026-12-05 spike 实测，证据 ~/workspace/ai-launcher/rail-spike/）：
+ * 14sp 无衬线大写段落盒高字号 1.0 为 16.38dp、1.3 为 22.10dp
+ * （A–Z 与 '#' 全同值，字体 ascent+descent 决定；现行绘制默认
+ * 已是 trim 形态，盒高不随 lineHeight 20sp 撑高）。600 按段落
+ * 完整高度 20sp 判门槛，比实际盒高保守 3.62dp，竖屏典型项目数
+ * 落凝缩，Bob 真机反馈摆得下。17.4 ＝ 实测盒高 16.38 + 约 1dp
+ * 安全余量，盖盒高随字号倍率超线性（1.3 时多 0.80dp）、真机
+ * 字体度量差异与取整；字号 1.3 门槛 22.62dp 仍高于实测盒
+ * 22.10dp。槽高等于盒高时字母完整不切已经渲染逐像素验证。
+ */
+internal const val RAIL_GLYPH_NEEDED_SP = 17.4f
+
+/**
  * 模式判断纯函数（JVM 单测覆盖）：[availableHeightDp] 为 rail 实际
  * 可用高度实测（容器高×占比，dp），[itemCount] 为未过滤全量项目数
  * （有应用字母＋非字母图标槽，无分隔槽；搜索过滤不进项目表，
- * 不触发模式切换），[fontScale] 为系统字号倍率。段落完整所需高度
- * ＝段标签行高（RailLabel 20sp）×字号倍率；全字母槽高恰等于
- * 段落高也算装得下（≥ 判全字母）。
+ * 不触发模式切换），[fontScale] 为系统字号倍率，[neededHeightSp]
+ * 为每槽所需高度（默认 [RAIL_GLYPH_NEEDED_SP]，字形盒高+余量）。
+ * 全字母槽高恰等于所需高度也算装得下（≥ 判全字母）。
  */
 internal fun railDisplayMode(
     availableHeightDp: Float,
     itemCount: Int,
     fontScale: Float,
-    paragraphHeightSp: Float = 20f,
+    neededHeightSp: Float = RAIL_GLYPH_NEEDED_SP,
 ): RailDisplayMode {
     if (itemCount <= 0 || availableHeightDp <= 0f) return RailDisplayMode.FULL
     val slotHeightDp = availableHeightDp / itemCount
-    val neededDp = paragraphHeightSp * fontScale
+    val neededDp = neededHeightSp * fontScale
     return if (slotHeightDp >= neededDp) {
         RailDisplayMode.FULL
     } else {
