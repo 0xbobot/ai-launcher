@@ -64,17 +64,62 @@ internal sealed interface RailDisplaySlot {
 }
 
 /**
+ * rail 显示模式（Bob 2026-12-05 定：按尺寸自适应、不按横竖屏）：
+ * 全字母槽高装得下段落完整高度就每字母一槽完整显示，装不下切
+ * 凝缩段锚点。横竖屏同一条规则，不写 orientation 分支——竖屏
+ * 分辨率/显示大小调大、可用高度变小，同样自动切凝缩。
+ */
+internal enum class RailDisplayMode { FULL, CONDENSED }
+
+/**
+ * 模式判断纯函数（JVM 单测覆盖）：[availableHeightDp] 为 rail 实际
+ * 可用高度实测（容器高×占比，dp），[itemCount] 为未过滤全量项目数
+ * （有应用字母＋非字母图标槽，无分隔槽；搜索过滤不进项目表，
+ * 不触发模式切换），[fontScale] 为系统字号倍率。段落完整所需高度
+ * ＝段标签行高（RailLabel 20sp）×字号倍率；全字母槽高恰等于
+ * 段落高也算装得下（≥ 判全字母）。
+ */
+internal fun railDisplayMode(
+    availableHeightDp: Float,
+    itemCount: Int,
+    fontScale: Float,
+    paragraphHeightSp: Float = 20f,
+): RailDisplayMode {
+    if (itemCount <= 0 || availableHeightDp <= 0f) return RailDisplayMode.FULL
+    val slotHeightDp = availableHeightDp / itemCount
+    val neededDp = paragraphHeightSp * fontScale
+    return if (slotHeightDp >= neededDp) {
+        RailDisplayMode.FULL
+    } else {
+        RailDisplayMode.CONDENSED
+    }
+}
+
+/**
  * 项目表 → 显示槽（纯函数，JVM 单测覆盖见 RailItemsTest）。
  *
  * 规则（Bob 2026-12-05 条款 + 合理选择，收据注明）：
  * - 图标项（房子/★/信封/收纳盒/👁）各自成槽，顺序不变；
- * - 连续字母块按 [RAIL_SEGMENT_RANGES] 切段，段内无有应用字母时
- *   不占槽（与「只显示有应用的字母」同口径，空段锚点点了也无处落）；
- * - '#' 并入末段 Y–Z（段槽底部落点即 '#'，标签仍「Y–Z」）；整段
- *   只有 '#' 时标签为「#」；
+ * - [RailDisplayMode.FULL]：每字母一槽，标签为字母本身，触摸逐字母直达；
+ * - [RailDisplayMode.CONDENSED]：连续字母块按 [RAIL_SEGMENT_RANGES]
+ *   切段，段内无有应用字母时不占槽（与「只显示有应用的字母」同
+ *   口径，空段锚点点了也无处落）；'#' 并入末段 Y–Z（段槽底部落点
+ *   即 '#'，标签仍「Y–Z」）；整段只有 '#' 时标签为「#」；
  * - 段界外异常字符兜底单列一槽，标签为字符本身，不丢字母。
  */
-internal fun railDisplaySlots(items: List<RailItem>): List<RailDisplaySlot> {
+internal fun railDisplaySlots(
+    items: List<RailItem>,
+    mode: RailDisplayMode = RailDisplayMode.CONDENSED,
+): List<RailDisplaySlot> {
+    if (mode == RailDisplayMode.FULL) {
+        return items.mapIndexed { i, item ->
+            when (item) {
+                is RailItem.Letter ->
+                    RailDisplaySlot.Segment(item.char.toString(), listOf(i))
+                else -> RailDisplaySlot.Icon(i, item)
+            }
+        }
+    }
     val slots = mutableListOf<RailDisplaySlot>()
     var i = 0
     while (i < items.size) {

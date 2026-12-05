@@ -58,13 +58,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bobot.ailauncher.ui.theme.AILauncherColors
 import com.bobot.ailauncher.ui.theme.rememberReduceMotion
 import kotlin.math.PI
@@ -290,19 +287,25 @@ internal fun railItemIndexAtWithDeadZone(
 }
 
 /**
- * rail 字母字体（纯函数，供单测）：Stageshow 应用中心优化 3.3（Bob 2026-11-21
- * 拍板）——rail 字母用宋体，与幽灵字母同一体；字号／行高／间距不动。
- * WaveRail 由应用中心竖屏／横屏与首页选择器共用，一处改、四处同改
- * （字母导航四处同步，Bob 2026-10-25 永久规则）。当前字母气泡里的字母
- * 是同一字母，同一字体。
+ * 波浪 sigma（以槽为单位，纯函数）：波形绝对宽度恒定约 51.8dp
+ * （旧行距约 11.5dp×sigma 4.5 行），槽高随模式变化时按槽高换算——
+ * 凝缩槽约 32dp 时 sigma 约 1.6 槽、全字母槽约 20dp 时约 2.6 槽，
+ * 两种模式波形观感一致。夹在 [1.2, 4.5] 防极端槽高下波形失真。
  */
-internal fun railLetterFontFamily(): FontFamily = FontFamily.Serif
+internal fun railWaveSigmaSlots(slotHeightDp: Float): Float =
+    if (slotHeightDp <= 0f) 1.6f
+    else (51.75f / slotHeightDp).coerceIn(1.2f, 4.5f)
 
-// 2026-11-22（Bob 实拍：宋体字母底边被截）：行高给足才不裁字——
-// 12sp 字配 18sp、14sp 字配 20sp（v0.55.3 同款教训）。四处同改：
-// 默认值与三处显式传参都走这两个常量，单测锁死。
-internal val RAIL_LETTER_LINE_HEIGHT_12SP = 18.sp
-internal val RAIL_LETTER_LINE_HEIGHT_14SP = 20.sp
+/**
+ * rail 字母字体（纯函数，供单测）：2026-11-21 曾定宋体，2026-12-05
+ * Bob 真机反馈段标签「字体有的宽有的窄、没有精致的感觉」——宋体
+ * 西文字形宽窄不一，换无衬线（AILauncherType.RailLabel token，
+ * 气泡 RailBubble 同族）。WaveRail 由应用中心竖屏／横屏与首页
+ * 选择器共用，一处改、四处同改（字母导航四处同步，Bob 2026-10-25
+ * 永久规则）。当前字母气泡里的字母是同一字母，同一字体。
+ */
+internal fun railLetterFontFamily(): FontFamily =
+    AILauncherType.RailLabel.fontFamily ?: FontFamily.SansSerif
 
 /**
  * 波浪字母导航 v2（v0.25）。
@@ -351,16 +354,11 @@ internal fun WaveRail(
     // cardBandOverlapWidthPx），右侧留长按触发；否则卡带高度内 rail 长按
     // 永远不触发、picker 字母与气泡出不来（Bob 录像）。
     cardStackBandPx: CardBandPx? = null,
-    // 横屏应用中心修（Bob 2026-10-24）：rail 占比与字母字号可参——
-    // 默认 12sp/18sp；可见的三处 rail 都显式传 14sp/20sp（v0.55.3 教训：
-    // G/S 底部被截断就是行高不够；2026-11-22：563 换宋体后 16sp 行高又装不下）。
-    // 横屏字母 B 方案（Bob 2026-10-24）：字母透明度与字重同样可参——
-    // 竖屏保持 0.6/Normal 不动；横屏传 1.0/Medium（对比度拉满）。
+    // 段标签字体走 AILauncherType.RailLabel token（14sp/20sp 无衬线
+    // Medium，Bob 2026-12-05），四处同值不再可参；透明度保留可参
+    // （可见三处传 1.0，隐形触发区不绘制）。
     railFraction: Float = 0.85f,
-    letterFontSize: TextUnit = 12.sp,
-    letterLineHeight: TextUnit = RAIL_LETTER_LINE_HEIGHT_12SP,
-    letterAlpha: Float = 0.6f,
-    letterFontWeight: FontWeight = FontWeight.Normal
+    letterAlpha: Float = 0.6f
 ) {
     val density = LocalDensity.current
     val hapticView = LocalView.current
@@ -384,9 +382,9 @@ internal fun WaveRail(
     }
     // 外部驱动优先（左侧隐形区触发时），否则用内部触摸状态
     val displayIndex = forcedActiveIndex ?: activeIndex
-    // 凝缩索引（Bob 2026-12-05）：静止显示槽由项目表派生（图标槽＋
-    // 段锚点槽），触摸/回调仍以项目表精确字母为准，见 RailItems。
-    val slots = remember(items) { railDisplaySlots(items) }
+    // 显示槽在 BoxWithConstraints 内按实测可用高度判模式后派生
+    // （全字母/凝缩自适应，见 railDisplayMode），触摸/回调仍以
+    // 项目表精确字母为准。
 
     // v0.67.13：脉冲高亮（收藏/隐藏时的闪烁+震动反馈）
     val pulseScale = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -447,6 +445,19 @@ internal fun WaveRail(
         val maxRowHpx = with(density) { 32.dp.toPx() }
         val rawRailHpx = hPx * railFraction
         val railHpx = if (visible) minOf(rawRailHpx, items.size * maxRowHpx) else rawRailHpx
+        // 尺寸自适应（Bob 2026-12-05）：按 rail 实际可用高度（容器高×
+        // 占比实测）与未过滤全量项目数判模式——全字母槽高装得下段落
+        // 完整高度（20dp×字号倍率）就每字母一槽，装不下切凝缩段锚点；
+        // 横竖屏同一条规则。项目表不含搜索过滤，搜索不触发模式切换。
+        val displayMode = railDisplayMode(
+            availableHeightDp = rawRailHpx / density.density,
+            itemCount = items.size,
+            fontScale = density.fontScale,
+            paragraphHeightSp = AILauncherType.RailLabel.lineHeight.value,
+        )
+        val slots = remember(items, displayMode) {
+            railDisplaySlots(items, displayMode)
+        }
         // Bob 2026-11-03：rail 字母底部对齐（单手人工学）——整列底边固定，
         // 往拇指区沉；触摸映射、房子/眼睛拉拽、气泡 Y 全跟 railTopPx 走，
         // 自动对齐；左侧隐形触发区同套底部对齐。
@@ -688,9 +699,10 @@ internal fun WaveRail(
         ) {
             slots.forEachIndexed { s, slot ->
                 val slotCenterY = railTopPx + (s + 0.5f) * slotHpx
-                // 波浪距离以槽为单位：旧行距约 11.5dp、sigma 4.5 行
-                // （exp(-d²/40.5)），换算到约 32dp 槽高 sigma 约 1.6 槽
-                // （exp(-d²/5.12)），波形绝对宽度与旧版一致。
+                // 波浪距离以槽为单位，sigma 按槽高换算保持波形绝对
+                // 宽度不变（见 railWaveSigmaSlots），全字母/凝缩两模式
+                // 观感一致。
+                val sigma = railWaveSigmaSlots(slotHpx / density.density)
                 val d = if (displayIndex >= 0) {
                     (slotCenterY - activeCenterY) / slotHpx
                 } else {
@@ -698,7 +710,11 @@ internal fun WaveRail(
                 }
                 // 字母导航精修（Bob 2026-10-25）：波浪跟手只走 60ms，
                 // 减动态开启时 0ms（跟手不做动画）
-                val gTarget = if (displayIndex >= 0) exp(-(d * d) / 5.12f) else 0f
+                val gTarget = if (displayIndex >= 0) {
+                    exp(-(d * d) / (2f * sigma * sigma))
+                } else {
+                    0f
+                }
                 val g by animateFloatAsState(
                     targetValue = gTarget,
                     animationSpec = tween(if (reduceMotion) 0 else 60),
@@ -710,16 +726,12 @@ internal fun WaveRail(
                 ) {
                     when (slot) {
                         is RailDisplaySlot.Segment -> {
+                            val labelStyle = AILauncherType.RailLabel
                             Text(
                                 text = slot.label,
-                                fontSize = letterFontSize,
-                                lineHeight = letterLineHeight,
+                                style = labelStyle,
                                 color = AILauncherColors.current.Title
                                     .copy(alpha = letterAlpha),
-                                fontWeight = letterFontWeight,
-                                // Stageshow 应用中心优化 3.3：rail 字母用宋体，
-                                // 段标签同一体
-                                fontFamily = railLetterFontFamily(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 // 槽高 32dp 起、段落高 20sp（字号 1.3 时
@@ -727,7 +739,8 @@ internal fun WaveRail(
                                 // 显式高度沿 566 口径保留，防 weight 槽位钳制。
                                 modifier = Modifier
                                     .height(
-                                        (letterLineHeight.value * density.fontScale).dp
+                                        (labelStyle.lineHeight.value *
+                                            density.fontScale).dp
                                     )
                                     .graphicsLayer {
                                         translationX =
@@ -746,7 +759,7 @@ internal fun WaveRail(
                                 1f
                             }
                             val waveMod = Modifier
-                                .size(14.dp)
+                                .size(RAIL_ICON_SIZE)
                                 .graphicsLayer {
                                     translationX =
                                         dirSign * bulgePx * g + waveShiftX * g
@@ -841,10 +854,8 @@ internal fun WaveRail(
                     Text(
                         text = bubbleItem.char.toString(),
                         // 凝缩索引：气泡字母 28sp（RailBubble token），
-                        // 与 rail 段标签同一宋体
-                        fontSize = AILauncherType.RailBubble.fontSize,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = railLetterFontFamily(),
+                        // 与 rail 段标签同一无衬线
+                        style = AILauncherType.RailBubble,
                         color = AILauncherColors.current.Title
                     )
                 } else {
@@ -856,7 +867,7 @@ internal fun WaveRail(
                             HouseGlyph(
                                 color = AILauncherColors.current.Title,
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(RAIL_BUBBLE_ICON_SIZE)
                                     .graphicsLayer {
                                         scaleX = houseScale
                                         scaleY = houseScale
@@ -866,7 +877,7 @@ internal fun WaveRail(
                         // v0.68.8：线条风，与房子同款描边
                         RailItem.Star -> StarGlyph(
                             color = AILauncherColors.current.Title,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(RAIL_BUBBLE_ICON_SIZE)
                         )
                         RailItem.Eye -> {
                             // v0.68.20：下拉 1x→2x，配合震动给解锁反馈
@@ -874,7 +885,7 @@ internal fun WaveRail(
                             EyeOffGlyph(
                                 color = AILauncherColors.current.Title,
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(RAIL_BUBBLE_ICON_SIZE)
                                     .graphicsLayer {
                                         scaleX = eyeScale
                                         scaleY = eyeScale
@@ -883,17 +894,17 @@ internal fun WaveRail(
                         }
                         is RailItem.Letter -> StarGlyph(
                             color = AILauncherColors.current.Title,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(RAIL_BUBBLE_ICON_SIZE)
                         )
                         // 折叠组（419）：收纳盒气泡，同款细描边
                         RailItem.Fold -> FoldGlyph(
                             color = AILauncherColors.current.Title,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(RAIL_BUBBLE_ICON_SIZE)
                         )
                         // 未读组：信封气泡，同款细描边
                         RailItem.Unread -> UnreadGlyph(
                             color = AILauncherColors.current.Title,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(RAIL_BUBBLE_ICON_SIZE)
                         )
                     }
                 }
@@ -932,10 +943,7 @@ internal fun AppRail(
     // 400dp 写死在横屏屏高不足时上下裁掉首尾字母）。
     railHeight: Dp? = 400.dp,
     railFraction: Float = 0.85f,
-    letterFontSize: TextUnit = 12.sp,
-    letterLineHeight: TextUnit = RAIL_LETTER_LINE_HEIGHT_12SP,
     letterAlpha: Float = 0.6f,
-    letterFontWeight: FontWeight = FontWeight.Normal,
     // 字母导航统一样式（Bob 2026-10-25）：触控列宽统一 48dp——
     // 应用中心竖屏/横屏与首页选择器三处同值，不再各走默认
     railWidth: Dp = 48.dp,
@@ -958,10 +966,7 @@ internal fun AppRail(
         visible = visible,
         cardStackBandPx = cardStackBandPx,
         railFraction = railFraction,
-        letterFontSize = letterFontSize,
-        letterLineHeight = letterLineHeight,
         letterAlpha = letterAlpha,
-        letterFontWeight = letterFontWeight,
         railWidth = railWidth,
         // 应用中心升级：rail 根节点挂 testTag，供 layout_check 做几何断言
         // （在屏 + 与胶囊不相交；节点缺失时断言侧 INFO 跳过）
@@ -969,6 +974,28 @@ internal fun AppRail(
             .testTag("appcenter_rail")
     )
 }
+
+/**
+ * rail 图标固定尺寸（正方形画布）：槽高随凝缩索引变高（32dp 起）
+ * 也不拉伸图标——图标恒定尺寸、槽内居中，比例只由 glyph 几何决定。
+ * 单测锁正方形，防以后有人把图标改成 fillMaxHeight 之类随槽拉伸。
+ */
+internal val RAIL_ICON_SIZE = 14.dp
+internal val RAIL_BUBBLE_ICON_SIZE = 32.dp
+
+/**
+ * 信封外框几何（占正方形画布比例）：宽 0.88、高 0.62，宽高比约
+ * 1.42——信封的自然比例（Material mail 约 1.43）。2026-11-22 曾
+ * 把外框拉高到 0.74h 对齐房子视觉高度，结果近正方形、变形太高
+ * （Bob 2026-12-05 真机反馈）；改回自然比例，纵向居中。
+ */
+internal const val ENVELOPE_WIDTH_FRACTION = 0.88f
+internal const val ENVELOPE_HEIGHT_FRACTION = 0.62f
+internal const val ENVELOPE_LEFT_FRACTION = (1f - ENVELOPE_WIDTH_FRACTION) / 2f
+internal const val ENVELOPE_TOP_FRACTION = (1f - ENVELOPE_HEIGHT_FRACTION) / 2f
+/** 封口斜线收口点纵向位置（画布比例）：外框顶下约 55% 框高处。 */
+internal const val ENVELOPE_FLAP_APEX_FRACTION =
+    ENVELOPE_TOP_FRACTION + ENVELOPE_HEIGHT_FRACTION * 0.55f
 
 /**
  * rail 字形共用描边：五处 glyph（房子／星星／眼睛／收纳盒／信封）同款细描边——
@@ -1094,10 +1121,10 @@ private fun FoldGlyph(
 /**
  * 未读组：线性信封——与房子/星星/眼睛/收纳盒同款细描边+圆角。
  * 外框 + 封口两条斜线（左右上角向中下收），14dp 下仍可辨。
- * 2026-11-22（Bob：信封看着比房子/星星矮一截）：外框纵向
- * 0.14–0.88h，与房子（屋顶 0.14h、底边 0.88h）同视觉高度；
- * 此前 0.22–0.78h 只有 0.56h 高，显得更矮更轻。描边与
- * 透明度不动（w*0.08f / 0.6，与房子同款）。
+ * 2026-12-05（Bob：图标变形太高）：外框改回信封自然比例
+ * 0.88w×0.62h（宽高比约 1.42，见 ENVELOPE_* 常量），纵向居中；
+ * 2026-11-22 拉高到 0.74h 对齐房子视觉高度的做法作废——近正方形
+ * 的信封看着变形，气泡放大到 32dp 后更明显。描边与透明度不动。
  * internal：未读组幽灵标记（AppCenter 竖屏 + AppCenterLandscape 横屏）与 rail 共用同一符号。
  */
 @Composable
@@ -1109,26 +1136,29 @@ internal fun UnreadGlyph(
         val w = size.width
         val h = size.height
         val style = railGlyphStroke(w)
+        val left = w * ENVELOPE_LEFT_FRACTION
+        val right = w * (ENVELOPE_LEFT_FRACTION + ENVELOPE_WIDTH_FRACTION)
+        val top = h * ENVELOPE_TOP_FRACTION
         // 信封外框
         drawRoundRect(
             color = color,
-            topLeft = Offset(w * 0.08f, h * 0.14f),
-            size = Size(w * 0.84f, h * 0.74f),
+            topLeft = Offset(left, top),
+            size = Size(w * ENVELOPE_WIDTH_FRACTION, h * ENVELOPE_HEIGHT_FRACTION),
             cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
             style = style
         )
         // 封口：左右上角向中下收
         drawLine(
             color = color,
-            start = Offset(w * 0.08f, h * 0.14f),
-            end = Offset(w * 0.50f, h * 0.56f),
+            start = Offset(left, top),
+            end = Offset(w * 0.50f, h * ENVELOPE_FLAP_APEX_FRACTION),
             strokeWidth = railGlyphStrokeWidth(w),
             cap = StrokeCap.Round
         )
         drawLine(
             color = color,
-            start = Offset(w * 0.92f, h * 0.14f),
-            end = Offset(w * 0.50f, h * 0.56f),
+            start = Offset(right, top),
+            end = Offset(w * 0.50f, h * ENVELOPE_FLAP_APEX_FRACTION),
             strokeWidth = railGlyphStrokeWidth(w),
             cap = StrokeCap.Round
         )

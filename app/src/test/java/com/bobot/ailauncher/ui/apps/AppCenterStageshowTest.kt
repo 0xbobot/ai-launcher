@@ -67,11 +67,11 @@ class AppCenterStageshowTest {
         assertEquals(0.35f, AppCenterGhostMarkerAlpha)
     }
 
-    // ---------- 3.3 rail 字母用宋体 ----------
+    // ---------- 3.3 rail 字母字体（2026-12-05 Bob：宋体宽窄不一，换无衬线） ----------
 
     @Test
-    fun railLetterFont_isSerif() {
-        assertEquals(FontFamily.Serif, railLetterFontFamily())
+    fun railLetterFont_isSansSerif() {
+        assertEquals(FontFamily.SansSerif, railLetterFontFamily())
     }
 
     // ---------- 3.4 折叠组头用刊头体 ----------

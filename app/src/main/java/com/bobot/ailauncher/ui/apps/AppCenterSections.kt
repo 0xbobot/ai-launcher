@@ -1856,15 +1856,12 @@ fun BoxScope.AppCenterRailSection(
             eyePull = eyePull,
             onHousePull = onHousePull,
             onEyePull = onEyePull,
-            // 应用中心升级（Bob 定稿①）：竖屏跟进 B 方案全套——
-            // 14sp / 20sp 行高 / 1.0 / Normal（329 起），与横屏同款
-            // （railFraction 仍 0.85；高度改跟随列表容器，bottom 70dp 保留）
+            // 应用中心升级（Bob 定稿①）：竖屏与横屏同款——段标签走
+            // RailLabel token、透明度 1.0，全字母/凝缩按尺寸自适应
+            // （railFraction 仍 0.85；高度改跟随列表容器，bottom 72dp 保留）
             railHeight = null,
             railFraction = 0.85f,
-            letterFontSize = 14.sp,
-            letterLineHeight = RAIL_LETTER_LINE_HEIGHT_14SP,
             letterAlpha = 1f,
-            letterFontWeight = FontWeight.Normal,
             railWidth = 48.dp,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
