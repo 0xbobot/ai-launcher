@@ -13,10 +13,15 @@ import com.bobot.ailauncher.data.groupAppsByLetter
  * 随本机应用严格一致，块高等后行距随之严格一致；再漂移只能是调用方传参不一，
  * 构造本身没有第二份实现可供漂移。
  *
- * 构造（与此前应用中心竖屏／横屏逐字一致）：
- * 房子；有 Dock 应用时分隔＋★；分隔；有未读组时信封＋分隔；有应用字母；
- * 有折叠组时分隔＋收纳盒；有隐藏应用时分隔＋👁。折叠专位在字母与隐藏之间，
- * 未读专位在字母之前，与主列表段顺序一致（未读 → A-Z → 折叠组 → 隐藏区）。
+ * 构造：房子；有 Dock 应用时★；有未读组时信封；有应用字母；有折叠组时
+ * 收纳盒；有隐藏应用时👁。折叠专位在字母与隐藏之间，未读专位在字母之前，
+ * 与主列表段顺序一致（未读 → A-Z → 折叠组 → 隐藏区）。
+ *
+ * 凝缩索引（Bob 2026-12-05 定）：分隔槽取消，视觉间隔改用槽内留白——
+ * 分隔线此前占整槽高度（满配 4 槽、约 12%）且不可触摸，是字母槽高被
+ * 压到 11dp、字形被裁的帮凶之一；图标与段标签形态本就可分，不再需要
+ * 分隔线。静止显示的段锚点由 [railDisplaySlots] 从本表派生，触摸/回调
+ * 仍以本表（精确字母）为准，调用方行为不变。
  */
 internal fun buildRailItems(
     hasDock: Boolean,
@@ -26,24 +31,84 @@ internal fun buildRailItems(
     hasUnread: Boolean = false,
 ): List<RailItem> = buildList {
     add(RailItem.House)
-    if (hasDock) {
-        add(RailItem.Separator)
-        add(RailItem.Star)
-    }
-    add(RailItem.Separator)
-    if (hasUnread) {
-        add(RailItem.Unread)
-        add(RailItem.Separator)
-    }
+    if (hasDock) add(RailItem.Star)
+    if (hasUnread) add(RailItem.Unread)
     letters.forEach { add(RailItem.Letter(it)) }
-    if (hasFold) {
-        add(RailItem.Separator)
-        add(RailItem.Fold)
+    if (hasFold) add(RailItem.Fold)
+    if (hasHidden) add(RailItem.Eye)
+}
+
+/**
+ * 凝缩索引段界（Bob 2026-12-05 定）：26 字母并 7 段，静止只画段标签
+ * 「A–D」…「Y–Z」，每段一个大槽、标签全尺寸不裁；触摸映射仍按精确
+ * 字母（段槽内按比例落点，见 WaveRail 的 railItemIndexAt）。
+ */
+internal val RAIL_SEGMENT_RANGES: List<CharRange> = listOf(
+    'A'..'D', 'E'..'H', 'I'..'L', 'M'..'P', 'Q'..'T', 'U'..'X', 'Y'..'Z',
+)
+
+/**
+ * rail 静止显示槽：与触摸项目表（[buildRailItems]）解耦——图标槽与
+ * 项目一一对应，字母按段凝缩为段槽。槽高均匀（rail 高／槽数），
+ * 段槽内再按段内有应用字母数均分触摸区。
+ */
+internal sealed interface RailDisplaySlot {
+    /** 图标槽：[itemIndex] 为项目表下标，[item] 为图标项本身。 */
+    data class Icon(val itemIndex: Int, val item: RailItem) : RailDisplaySlot
+
+    /**
+     * 段槽：[label] 为段标签（「A–D」形式），[letterIndices] 为段内
+     * 有应用字母在项目表中的下标（顺序即字母顺序，触摸按此均分）。
+     */
+    data class Segment(val label: String, val letterIndices: List<Int>) : RailDisplaySlot
+}
+
+/**
+ * 项目表 → 显示槽（纯函数，JVM 单测覆盖见 RailItemsTest）。
+ *
+ * 规则（Bob 2026-12-05 条款 + 合理选择，收据注明）：
+ * - 图标项（房子/★/信封/收纳盒/👁）各自成槽，顺序不变；
+ * - 连续字母块按 [RAIL_SEGMENT_RANGES] 切段，段内无有应用字母时
+ *   不占槽（与「只显示有应用的字母」同口径，空段锚点点了也无处落）；
+ * - '#' 并入末段 Y–Z（段槽底部落点即 '#'，标签仍「Y–Z」）；整段
+ *   只有 '#' 时标签为「#」；
+ * - 段界外异常字符兜底单列一槽，标签为字符本身，不丢字母。
+ */
+internal fun railDisplaySlots(items: List<RailItem>): List<RailDisplaySlot> {
+    val slots = mutableListOf<RailDisplaySlot>()
+    var i = 0
+    while (i < items.size) {
+        val item = items[i]
+        if (item !is RailItem.Letter) {
+            slots += RailDisplaySlot.Icon(i, item)
+            i++
+            continue
+        }
+        // 收集连续字母块（下标 to 字母），整块按段界切分
+        val block = mutableListOf<Pair<Int, Char>>()
+        while (i < items.size && items[i] is RailItem.Letter) {
+            block += i to (items[i] as RailItem.Letter).char
+            i++
+        }
+        val covered = mutableSetOf<Int>()
+        for (range in RAIL_SEGMENT_RANGES) {
+            val inRange = block.filter { (_, c) -> c in range }
+            val hashes = if (range == RAIL_SEGMENT_RANGES.last()) {
+                block.filter { (_, c) -> c == '#' }
+            } else {
+                emptyList()
+            }
+            val seg = inRange + hashes
+            if (seg.isEmpty()) continue
+            seg.forEach { covered += it.first }
+            val label = if (inRange.isEmpty()) "#" else "${range.first}–${range.last}"
+            slots += RailDisplaySlot.Segment(label, seg.map { it.first })
+        }
+        block.filter { it.first !in covered }.forEach { (idx, c) ->
+            slots += RailDisplaySlot.Segment(c.toString(), listOf(idx))
+        }
     }
-    if (hasHidden) {
-        add(RailItem.Separator)
-        add(RailItem.Eye)
-    }
+    return slots
 }
 
 /**

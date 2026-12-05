@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -92,13 +91,14 @@ internal sealed interface RailItem {
     data object Fold : RailItem
     // 未读组（Bob 2026-11-07 晚）：信封专位，点按滚到未读组头
     data object Unread : RailItem
-    // v0.68.13（Bob）：分隔线——图标组和字母组之间的视觉分隔，不可触摸
-    data object Separator : RailItem
+    // 分隔线专位已取消（凝缩索引，Bob 2026-12-05）：分隔槽吃整槽高度
+    // 且不可触摸，视觉间隔改用槽内留白，见 RailItems.buildRailItems。
 }
 
 /**
- * 应用中心升级（Bob 2026-10-24 定稿）：触控行映射纯函数——分隔线 weight 改 1f
- * 后布局行高均匀，本函数即视觉行高；JVM 单测覆盖（见 RailIndexTest）。
+ * 均匀槽映射纯函数：y 落第几个等高槽。凝缩索引下槽＝显示槽
+ * （[RailDisplaySlot]，段槽内再细分精确字母，见 railItemIndexAt）；
+ * JVM 单测覆盖（见 RailIndexTest、RailCardBandTest）。
  * [y] 为 rail 容器内纵坐标（px），[railTopPx] 为 rail 顶边，[railHpx] 为 rail 高。
  */
 internal fun railIndexAt(y: Float, railTopPx: Float, railHpx: Float, size: Int): Int {
@@ -181,22 +181,110 @@ internal fun cardBandTouchWidthPx(
 }
 
 /**
- * 应用中心升级：带死区滞后的触控行映射——手指在行边界 ±[deadPx] 内晃动时
- * 保持 [lastIndex] 不切换，须越过边界 [deadPx] 才换行；[lastIndex] < 0 时无滞后。
+ * 凝缩索引触摸映射（Bob 2026-12-05 定，纯函数，JVM 单测覆盖见
+ * RailIndexTest）：静止只画段锚点（[RailDisplaySlot]），触摸仍落到
+ * 精确字母——y 先落显示槽，段槽内再按段内有应用字母数均分比例落点
+ * （点 A–D 槽上部到 A、下部到 D）。各项目触摸区在 rail 高内连续
+ * 分区、顺序与项目表一致，相邻段衔接无跳变（A–D 槽底＝段尾字母、
+ * 紧邻 E–H 槽顶＝段首字母）。
+ * [y] 为 rail 容器内纵坐标（px），[railTopPx] 为 rail 顶边，
+ * [railHpx] 为 rail 高，返回项目表下标。
  */
-internal fun railIndexAtWithDeadZone(
+internal fun railItemIndexAt(
     y: Float,
     railTopPx: Float,
     railHpx: Float,
-    size: Int,
+    slots: List<RailDisplaySlot>
+): Int {
+    if (slots.isEmpty() || railHpx <= 0f) return 0
+    val slotIdx = railIndexAt(y, railTopPx, railHpx, slots.size)
+    return when (val slot = slots[slotIdx]) {
+        is RailDisplaySlot.Icon -> slot.itemIndex
+        is RailDisplaySlot.Segment -> {
+            val slotHpx = railHpx / slots.size
+            val frac = ((y - railTopPx - slotIdx * slotHpx) / slotHpx)
+                .coerceIn(0f, 0.999999f)
+            slot.letterIndices[(frac * slot.letterIndices.size).toInt()
+                .coerceIn(0, slot.letterIndices.size - 1)]
+        }
+    }
+}
+
+/**
+ * 项目触摸区顶边 y（凝缩索引，纯函数）：死区滞后判边界用。
+ * 下标不在槽表内时返回 rail 底边（调用方下标恒有效，此为兜底）。
+ */
+internal fun railItemTopY(
+    index: Int,
+    railTopPx: Float,
+    railHpx: Float,
+    slots: List<RailDisplaySlot>
+): Float {
+    if (slots.isEmpty() || railHpx <= 0f) return railTopPx
+    val slotHpx = railHpx / slots.size
+    slots.forEachIndexed { s, slot ->
+        when (slot) {
+            is RailDisplaySlot.Icon ->
+                if (slot.itemIndex == index) return railTopPx + s * slotHpx
+            is RailDisplaySlot.Segment -> {
+                val pos = slot.letterIndices.indexOf(index)
+                if (pos >= 0) {
+                    return railTopPx + s * slotHpx +
+                        pos * slotHpx / slot.letterIndices.size
+                }
+            }
+        }
+    }
+    return railTopPx + railHpx
+}
+
+/**
+ * 项目触摸区中心 y（凝缩索引，纯函数）：气泡定位与波浪中心用——
+ * 气泡对准精确字母的触摸区中心，不是段槽中心。
+ */
+internal fun railItemCenterY(
+    index: Int,
+    railTopPx: Float,
+    railHpx: Float,
+    slots: List<RailDisplaySlot>
+): Float {
+    if (slots.isEmpty() || railHpx <= 0f) return railTopPx
+    val slotHpx = railHpx / slots.size
+    slots.forEachIndexed { s, slot ->
+        when (slot) {
+            is RailDisplaySlot.Icon ->
+                if (slot.itemIndex == index) {
+                    return railTopPx + (s + 0.5f) * slotHpx
+                }
+            is RailDisplaySlot.Segment -> {
+                val pos = slot.letterIndices.indexOf(index)
+                if (pos >= 0) {
+                    val zoneHpx = slotHpx / slot.letterIndices.size
+                    return railTopPx + s * slotHpx + (pos + 0.5f) * zoneHpx
+                }
+            }
+        }
+    }
+    return railTopPx + railHpx
+}
+
+/**
+ * 带死区滞后的凝缩映射（纯函数）：手指在项目触摸区边界 ±[deadPx]
+ * 内晃动时保持 [lastIndex] 不切换，须越过边界 [deadPx] 才换项目；
+ * [lastIndex] < 0 时无滞后。语义与旧均匀行映射版一致，边界改按
+ * 凝缩触摸区顶边算（段内字母区比槽窄，死区仍为绝对 px）。
+ */
+internal fun railItemIndexAtWithDeadZone(
+    y: Float,
+    railTopPx: Float,
+    railHpx: Float,
+    slots: List<RailDisplaySlot>,
     lastIndex: Int,
     deadPx: Float
 ): Int {
-    if (size <= 0 || railHpx <= 0f) return 0
-    val rowHpx = railHpx / size
-    val raw = railIndexAt(y, railTopPx, railHpx, size)
+    val raw = railItemIndexAt(y, railTopPx, railHpx, slots)
     if (lastIndex < 0 || raw == lastIndex) return raw
-    val boundaryY = railTopPx + maxOf(raw, lastIndex) * rowHpx
+    val boundaryY = railItemTopY(maxOf(raw, lastIndex), railTopPx, railHpx, slots)
     val crossed = if (raw > lastIndex) y > boundaryY + deadPx else y < boundaryY - deadPx
     return if (crossed) raw else lastIndex
 }
@@ -296,6 +384,9 @@ internal fun WaveRail(
     }
     // 外部驱动优先（左侧隐形区触发时），否则用内部触摸状态
     val displayIndex = forcedActiveIndex ?: activeIndex
+    // 凝缩索引（Bob 2026-12-05）：静止显示槽由项目表派生（图标槽＋
+    // 段锚点槽），触摸/回调仍以项目表精确字母为准，见 RailItems。
+    val slots = remember(items) { railDisplaySlots(items) }
 
     // v0.67.13：脉冲高亮（收藏/隐藏时的闪烁+震动反馈）
     val pulseScale = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -312,8 +403,6 @@ internal fun WaveRail(
     // v0.40.2：字母切换给一记结实的震动——TextHandleMove 在部分机型上几乎无感
     fun emitItem(i: Int) {
         if (i == activeIndex) return
-        // v0.68.13：分隔线不可触摸，滑过时无反应
-        if (items[i] is RailItem.Separator) return
         activeIndex = i
         hapticView.tickHaptic()
         onActiveItem(items[i])
@@ -351,6 +440,10 @@ internal fun WaveRail(
         // Bob 2026-11-03：字母少时 rail 不拉满——行高封顶 32dp，整列靠下收紧；
         // 字母多时行高低于封顶，仍按原比例铺满（不变）。仅可见 rail 封顶，
         // 左侧隐形触发区行高仍不封顶，但同套底部对齐（触摸映射对齐）。
+        // 凝缩索引后封顶仍按触摸项目数算（不按显示槽数）：段槽因此高于
+        // 32dp、段内字母触摸区更宽；项目少时槽高恰为 32dp，段标签
+        // 段落（20sp，字号 1.3 时 26dp）仍装得下（单测锁几何，见
+        // RailIndexTest）。
         val maxRowHpx = with(density) { 32.dp.toPx() }
         val rawRailHpx = hPx * railFraction
         val railHpx = if (visible) minOf(rawRailHpx, items.size * maxRowHpx) else rawRailHpx
@@ -358,7 +451,9 @@ internal fun WaveRail(
         // 往拇指区沉；触摸映射、房子/眼睛拉拽、气泡 Y 全跟 railTopPx 走，
         // 自动对齐；左侧隐形触发区同套底部对齐。
         val railTopPx = hPx - railHpx
-        val rowHpx = railHpx / items.size
+        // 凝缩索引：显示槽等高，槽高＝rail 高／槽数（满配 12 槽，横屏
+        // 约 32dp、竖屏约 37dp，段标签全尺寸不裁）。
+        val slotHpx = railHpx / slots.size
         // 应用中心升级（Bob 2026-10-24 定稿）：波浪降推挤——内鼓 36→24dp、
         // 避让 56→40dp；气泡内移 128→96dp，少压应用名
         val bulgePx = with(density) { 24.dp.toPx() }
@@ -382,21 +477,19 @@ internal fun WaveRail(
         )
 
         fun indexAt(y: Float): Int {
-            return railIndexAt(y, railTopPx, railHpx, items.size)
+            // 凝缩索引：y→显示槽→段内比例→精确字母下标
+            return railItemIndexAt(y, railTopPx, railHpx, slots)
         }
 
         // v0.68.23：抽取拖拽处理，长按/普通两种模式共用
         fun handleDragY(y: Float) {
-            // 应用中心升级：行中线 + 4dp 死区滞后——手指在行边界附近晃动时
-            // 不反复切字母，须越过边界 4dp 才换行（点按路径不走这里，不受影响）
+            // 行中线 + 4dp 死区滞后——手指在触摸区边界附近晃动时不反复
+            // 切字母，须越过边界 4dp 才换（点按路径不走这里，不受影响）；
+            // 凝缩索引后边界按精确字母触摸区顶边算（railItemTopY）。
             val deadPx = with(density) { 4.dp.toPx() }
-            val raw = indexAt(y)
-            val target = if (activeIndex >= 0 && raw != activeIndex) {
-                val boundaryY = railTopPx + maxOf(raw, activeIndex) * rowHpx
-                val crossed = if (raw > activeIndex) y > boundaryY + deadPx
-                    else y < boundaryY - deadPx
-                if (crossed) raw else activeIndex
-            } else raw
+            val target = railItemIndexAtWithDeadZone(
+                y, railTopPx, railHpx, slots, activeIndex, deadPx
+            )
             emitItem(target)
             // v0.68.20（Bob）：意向拉拽——房子继续上拉/眼睛继续下拉，进度 0→1
             // v0.68.21：眼睛在底部空间有限，阈值缩短到 60dp 不然触发不了
@@ -408,7 +501,7 @@ internal fun WaveRail(
             val eyeThresholdPx = with(density) { 45.dp.toPx() }
             val tolerancePx = with(density) { 22.dp.toPx() }
             if (items.isNotEmpty() && items[0] is RailItem.House) {
-                val houseCenterY = railTopPx + rowHpx / 2f
+                val houseCenterY = railTopPx + slotHpx / 2f
                 if (y < houseCenterY + tolerancePx) {
                     onHousePull(
                         ((houseCenterY - y) / houseThresholdPx).coerceIn(0f, 1.2f)
@@ -421,7 +514,7 @@ internal fun WaveRail(
             }
             val lastIdx = items.indices.lastOrNull()
             if (lastIdx != null && items[lastIdx] is RailItem.Eye) {
-                val eyeCenterY = railTopPx + railHpx - rowHpx / 2f
+                val eyeCenterY = railTopPx + railHpx - slotHpx / 2f
                 if (y > eyeCenterY - tolerancePx) {
                     onEyePull(
                         ((y - eyeCenterY) / eyeThresholdPx).coerceIn(0f, 1.2f)
@@ -575,8 +668,17 @@ internal fun WaveRail(
             }
         }
 
-        // 字母列：紧凑靠下，常显（visible=false 的隐形触发区不绘制）
+        // 锚点列：紧凑靠下，常显（visible=false 的隐形触发区不绘制）。
+        // 凝缩索引（Bob 2026-12-05）：静止只画图标槽＋段锚点槽（段标签
+        // 「A–D」全尺寸不裁），精确字母靠触摸比例落点＋气泡报字；
+        // 波浪中心对准精确字母触摸区中心，锚点按距中心的高斯衰减鼓出，
+        // 纯位移不放大（Bob 2026-10-25 定方向不变）。
         if (visible) {
+        val activeCenterY = if (displayIndex >= 0) {
+            railItemCenterY(displayIndex, railTopPx, railHpx, slots)
+        } else {
+            -9999f
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -584,126 +686,111 @@ internal fun WaveRail(
                 .fillMaxHeight(railHpx / hPx),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            items.forEachIndexed { i, item ->
-                // v0.68.13（Bob）：分隔线——图标组和字母组之间，视觉分隔+拉开间距
-                // 应用中心升级：分隔线 weight 0.5f → 1f——此前布局行高不均
-                // （分隔半行、字母一行），而 indexAt / 气泡 Y 按均匀行高算，
-                // 底部累计偏差可达 1.5 行、足以选错字母；改后行高均匀，
-                // 触控行与视觉行严格对齐（rail 总高占比不变，仍由 railFraction 定）
-                if (item is RailItem.Separator) {
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(14.dp)
-                                .height(1.5.dp)
-                                .background(
-                                    // v0.68.18（Bob）：Divider色太接近背景看不见，改深色低透明
-                                    AILauncherColors.current.Title.copy(alpha = 0.25f),
-                                    CircleShape
-                                )
-                        )
-                    }
-                    return@forEachIndexed
+            slots.forEachIndexed { s, slot ->
+                val slotCenterY = railTopPx + (s + 0.5f) * slotHpx
+                // 波浪距离以槽为单位：旧行距约 11.5dp、sigma 4.5 行
+                // （exp(-d²/40.5)），换算到约 32dp 槽高 sigma 约 1.6 槽
+                // （exp(-d²/5.12)），波形绝对宽度与旧版一致。
+                val d = if (displayIndex >= 0) {
+                    (slotCenterY - activeCenterY) / slotHpx
+                } else {
+                    999f
                 }
-                val d = if (displayIndex >= 0) (i - displayIndex).toFloat() else 999f
-                // v0.25.7：波浪更宽更平（sigma 4.5），头尾字母也有弧度，更优美
-                // 字母导航精修（Bob 2026-10-25）：波浪跟手只走 60ms（不再共用
-                // MotionTokens.Short 的 120ms），减动态开启时 0ms（跟手不做动画）
-                val gTarget = if (displayIndex >= 0) exp(-(d * d) / 40.5f) else 0f
+                // 字母导航精修（Bob 2026-10-25）：波浪跟手只走 60ms，
+                // 减动态开启时 0ms（跟手不做动画）
+                val gTarget = if (displayIndex >= 0) exp(-(d * d) / 5.12f) else 0f
                 val g by animateFloatAsState(
                     targetValue = gTarget,
                     animationSpec = tween(if (reduceMotion) 0 else 60),
                     label = "waveG"
                 )
-                // v0.67.13：脉冲项额外放大
-                val pulse = if (item == pulseItem && pulseTick > 0) pulseScale.value else 1f
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    // v0.67.13：房子/收藏/隐藏图标，同样参与波浪
-                    if (item is RailItem.Letter) {
-                        Text(
-                            text = item.char.toString(),
-                            // v0.41.0（B 方案）：更细更淡
-                            // v0.41.2：提示灰在透壁纸上对比度不够（Bob：看不清）→
-                            // 深色 60%，字重保持常规，波浪交互不变
-                            // v0.55.3（Bob）：G/S 底部被截断——显式 lineHeight 给足字高
-                            fontSize = letterFontSize,
-                            lineHeight = letterLineHeight,
-                            color = AILauncherColors.current.Title.copy(alpha = letterAlpha),
-                            fontWeight = letterFontWeight,
-                            // Stageshow 应用中心优化 3.3：rail 字母用宋体
-                            fontFamily = railLetterFontFamily(),
-                            maxLines = 1,
-                            // v0.68.96（F-07）：单字母标签形式对齐——超宽字形省略而非硬裁
-                            overflow = TextOverflow.Ellipsis,
-                            // 2026-11-22（Bob 实拍：rail 字母底边被截，真修）：
-                            // 裁剪层是 Text 自身的实测高度——weight(1f) 槽位给
-                            // Text 精确高度约束，把节点压到槽位高（横屏约 11dp），
-                            // 而段落高 = 行高（16/20sp），字形下半部分落在节点
-                            // 之外被裁。显式高度让节点高 = 行高，字形完全落在
-                            // 节点内；节点比槽位高、溢出可见（Star 图标同款，
-                            // size(14.dp) 溢出槽位完整可见）。不要再动行高：
-                            // 565 行高 16→20sp 反而让字更往下移、裁得更深。
-                            modifier = Modifier
-                                .height((letterLineHeight.value * density.fontScale).dp)
+                    when (slot) {
+                        is RailDisplaySlot.Segment -> {
+                            Text(
+                                text = slot.label,
+                                fontSize = letterFontSize,
+                                lineHeight = letterLineHeight,
+                                color = AILauncherColors.current.Title
+                                    .copy(alpha = letterAlpha),
+                                fontWeight = letterFontWeight,
+                                // Stageshow 应用中心优化 3.3：rail 字母用宋体，
+                                // 段标签同一体
+                                fontFamily = railLetterFontFamily(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                // 槽高 32dp 起、段落高 20sp（字号 1.3 时
+                                // 26dp）装得下，字形完整落在节点内不再被裁；
+                                // 显式高度沿 566 口径保留，防 weight 槽位钳制。
+                                modifier = Modifier
+                                    .height(
+                                        (letterLineHeight.value * density.fontScale).dp
+                                    )
+                                    .graphicsLayer {
+                                        translationX =
+                                            dirSign * bulgePx * g + waveShiftX * g
+                                        translationY = d * spreadPx * g
+                                    }
+                            )
+                        }
+                        is RailDisplaySlot.Icon -> {
+                            val item = slot.item
+                            // v0.67.13：脉冲项额外放大（收藏/隐藏闪烁反馈，
+                            // 不属波浪放大）
+                            val pulse = if (item == pulseItem && pulseTick > 0) {
+                                pulseScale.value
+                            } else {
+                                1f
+                            }
+                            val waveMod = Modifier
+                                .size(14.dp)
                                 .graphicsLayer {
-                                // 纯波浪（Bob 2026-10-25）：只位移、不放大——横向鼓出＋
-                                // 纵向散开形成波形，波浪整体再往拇指反方向避让；
-                                // pulse（收藏/隐藏闪烁反馈）保留，不属波浪放大
-                                translationX = dirSign * bulgePx * g + waveShiftX * g
-                                // v0.68.14（Bob）：纵向散开，更灵动不拥挤
-                                translationY = d * spreadPx * g
-                                val sc = pulse
-                                scaleX = sc
-                                scaleY = sc
+                                    translationX =
+                                        dirSign * bulgePx * g + waveShiftX * g
+                                    translationY = d * spreadPx * g
+                                    scaleX = pulse
+                                    scaleY = pulse
+                                }
+                            when (item) {
+                                // v0.68.6：精致版 HouseGlyph（细描边+圆角+门洞）
+                                RailItem.House -> HouseGlyph(
+                                    color = AILauncherColors.current.Title
+                                        .copy(alpha = 0.6f),
+                                    modifier = waveMod
+                                )
+                                // v0.68.8：线条风，与房子同款描边
+                                RailItem.Star -> StarGlyph(
+                                    color = AILauncherColors.current.Title
+                                        .copy(alpha = 0.6f),
+                                    modifier = waveMod
+                                )
+                                RailItem.Eye -> EyeOffGlyph(
+                                    color = AILauncherColors.current.Title
+                                        .copy(alpha = 0.6f),
+                                    modifier = waveMod
+                                )
+                                // 折叠组（419）：收纳盒，同款细描边
+                                RailItem.Fold -> FoldGlyph(
+                                    color = AILauncherColors.current.Title
+                                        .copy(alpha = 0.6f),
+                                    modifier = waveMod
+                                )
+                                // 未读组：信封，同款细描边
+                                RailItem.Unread -> UnreadGlyph(
+                                    color = AILauncherColors.current.Title
+                                        .copy(alpha = 0.6f),
+                                    modifier = waveMod
+                                )
+                                // 字母走段槽绘制、不进图标槽，此分支仅为穷尽
+                                is RailItem.Letter -> StarGlyph(
+                                    color = AILauncherColors.current.Title
+                                        .copy(alpha = 0.6f),
+                                    modifier = waveMod
+                                )
                             }
-                        )
-                    } else {
-                        // v0.68.6：精致版 HouseGlyph（细描边+圆角+门洞）
-                        val waveMod = Modifier
-                            .size(14.dp)
-                            .graphicsLayer {
-                                translationX = dirSign * bulgePx * g + waveShiftX * g
-                                // 纯波浪：只位移、不放大（pulse 闪烁反馈保留）
-                                translationY = d * spreadPx * g
-                                val sc = pulse
-                                scaleX = sc
-                                scaleY = sc
-                            }
-                        when (item) {
-                            RailItem.House -> HouseGlyph(
-                                color = AILauncherColors.current.Title.copy(alpha = 0.6f),
-                                modifier = waveMod
-                            )
-                            // v0.68.8：线条风，与房子同款描边
-                            RailItem.Star -> StarGlyph(
-                                color = AILauncherColors.current.Title.copy(alpha = 0.6f),
-                                modifier = waveMod
-                            )
-                            RailItem.Eye -> EyeOffGlyph(
-                                color = AILauncherColors.current.Title.copy(alpha = 0.6f),
-                                modifier = waveMod
-                            )
-                            // 折叠组（419）：收纳盒，同款细描边
-                            RailItem.Fold -> FoldGlyph(
-                                color = AILauncherColors.current.Title.copy(alpha = 0.6f),
-                                modifier = waveMod
-                            )
-                            // 未读组：信封，同款细描边
-                            RailItem.Unread -> UnreadGlyph(
-                                color = AILauncherColors.current.Title.copy(alpha = 0.6f),
-                                modifier = waveMod
-                            )
-                            is RailItem.Letter -> StarGlyph(
-                                color = AILauncherColors.current.Title.copy(alpha = 0.6f),
-                                modifier = waveMod
-                            )
-                            is RailItem.Separator -> {}
                         }
                     }
                 }
@@ -713,6 +800,8 @@ internal fun WaveRail(
 
         // 当前字母气泡：靠应用的一侧（远离 rail），跟随手指高度（隐形触发区不画）
         // v0.41.0（B 方案）：实心金圆 → 金环（2dp 描边 + 深色字母），更轻
+        // 凝缩索引（Bob 2026-12-05）：气泡 48→64dp、字母 20→28sp——
+        // 静止只见段锚点，精确字母靠气泡报字，气泡是认字母的主表面。
         if (visible && displayIndex >= 0) {
             val idx = displayIndex.coerceIn(items.indices)
             // v0.68.21（Bob）：拉拽放大时金环就淡出，不然图标比圈大很奇怪
@@ -733,12 +822,13 @@ internal fun WaveRail(
                     .offset {
                         IntOffset(
                             (dirSign * bubbleOutX).roundToInt(),
-                            // v0.68.23（Bob）：去掉多余的 -rPx，气泡中心对准波浪尖端
-                            (railTopPx + idx * rowHpx + rowHpx / 2f - hPx / 2f +
-                                bubblePullOffsetY).roundToInt()
+                            // 气泡中心对准精确字母触摸区中心（凝缩索引：
+                            // 段槽内按比例的字母区中心，不是段槽中心）
+                            (railItemCenterY(idx, railTopPx, railHpx, slots) -
+                                hPx / 2f + bubblePullOffsetY).roundToInt()
                         )
                     }
-                    .size(48.dp)
+                    .size(64.dp)
                     .border(
                         bubbleBorderWidth,
                         AILauncherColors.current.Accent.copy(alpha = bubbleRingAlpha),
@@ -750,9 +840,10 @@ internal fun WaveRail(
                 if (bubbleItem is RailItem.Letter) {
                     Text(
                         text = bubbleItem.char.toString(),
-                        fontSize = AILauncherType.Title.fontSize,
+                        // 凝缩索引：气泡字母 28sp（RailBubble token），
+                        // 与 rail 段标签同一宋体
+                        fontSize = AILauncherType.RailBubble.fontSize,
                         fontWeight = FontWeight.Bold,
-                        // Stageshow 应用中心优化 3.3：气泡字母与 rail 字母同一体
                         fontFamily = railLetterFontFamily(),
                         color = AILauncherColors.current.Title
                     )
@@ -765,7 +856,7 @@ internal fun WaveRail(
                             HouseGlyph(
                                 color = AILauncherColors.current.Title,
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(32.dp)
                                     .graphicsLayer {
                                         scaleX = houseScale
                                         scaleY = houseScale
@@ -775,7 +866,7 @@ internal fun WaveRail(
                         // v0.68.8：线条风，与房子同款描边
                         RailItem.Star -> StarGlyph(
                             color = AILauncherColors.current.Title,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                         RailItem.Eye -> {
                             // v0.68.20：下拉 1x→2x，配合震动给解锁反馈
@@ -783,7 +874,7 @@ internal fun WaveRail(
                             EyeOffGlyph(
                                 color = AILauncherColors.current.Title,
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(32.dp)
                                     .graphicsLayer {
                                         scaleX = eyeScale
                                         scaleY = eyeScale
@@ -792,19 +883,18 @@ internal fun WaveRail(
                         }
                         is RailItem.Letter -> StarGlyph(
                             color = AILauncherColors.current.Title,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                         // 折叠组（419）：收纳盒气泡，同款细描边
                         RailItem.Fold -> FoldGlyph(
                             color = AILauncherColors.current.Title,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                         // 未读组：信封气泡，同款细描边
                         RailItem.Unread -> UnreadGlyph(
                             color = AILauncherColors.current.Title,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(32.dp)
                         )
-                        is RailItem.Separator -> {}
                     }
                 }
             }

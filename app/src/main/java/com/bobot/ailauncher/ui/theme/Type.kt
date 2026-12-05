@@ -28,6 +28,14 @@ object AILauncherType {
         lineHeight = 28.sp,
         letterSpacing = 0.sp,
     )
+    /** rail 气泡字母：凝缩索引认字母主表面（28sp 宋体 Bold，Bob 2026-12-05） */
+    val RailBubble = TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = 0.sp,
+    )
     /** 行标题：列表项主标题/卡片标题（17sp SemiBold） */
     val Headline = TextStyle(
         fontWeight = FontWeight.SemiBold,
