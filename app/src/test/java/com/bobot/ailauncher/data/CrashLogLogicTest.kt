@@ -1,7 +1,6 @@
 package com.bobot.ailauncher.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,29 +69,5 @@ class CrashLogLogicTest {
         assertEquals("第一行", CrashLogLogic.titleOf("\n  \n第一行\n第二行"))
         assertEquals("不知道出了什么问题", CrashLogLogic.titleOf(""))
         assertEquals("不知道出了什么问题", CrashLogLogic.titleOf("---\n"))
-    }
-
-    @Test
-    fun `unread epochs are strictly after the read watermark`() {
-        assertEquals(
-            listOf(200L, 300L),
-            CrashLogLogic.unreadEpochs(listOf(100L, 200L, 300L), readUpTo = 100L)
-        )
-        assertTrue(CrashLogLogic.unreadEpochs(listOf(100L), readUpTo = 100L).isEmpty())
-    }
-
-    @Test
-    fun `should prompt only for an unread crash not yet prompted`() {
-        val epochs = listOf(100L, 200L)
-        // 有未读且没提示过 → 提示
-        assertTrue(CrashLogLogic.shouldPrompt(epochs, readUpTo = 0L, promptedUpTo = 0L))
-        // 已为最新一份提示过 → 不再提示
-        assertFalse(CrashLogLogic.shouldPrompt(epochs, readUpTo = 0L, promptedUpTo = 200L))
-        // 全部已读 → 不提示
-        assertFalse(CrashLogLogic.shouldPrompt(epochs, readUpTo = 200L, promptedUpTo = 0L))
-        // 没有记录 → 不提示
-        assertFalse(CrashLogLogic.shouldPrompt(emptyList(), readUpTo = 0L, promptedUpTo = 0L))
-        // 读过旧的、又来了新的 → 再提示一次
-        assertTrue(CrashLogLogic.shouldPrompt(epochs, readUpTo = 100L, promptedUpTo = 100L))
     }
 }

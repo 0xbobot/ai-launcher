@@ -11,7 +11,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 崩溃记录的纯逻辑（文件名/环形裁剪/标题提取/未读与提示判定），JVM 可测。
+ * 崩溃记录的纯逻辑（文件名/环形裁剪/标题提取），JVM 可测。
  *
  * 文件名约定：crash-<epochMillis>.log，时间戳即记录时间，不另存元数据。
  */
@@ -51,21 +51,6 @@ object CrashLogLogic {
         return body.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
             .ifBlank { "不知道出了什么问题" }
     }
-
-    /** 未读时间戳集合：晚于已读水位 [readUpTo] 的记录 */
-    fun unreadEpochs(epochs: List<Long>, readUpTo: Long): List<Long> =
-        epochs.filter { it > readUpTo }
-
-    /**
-     * 冷启动是否该提示一次：有未读，且最新一份未读还没提示过
-     * （[promptedUpTo] 是已提示到的最大时间戳；看过列表后 readUpTo
-     * 会盖过它，自然不再提示）。
-     */
-    fun shouldPrompt(epochs: List<Long>, readUpTo: Long, promptedUpTo: Long): Boolean {
-        val unread = unreadEpochs(epochs, readUpTo)
-        val newest = unread.maxOrNull() ?: return false
-        return newest > promptedUpTo
-    }
 }
 
 /** 一条崩溃记录：时间戳 + 堆栈首行标题 + 全文 */
@@ -82,16 +67,10 @@ data class CrashRecord(
  * 设置页查看入口已随 2026-11-23 设置页重组删除（Bob：中间产物）。
  */
 object CrashLog {
-    private const val PREFS = "crashlog"
-    private const val KEY_READ_UP_TO = "read_up_to"
-    private const val KEY_PROMPTED_UP_TO = "prompted_up_to"
     private const val DIR_NAME = "crashes"
 
     private fun dir(context: Context): File =
         File(context.filesDir, DIR_NAME).apply { mkdirs() }
-
-    private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun formatTime(epochMillis: Long): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(epochMillis))
@@ -154,36 +133,4 @@ object CrashLog {
                 CrashRecord(ts, CrashLogLogic.titleOf(content), content)
             }
             .sortedByDescending { it.epochMillis }
-
-    fun unreadCount(context: Context): Int {
-        val readUpTo = prefs(context).getLong(KEY_READ_UP_TO, 0L)
-        return CrashLogLogic.unreadEpochs(list(context).map { it.epochMillis }, readUpTo).size
-    }
-
-    /** 标记全部已读（用户打开过崩溃记录列表时调用） */
-    fun markAllRead(context: Context) {
-        val maxTs = list(context).maxOfOrNull { it.epochMillis } ?: return
-        prefs(context).edit().putLong(KEY_READ_UP_TO, maxTs).apply()
-    }
-
-    /** 删除全部崩溃记录 */
-    fun deleteAll(context: Context) {
-        dir(context).listFiles().orEmpty()
-            .filter { CrashLogLogic.parseEpochMillis(it.name) != null }
-            .forEach { runCatching { it.delete() } }
-    }
-
-    /**
-     * 冷启动提示判定：该提示时返回提示文案并推进已提示水位（恰好一次），
-     * 否则返回 null。文案由调用方走 IslandToasts 非模态呈现。
-     */
-    fun promptTextIfNeeded(context: Context): String? {
-        val epochs = list(context).map { it.epochMillis }
-        val p = prefs(context)
-        val readUpTo = p.getLong(KEY_READ_UP_TO, 0L)
-        val promptedUpTo = p.getLong(KEY_PROMPTED_UP_TO, 0L)
-        if (!CrashLogLogic.shouldPrompt(epochs, readUpTo, promptedUpTo)) return null
-        p.edit().putLong(KEY_PROMPTED_UP_TO, epochs.maxOrNull() ?: return null).apply()
-        return "上次打开时闪退过，崩溃记录在「设置 · 崩溃记录」里"
-    }
 }
