@@ -9,5 +9,13 @@
             android:name="com.bobot.ailauncher.debug.Live2DDemoActivity"
             android:exported="true"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+        <!-- rail 竖屏全字母 spike（rail-full-spike 分支专用，永不合入 main）：
+             量 trim 后段落盒高 + 槽高渲染截图，冒烟末段 adb 拉起。 -->
+        <activity
+            android:name="com.bobot.ailauncher.RailSpikeActivity"
+            android:exported="true"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
     </application>
 </manifest>

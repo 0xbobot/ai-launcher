@@ -2756,6 +2756,26 @@ fi
 # --- 29. 胶囊有效查询派生（并行线 D）已删除（2026-11-10）：首页胶囊已随 477 删除；
 # 派生口径本体由 LocalSearchGateTest 单测锁死，composing 排除归真机项。
 
+# --- 30. rail 全字母 spike（rail-full-spike 分支专用，永不合入 main）---
+# 拉起 debug spike Activity：量 trim 后段落盒高并渲染不同槽高字母，
+# 截图 + 实测文本随 artifact 存档，供逐像素验裁切、定全字母门槛。
+log "rail-spike: start"
+adb shell wm size 2> /dev/null | tr -d '\r' | while read -r l; do log "rail-spike $l"; done
+adb shell wm density 2> /dev/null | tr -d '\r' | while read -r l; do log "rail-spike $l"; done
+FS_NOW=$(adb shell settings get system font_scale 2> /dev/null | tr -d '\r')
+log "rail-spike font_scale=$FS_NOW"
+adb shell am start -n "$PKG/.RailSpikeActivity" > /dev/null 2>&1 || true
+sleep 4
+shot "rail-spike"
+adb shell cat "/sdcard/Android/data/$PKG/files/rail-spike.txt" 2> /dev/null | tr -d '\r' > "$OUT/rail-spike.txt" || true
+if [ -s "$OUT/rail-spike.txt" ]; then
+  while IFS= read -r l; do log "rail-spike-txt: $l"; done < "$OUT/rail-spike.txt"
+  ok "rail-spike-measured"
+else
+  ng "rail-spike-measured"
+fi
+log "rail-spike: done"
+
 
 
 if [ "$ENV_INVALID" = "1" ]; then
