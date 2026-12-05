@@ -550,38 +550,64 @@ class GlassPolicyTest {
         assertTrue("predicted stddev $predicted must be <= 3.5", predicted <= 3.5f)
     }
 
-    // ---- 第六十批：Dock 底边细带重定位 ----
+    // ---- 第六十二批：Dock 底边细带真因（出口光矩形被变换切底）----
+    //
+    // Bob 2026-12-05 实测：换任何壁纸细带都在同样位置（Dock 底边
+    // 上方约 19px、左重右轻），推翻壁纸锐边归因。真因：左下出口光
+    // 在 scale(1.6, 0.55, pivot=(0.13W, 0.90H)) 下 drawRect 默认只画
+    // 元素矩形，变换后覆盖底边只到 0.955H，底下条带无出口光、
+    // 渐变被硬切。以下锁死新矩形的覆盖几何。
 
     @Test
-    fun `dock bottom edge residual zero blur returns full contrast`() {
-        // 23:06 图（589 上）实测：Dock 底边 y1987 一步跌 26.1（x100），
-        // 有效模糊约 0 时残留就是整条台阶——细带原样还在，589 修法无效。
-        val residual = GlassPolicy.dockBottomEdgeResidual(
-            edgeContrast = 26f, effectiveBlurDp = 0f, density = 2.625f
-        )
-        assertEquals(26f, residual, 0.5f)
+    fun `exit light rect covers full element after stretch transform`() {
+        // Bob 真机几何：玻璃 840×420px（320×160dp，密度 2.625），
+        // 出口中心 (0.13, 0.90)，拉伸 (1.6, 0.55)。新矩形变换后
+        // 必须盖满整个元素四边，尤其底边不得再停在 0.955H。
+        val w = 840f
+        val h = 420f
+        val cx = 0.13f * w
+        val cy = 0.90f * h
+        val rect = GlassPolicy.dockExitLightDrawRect(w, h, 0.13f, 0.90f, 1.6f, 0.55f)
+        val coveredLeft = cx + (rect.left - cx) * 1.6f
+        val coveredRight = cx + (rect.left + rect.width - cx) * 1.6f
+        val coveredTop = cy + (rect.top - cy) * 0.55f
+        val coveredBottom = cy + (rect.top + rect.height - cy) * 0.55f
+        assertTrue("left $coveredLeft <= 0", coveredLeft <= 0f)
+        assertTrue("right $coveredRight >= $w", coveredRight >= w)
+        assertTrue("top $coveredTop <= 0", coveredTop <= 0f)
+        assertTrue("bottom $coveredBottom >= $h", coveredBottom >= h)
     }
 
     @Test
-    fun `dock bottom edge residual nominal blur hides the band`() {
-        // Dock 名义模糊 26dp 若真落到屏上：1px 台阶被抹开到 ±26dp，
-        // 相邻 1px 只剩约 0.15，远低于可见阈值 3——细带消失。
-        // 这是「底边无细带」的判据：模糊落地 ⟺ 细带消失。
-        val residual = GlassPolicy.dockBottomEdgeResidual(
-            edgeContrast = 26f, effectiveBlurDp = 26f, density = 2.625f
-        )
-        assertTrue("nominal blur must hide the band: $residual < 3", residual < 3f)
+    fun `old exit rect bottom stopped at 0955 of height`() {
+        // 缺陷几何存档：元素矩形经 scaleY=0.55（pivot 0.90H）后
+        // 底边 = 0.90H + 0.10H×0.55 = 0.955H，距底 0.045H；
+        // H=420px 时 18.9px，与实测细带距 Dock 底边 19px 一致
+        // （玻璃顶 y1587、细带边 y1987.5、底边 y2006.5）。
+        val h = 420f
+        val oldBottom = 0.90f * h + (h - 0.90f * h) * 0.55f
+        assertEquals(0.955f * h, oldBottom, 0.01f)
+        assertEquals(18.9f, h - oldBottom, 0.1f)
     }
 
     @Test
-    fun `dock bottom edge residual one dp blur still visible`() {
-        // 1dp 有效模糊只把 26 的台阶压到约 3.9，仍在可见阈值之上——
-        // 589 前后细带幅值 26 分文不动，说明 Dock 的有效模糊远小于 1dp，
-        // 不是「模糊弱了一点」，是基本没落地。
-        val residual = GlassPolicy.dockBottomEdgeResidual(
-            edgeContrast = 26f, effectiveBlurDp = 1f, density = 2.625f
-        )
-        assertTrue("1dp blur must still show the band: $residual >= 3", residual >= 3f)
+    fun `exit light rect is superset of element rect`() {
+        // 新矩形（变换前）必须包含旧的元素矩形：旧覆盖区内渐变
+        // 像素一字不动，只补被切掉的底部条带。
+        val rect = GlassPolicy.dockExitLightDrawRect(840f, 420f, 0.13f, 0.90f, 1.6f, 0.55f)
+        assertTrue("left ${rect.left} <= 0", rect.left <= 0f)
+        assertTrue("top ${rect.top} <= 0", rect.top <= 0f)
+        assertTrue("right ${rect.left + rect.width} >= 840", rect.left + rect.width >= 840f)
+        assertTrue("bottom ${rect.top + rect.height} >= 420", rect.top + rect.height >= 420f)
+    }
+
+    @Test
+    fun `exit light rect with unit stretch stays element sized`() {
+        // 无拉伸时矩形约等于元素矩形（只多 2px 防缝外扩），
+        // 不无谓放大绘制范围。
+        val rect = GlassPolicy.dockExitLightDrawRect(840f, 420f, 0.13f, 0.90f, 1f, 1f)
+        assertEquals(844f, rect.width, 0.01f)
+        assertEquals(424f, rect.height, 0.01f)
     }
 
     @Test
@@ -621,15 +647,12 @@ class GlassPolicyTest {
     }
 
     @Test
-    fun `pre-blur effective blur is about 26dp and hides the band`() {
-        // 等效 sigma 约 27dp（贴近 Dock 名义 26dp）；26 的台阶经此模糊
-        // 后相邻 1px 残留 < 3——细带消失。这是预模糊路的「底边无细带」判据。
+    fun `pre-blur effective blur is about 26dp`() {
+        // 等效 sigma 约 27dp（贴近 Dock 名义 26dp）。注：细带真因
+        // 已查明与模糊无关（第六十二批，出口光矩形切底），本断言
+        // 只锁预模糊自身的等效模糊量级，供将来拿到壁纸像素时参考。
         val effective = GlassPolicy.preBlurEffectiveBlurDp(density = 2.625f)
         assertEquals(27.3f, effective, 1.0f)
-        val residual = GlassPolicy.dockBottomEdgeResidual(
-            edgeContrast = 26f, effectiveBlurDp = effective, density = 2.625f
-        )
-        assertTrue("pre-blur must hide the band: $residual < 3", residual < 3f)
     }
 
     @Test

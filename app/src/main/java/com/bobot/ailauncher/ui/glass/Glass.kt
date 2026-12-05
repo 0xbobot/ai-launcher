@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorMatrix
@@ -364,19 +365,16 @@ private fun glassDraw(
     // 效果链走平台 RenderEffect + asComposeRenderEffect 桥（Compose 1.7.5 未公开
     // compose 版 ChainEffect/RuntimeShaderEffect 包装类）；本函数只在玻璃档组合，
     // 档位判定已保证 SDK ≥ 31（强档 ≥ 33），平台调用点另有显式 SDK 守卫。
-    // 第六十批（Dock 底边细带重定位）：Dock（dockLight 非空）走拆链模糊——
-    // 饱和在 record 期经 saveLayer 落到壁纸上、模糊走单一 renderEffect，
-    // 不经过 createChainEffect；卡片（dockLight 为空）保持链式原样、一字不动。
-    // 589 称细带是 AGSL 锐利层画的，但 23:06 图（589 上）证明跳过锐利层
-    // 后细带原样还在——锐利层不是来源。真因是壁纸自己的锐边（雪地前景
-    // 暗区／阴影边界，y1987、x100–500）透过玻璃显出来，而玻璃的模糊在
-    // 真机上约等于 0（588 实测有效 sigma 约 0–3.5dp，名义 80/26dp）。
-    // 链式效果是唯一「双效果合一」的构造，单独的 AGSL shader（单效果）
-    // 工作正常；拆链是针对该可疑点的修法。若拆链后模糊仍不落地，下一步
-    // 查驱动对模糊半径的钳制（见 GlassPolicy.dockBottomEdgeResidual）。
-    // 第六十一批注：拆链后模糊仍没落地（2026-12-01 08:25 图，590 上细带
-    // 逐像素不变），三种 RenderEffect 构造都等于零；Dock 改走预模糊壁纸
-    // （见 usePreBlur），不再经过 RenderEffect。
+    // 第六十批：Dock（dockLight 非空）走拆链模糊——饱和在 record 期
+    // 经 saveLayer 落到壁纸上、模糊走单一 renderEffect，不经过
+    // createChainEffect；卡片（dockLight 为空）保持链式原样、一字不动。
+    // 细带归因史（第六十二批查明真因后订正）：589 称锐利层、590 称
+    // 壁纸锐边＋模糊不落地、591 称驱动丢模糊，三轮都错——细带是
+    // 左下出口光的绘制矩形被 scaleY 变换切底（见
+    // GlassPolicy.dockExitLightDrawRect），与壁纸和模糊都无关；
+    // 拆链与预模糊对细带零效果由此可解。拆链本身保留（饱和落法
+    // 无害）；预模糊因壁纸像素从未读到（权限，见 GlassPolicy
+    // 第六十一批注）从未生成、门控恒关。
     val separateBlurSaturation = GlassPolicy.useSeparateBlurSaturation(dockLight != null)
     val blurSatEffect = remember(params, composeDensity, separateBlurSaturation) {
         if (Build.VERSION.SDK_INT >= GlassPolicy.API_RENDER_EFFECT) {
@@ -655,6 +653,18 @@ private fun glassDraw(
                     withTransform({
                         scale(dockLight.exitStretchX, dockLight.exitStretchY, pivot = exitCenter)
                     }) {
+                        // 第六十二批：矩形必须用逆变换包围盒——默认只画
+                        // 元素矩形时，scaleY=0.55 把覆盖底边压到 0.955H，
+                        // 底下约 19px 无出口光、渐变被硬切成细带
+                        // （Bob 真机实测，见 GlassPolicy 说明）。
+                        val exitRect = GlassPolicy.dockExitLightDrawRect(
+                            elemWidth = size.width,
+                            elemHeight = size.height,
+                            centerXFraction = dockLight.exitCenterX,
+                            centerYFraction = dockLight.exitCenterY,
+                            stretchX = dockLight.exitStretchX,
+                            stretchY = dockLight.exitStretchY,
+                        )
                         drawRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
@@ -664,6 +674,8 @@ private fun glassDraw(
                                 center = exitCenter,
                                 radius = glassRadialRadius(dockLight.exitRadiusFraction, size.width),
                             ),
+                            topLeft = Offset(exitRect.left, exitRect.top),
+                            size = Size(exitRect.width, exitRect.height),
                         )
                     }
                     // ⑤ 方向性亮带：窄环全周（对角线向右上递增）+ 宽环只在右上

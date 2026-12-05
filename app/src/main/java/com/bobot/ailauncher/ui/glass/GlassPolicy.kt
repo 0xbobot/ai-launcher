@@ -484,39 +484,68 @@ object GlassPolicy {
         return (objectContrast.toDouble() * blurFactor * showThrough).toFloat()
     }
 
+    // ---- 第六十二批：Dock 底边细带真因（出口光矩形被变换切底）----
+    //
+    // Bob 2026-12-05 实测推翻此前归因：换任何壁纸细带都在同样位置
+    // （Dock 底边上方约 19px、左重右轻），不是壁纸锐边透出来。
+    // 真因在 Dock 自己的绘制：左下出口光在
+    // scale(stretchX, stretchY, pivot=中心) 变换下 drawRect，
+    // 默认只画元素自身矩形，变换后覆盖范围被压缩——stretchY=0.55、
+    // 中心在 0.90 高处时矩形底边只到 0.90H+0.10H×0.55=0.955H，
+    // 底下 4.5% 高度（H=420px 时 18.9px，与实测 19px 逐像素对上）
+    // 没有出口光，渐变在那里被硬切出一条横线；振幅沿 x 的衰减
+    // 与出口渐变的水平剖面逐点对上（x100 跌 26、x350 跌 8、
+    // x550 以后约 0）。589 锐利层、590 拆链、591 预模糊三轮
+    // 都没碰到这条边，所以渲染逐像素不变。
+    // 修法：绘制矩形改用元素矩形的逆变换包围盒（本函数），
+    // 变换后恰好盖满整个元素；渐变中心/半径不变，旧覆盖区内
+    // 像素一字不动，只补上被切掉的底部条带（出口光按设计
+    // 本就沿底边走）。
+
+    /** 出口光绘制矩形（变换前坐标，px）。 */
+    data class DockExitLightRect(
+        val left: Float,
+        val top: Float,
+        val width: Float,
+        val height: Float,
+    )
+
     /**
-     * Dock 底边细带残留模型（纯函数，第六十批）：壁纸一条 1px 锐边
-     * （台阶高 edgeContrast，屏上实测值，已含衬底与 dockLight 的稀释）
-     * 被高斯模糊（sigma = effectiveBlurDp）抹开后，相邻 1px 的残留台阶：
-     * residual = edgeContrast × (2Φ(0.5px/σ) − 1)，σ=0 时为 edgeContrast。
-     * density 为屏幕密度（0.5px 换算成 dp 用）。
-     *
-     * 验算（Bob 23:06 图，589 上，雪地壁纸，Dock 底边 y1987）：
-     * 台阶 26（x100 处跌 26.1）：有效模糊 0 → 26（细带原样在，与实测
-     * 一致）；名义模糊 26dp → 约 0.15（<3，不可见，细带消失）；
-     * 有效模糊 1dp → 约 3.9（仍可见）。589 前后细带幅值 26 分文不动，
-     * 说明 Dock 的有效模糊远小于 1dp、基本没落地——不是「弱了一点」。
-     * 本模型是「底边无细带」的判据：模糊落地 ⟺ 细带消失。
+     * 出口光绘制矩形（纯函数）：返回元素矩形经
+     * scale(stretchX, stretchY, pivot=(centerXFraction×W, centerYFraction×H))
+     * 逆变换后的包围盒，再外扩 2px 防浮点/抗锯齿缝；该矩形在
+     * 变换下绘制时覆盖范围恰好盖满整个元素（四边都不缺）。
      */
-    fun dockBottomEdgeResidual(
-        edgeContrast: Float,
-        effectiveBlurDp: Float,
-        density: Float,
-    ): Float {
-        val sigma = effectiveBlurDp.toDouble().coerceAtLeast(0.0)
-        if (sigma <= 0.0) return edgeContrast
-        val halfPxDp = 0.5 / density.toDouble()
-        val blurFactor = gaussianStepFactor(halfPxDp, sigma)
-        return (edgeContrast.toDouble() * blurFactor).toFloat()
+    fun dockExitLightDrawRect(
+        elemWidth: Float,
+        elemHeight: Float,
+        centerXFraction: Float,
+        centerYFraction: Float,
+        stretchX: Float,
+        stretchY: Float,
+    ): DockExitLightRect {
+        val cx = centerXFraction * elemWidth
+        val cy = centerYFraction * elemHeight
+        val sx = stretchX.coerceAtLeast(0.01f)
+        val sy = stretchY.coerceAtLeast(0.01f)
+        val margin = 2f
+        val left = cx + (0f - cx) / sx - margin
+        val right = cx + (elemWidth - cx) / sx + margin
+        val top = cy + (0f - cy) / sy - margin
+        val bottom = cy + (elemHeight - cy) / sy + margin
+        return DockExitLightRect(left, top, right - left, bottom - top)
     }
 
     // ---- 第六十一批：预模糊壁纸（Dock 专用，不依赖 RenderEffect）----
     //
-    // 背景（591）：590 的拆链模糊也没让模糊落到屏上——链式、单一、拆链
-    // 三种 RenderEffect 构造在真机上都约等于零（有效 sigma 约 0–3.5dp，
-    // 名义 80/26dp），效果已创建、已设置、已绘制，但驱动／平台层把它
-    // 丢了（nubia M153／MyOS／Android 16）。再换一种 RenderEffect
-    // 构造是猜测，本批不猜。
+    // 背景（591）：当时以为 RenderEffect 模糊被驱动／平台层丢弃，
+    // 改走 CPU 预模糊。第六十二批查明：细带真因是出口光矩形被
+    // 变换切底（见上），与模糊无关；且应用从未读到壁纸像素
+    // （Android 14 起 WallpaperManager.drawable 无
+    // MANAGE_EXTERNAL_STORAGE 必抛 SecurityException、被静默吞掉），
+    // 预模糊位图从未生成、本节代码从未在真机上跑过。保留本节
+    // 是为将来拿到壁纸像素（权限或选图）时可直接启用；在此之前
+    // 门控恒关、Dock 走原 RenderEffect 路。
     // 修法：模糊改走 CPU——壁纸加载时（已在 IO 线程）在像素上先下采样
     // 再饱和再栈模糊，得到一张预模糊位图；Dock 绘制期直接 drawImage
     // 这张位图（辅以双线性放大），不再经过 RenderEffect。drawImage、
