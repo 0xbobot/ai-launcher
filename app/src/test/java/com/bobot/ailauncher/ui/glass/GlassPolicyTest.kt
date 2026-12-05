@@ -591,14 +591,19 @@ class GlassPolicyTest {
     }
 
     @Test
-    fun `exit light rect is superset of element rect`() {
-        // 新矩形（变换前）必须包含旧的元素矩形：旧覆盖区内渐变
-        // 像素一字不动，只补被切掉的底部条带。
+    fun `exit light rect extends below element bottom before transform`() {
+        // 修法方向锁死：stretchY<1 时变换前矩形底边必须伸到元素
+        // 底边之下（420 + 42/0.55 ≈ 456），变换后才盖得到底边；
+        // 旧画法矩形底边恰在 420，变换后只到 401，细带由此来。
+        // 水平方向 stretchX>1，变换前矩形反而比元素窄（逆变换
+        // 原像），变换后仍盖满全宽——覆盖判据看变换后（上一项），
+        // 不看变换前是否包含元素矩形。
         val rect = GlassPolicy.dockExitLightDrawRect(840f, 420f, 0.13f, 0.90f, 1.6f, 0.55f)
-        assertTrue("left ${rect.left} <= 0", rect.left <= 0f)
-        assertTrue("top ${rect.top} <= 0", rect.top <= 0f)
-        assertTrue("right ${rect.left + rect.width} >= 840", rect.left + rect.width >= 840f)
-        assertTrue("bottom ${rect.top + rect.height} >= 420", rect.top + rect.height >= 420f)
+        assertTrue("bottom ${rect.top + rect.height} > 420", rect.top + rect.height > 420f)
+        assertTrue("top ${rect.top} < 0", rect.top < 0f)
+        // 矩形必须包含出口中心，渐变峰值区不被矩形切掉。
+        assertTrue(rect.left <= 0.13f * 840f && 0.13f * 840f <= rect.left + rect.width)
+        assertTrue(rect.top <= 0.90f * 420f && 0.90f * 420f <= rect.top + rect.height)
     }
 
     @Test
