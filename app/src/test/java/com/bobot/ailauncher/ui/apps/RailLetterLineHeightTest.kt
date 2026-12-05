@@ -1,52 +1,54 @@
 package com.bobot.ailauncher.ui.apps
 
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.bobot.ailauncher.ui.theme.AILauncherType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2026-11-22（Bob 实拍：rail 字母底边被截，真修）：
- * 565 锁错了变量——它断言行高值 18/20sp，以为“行高给足”就是修法，
- * 结果行高 16→20sp 反而让字更往下移、裁得更深（分析报告
- * ~/workspace/ai-launcher/rail-letter-clip-analysis.md §3、§5）。
- * 真正的裁剪层是 Text 自身的实测高度：weight(1f) 槽位把 Text 节点
- * 压到槽位高（横屏约 11dp），段落高 = 行高，字形下半部分落在节点
- * 之外被裁。修法是给字母 Text 一个显式高度 Modifier.height(lineHeight)，
- * 让节点高 = 行高（WaveRail.kt 字母 Text 处），不要再动行高。
+ * rail 段标签字体 token 不变量。
  *
- * 本文件锁的是修法依赖的不变量（行高值 + 行高须够宋体自然行高），
- * 不是修法本身。布局级断言（节点实测高 == 行高、didOverflowHeight
- * == false） 在本仓库的单测源集里做不了：无 Robolectric、无 compose
- * ui-test 依赖、无 app/src/androidTest，CI 只跑 JVM 单测；显式高度
- * 修饰符的存在性由代码检查锁定，见 WaveRail.kt 字母 Text 处。
- * 另注：曾试过用 Modifier.foldIn 找 LayoutModifier 来断言“显式高度
- * 修饰符存在”，在 Compose 1.7.2 下测不到（height() 的实现不以
- * LayoutModifier 元素暴露给 foldIn），断言恒失败，已删——不要再加。
+ * 历史：2026-11-22 宋体字母底边被截，行高 18/20sp 常量锁在此文件；
+ * 2026-12-05 凝缩索引后段槽高 32dp 起，段落完整装得下；同日 Bob
+ * 真机反馈宋体西文字形宽窄不一、不精致，段标签与气泡换无衬线
+ * （AILauncherType.RailLabel / RailBubble token），行高常量删除。
+ *
+ * 本文件锁 token 本身：无衬线、字重做轻（标签 Medium、气泡
+ * SemiBold）、行高够自然行高（无衬线约 1.17em，20sp 行高对 14sp
+ * 字有余量；字号 1.3 时段落 26dp 仍小于凝缩槽高下限 32dp）。
  */
 class RailLetterLineHeightTest {
 
     @Test
-    fun `12sp font pairs with 18sp line height`() {
-        assertEquals(18.sp, RAIL_LETTER_LINE_HEIGHT_12SP)
+    fun `rail label token is sans serif medium 14sp`() {
+        val style = AILauncherType.RailLabel
+        assertEquals(FontFamily.SansSerif, style.fontFamily)
+        assertEquals(FontWeight.Medium, style.fontWeight)
+        assertEquals(14.sp, style.fontSize)
+        assertEquals(20.sp, style.lineHeight)
     }
 
     @Test
-    fun `14sp font pairs with 20sp line height`() {
-        assertEquals(20.sp, RAIL_LETTER_LINE_HEIGHT_14SP)
+    fun `rail bubble token matches label family`() {
+        val style = AILauncherType.RailBubble
+        assertEquals(AILauncherType.RailLabel.fontFamily, style.fontFamily)
+        assertEquals(FontWeight.SemiBold, style.fontWeight)
+        assertEquals(28.sp, style.fontSize)
     }
 
     @Test
-    fun `line height covers Noto Serif natural line height for 12sp font`() {
-        // 宋体自然行高 1.362em（fonttools 读 NotoSerif-Regular.ttf，
-        // 见分析报告 §4）：12sp 字须 ≥ 16.34sp 行高，字形才装得进
-        // 段落；18sp 有余量。行高低于此值会重新在段落内裁字。
-        assertTrue(RAIL_LETTER_LINE_HEIGHT_12SP.value >= 12f * 1.362f)
-    }
-
-    @Test
-    fun `line height covers Noto Serif natural line height for 14sp font`() {
-        // 14sp 字须 ≥ 19.07sp 行高；20sp 有余量。
-        assertTrue(RAIL_LETTER_LINE_HEIGHT_14SP.value >= 14f * 1.362f)
+    fun `label line height covers natural line height at font scale 1_3`() {
+        // 段落高 = 行高 × 字号倍率；凝缩槽高下限 32dp（封顶绑定时），
+        // 字号 1.3 时段落 26dp 仍装得下，字形不裁。
+        val paragraphDp = AILauncherType.RailLabel.lineHeight.value * 1.3f
+        assertTrue(paragraphDp <= 32f)
+        // 行高/字号比须够无衬线自然行高（约 1.17em），段落内不裁字。
+        assertTrue(
+            AILauncherType.RailLabel.lineHeight.value >=
+                AILauncherType.RailLabel.fontSize.value * 1.17f
+        )
     }
 }
