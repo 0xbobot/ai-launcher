@@ -420,7 +420,7 @@ private fun HomeHost(
         // 字母导航完全统一（Bob 2026-10-25 追问「为什么不改」）：首页选择器不再
         // 硬编码 31 项，改用与应用中心同一套项目构造逻辑（RailItems.kt 的
         // buildRailItems＋railLettersFromVisibleApps）：letters 同源
-        // AppCatalog.visibleApps 拼音首字母分组，★/👁 与分隔线同条件出现；
+        // AppCatalog.visibleApps 拼音首字母分组，★/👁 同条件出现；
         // remember 键随应用集变化，装卸应用后选择器同步变化。★/👁 的动作不
         // 变（★→DOCK 进场、👁→隐藏进场），只是出现条件与应用中心对齐——无
         // Dock 应用时无 ★ 可进、无隐藏应用时无 👁 可进，这本身就是一致。
@@ -539,7 +539,6 @@ private fun HomeHost(
                         // 未读组：首页 rail 不带 Unread 专位（hasUnread 默认 false），
                         // 此分支仅为 sealed 穷尽——运行时恒不可达。
                         is RailItem.Unread -> {}
-                        is RailItem.Separator -> {}
                     }
                 },
                 onRelease = {

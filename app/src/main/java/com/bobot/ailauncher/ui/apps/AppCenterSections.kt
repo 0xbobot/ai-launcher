@@ -1802,7 +1802,6 @@ fun BoxScope.AppCenterRailSection(
                 // 未读组：信封专位 → 未读首行锚点（464 起组头已删）
                 is RailItem.Unread -> scope.launch { listState.scrollToItem(unreadFirstIndex) }
                 is RailItem.Letter -> glideToLetter(item.char)
-                is RailItem.Separator -> {}
             }
         }
         // v0.68.20（Bob）：房子上拉——手指驱动 0→1，到阈值直接回首页；滑回则反向
