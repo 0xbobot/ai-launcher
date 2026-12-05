@@ -57,8 +57,6 @@ class BatteryOverlayService : Service() {
             } catch (_: Exception) {
             }
         }
-
-        fun isShowing(): Boolean = instance?.overlayView != null
     }
 
     private var windowManager: WindowManager? = null
