@@ -1,17 +1,11 @@
 package com.bobot.ailauncher.data
 
-import com.bobot.ailauncher.BuildConfig
 import android.content.Context
-import android.util.Log
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /**
  * 建议状态存储（SharedPreferences "dock_suggestions"，键见下）。
@@ -28,14 +22,10 @@ import java.io.File
  * applied：已采纳记录（dedupeKey → {"kind","pkg","appliedAtMs"}，
  * 单独存——新一轮分析会覆盖 last_result，但 7 天撤销窗口要活过
  * 新分析）。
- *
- * 建议的 feedback（「这个建议不对」）记本地 JSONL（只记包名、数字、
- * verdict，不记内容），仿照 UnreadJumpLog：环形上限 200 条。
  */
 class DockSuggestionStore(private val context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val scope = CoroutineScope(Dispatchers.IO)
 
     private val _uiState = MutableStateFlow(SuggestionsUiState())
     val uiState: StateFlow<SuggestionsUiState> = _uiState.asStateFlow()
@@ -223,59 +213,6 @@ class DockSuggestionStore(private val context: Context) {
         refreshUiState()
     }
 
-    /** 静默一类：关一类（关了的种类不进候选）；再点一次恢复。 */
-    fun setKindMuted(kind: SuggestionKind, muted: Boolean) {
-        val cur = mutedKinds().toMutableSet()
-        if (muted) cur += kind else cur -= kind
-        prefs.edit()
-            .putStringSet(
-                KEY_MUTED_KINDS,
-                cur.map { it.name.lowercase() }.toSet(),
-            )
-            .apply()
-        refreshUiState()
-    }
-
-    /**
-     * 「这个建议不对」：建议 + 证据快照 + verdict 记本地 JSONL（只记
-     * 包名、数字、verdict，不记内容）。环形上限 200 条；写失败静默。
-     * 写入后该建议也按忽略处理（不再提名）。
-     */
-    fun logWrong(suggestion: DockSuggestion) {
-        scope.launch {
-            runCatching {
-                val obj = JSONObject().apply {
-                    put("ts", System.currentTimeMillis())
-                    put("id", suggestion.dedupeKey)
-                    put("kind", suggestion.kind.name.lowercase())
-                    put("pkg", suggestion.action.pkg)
-                    put("verdict", "wrong")
-                    put("evidence", JSONArray().apply {
-                        suggestion.evidence.forEach { e ->
-                            put(JSONObject().apply {
-                                put("metric", e.metric)
-                                put("pkg", e.pkg)
-                                e.fromPkg?.let { put("from", it) }
-                                e.dayType?.let { put("dayType", it) }
-                                e.hour?.let { put("hour", it) }
-                                e.intValue?.let { put("value", it) }
-                                e.boolValue?.let { put("value", it) }
-                            })
-                        }
-                    })
-                }
-                val file = File(context.filesDir, SUGGESTION_FEEDBACK_LOG)
-                synchronized(FeedbackLock) {
-                    val lines = if (file.exists()) file.readLines() else emptyList()
-                    val kept = (lines + obj.toString()).takeLast(200)
-                    file.writeText(kept.joinToString("\n") + "\n")
-                }
-                if (BuildConfig.DEBUG) Log.i("DockSuggestions", "feedback wrong id=${suggestion.dedupeKey}")
-            }
-        }
-        markDismissed(suggestion.dedupeKey)
-    }
-
     // ---------- 内部 ----------
 
     private data class AppliedRecord(val kind: String, val pkg: String, val appliedAtMs: Long)
@@ -411,8 +348,6 @@ class DockSuggestionStore(private val context: Context) {
         private const val KEY_APPLIED = "applied"
     }
 }
-
-private object FeedbackLock
 
 /** 建议区 UI 状态（说明页订阅）。 */
 data class SuggestionsUiState(

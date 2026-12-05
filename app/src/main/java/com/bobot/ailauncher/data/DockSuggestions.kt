@@ -131,9 +131,6 @@ const val HUB_MIN_TARGETS = 3
 /** 采纳后撤销窗口（提案 §5）：7 天。 */
 const val SUGGESTION_UNDO_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
 
-/** 建议反馈日志文件名（files 目录，环形上限 200 条，仿照 UnreadJumpLog）。 */
-const val SUGGESTION_FEEDBACK_LOG = "dock-suggestion-feedback.jsonl"
-
 // ---------- 系统提示词 ----------
 
 val SUGGESTIONS_SYSTEM_PROMPT = """
