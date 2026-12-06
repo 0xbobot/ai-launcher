@@ -375,18 +375,6 @@ object UnreadJumpLog {
         }
     }
 
-    /** 最近事件（新在前）；文件被删/读坏 → 空列表，不炸屏。 */
-    fun readRecent(context: Context): List<UnreadJumpLogLogic.Record> = runCatching {
-        File(context.filesDir, UnreadJumpLogLogic.LOG_FILE_NAME).readLines()
-            .mapNotNull { UnreadJumpLogLogic.fromJson(it) }
-            .sortedByDescending { it.ts }
-    }.getOrDefault(emptyList())
-
-    /** 分享用的原文（JSONL 全文）；读失败 → 空串。 */
-    fun shareText(context: Context): String = runCatching {
-        File(context.filesDir, UnreadJumpLogLogic.LOG_FILE_NAME).readText()
-    }.getOrDefault("")
-
     private fun emitLocked(
         context: Context,
         state: UnreadJumpLogLogic.OutcomeState,
