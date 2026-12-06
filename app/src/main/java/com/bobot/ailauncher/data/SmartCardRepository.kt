@@ -717,6 +717,14 @@ object SmartCardRepository {
     }
 
     /**
+     * 包名 → TargetApp（label 取不到时 null）：多处「appLabel + TargetApp」
+     * 配对共用（账单／预约小标、日历／拨号解析、通知卡小标、一览卡日历小标）。
+     * pkg 为 null 时直接 null，不画小标。
+     */
+    private fun resolveTargetApp(context: Context, pkg: String?): TargetApp? =
+        pkg?.let { SmartCardActions.appLabel(context, it)?.let { label -> TargetApp(it, label) } }
+
+    /**
      * 账单卡小标的目标应用（第十一批）：动作是 LaunchApp 时就是那家应用；
      * 动作是短信会话时是默认短信应用（点下一步会打开它）。
      */
@@ -728,8 +736,7 @@ object SmartCardRepository {
             is SmartCardAction.LaunchApp -> action.packageName
             else -> SmartCardActions.defaultSmsPackage(context)
         } ?: return null
-        val label = SmartCardActions.appLabel(context, pkg) ?: return null
-        return TargetApp(pkg, label)
+        return resolveTargetApp(context, pkg)
     }
 
     /**
@@ -823,14 +830,13 @@ object SmartCardRepository {
         }
         return when (val target = fallback) {
             is SmartCardAction.LaunchApp ->
-                SmartCardActions.appLabel(context, target.packageName)
-                    ?.let { TargetApp(target.packageName, it) }
+                resolveTargetApp(context, target.packageName)
             is SmartCardAction.OpenNotification ->
                 target.pendingIntent?.creatorPackage?.let { pkg ->
-                    SmartCardActions.appLabel(context, pkg)?.let { TargetApp(pkg, it) }
+                    resolveTargetApp(context, pkg)
                 }
             else -> SmartCardActions.defaultSmsPackage(context)?.let { pkg ->
-                SmartCardActions.appLabel(context, pkg)?.let { TargetApp(pkg, it) }
+                resolveTargetApp(context, pkg)
             }
         }
     }
@@ -856,8 +862,7 @@ object SmartCardRepository {
             sourceKey = key,
             appearFromMs = dueStart - BILL_APPEAR_DAYS_BEFORE * DAY_MS,
             // 小标＝通知所属应用（点下一步会打开它）。
-            targetApp = SmartCardActions.appLabel(context, n.packageName)
-                ?.let { TargetApp(n.packageName, it) }
+            targetApp = resolveTargetApp(context, n.packageName)
         )
     }
 
@@ -971,8 +976,7 @@ object SmartCardRepository {
             sourceKey = key,
             appearFromMs = n.time,
             // 小标＝通知所属应用（点下一步会打开它）。
-            targetApp = SmartCardActions.appLabel(context, n.packageName)
-                ?.let { TargetApp(n.packageName, it) }
+            targetApp = resolveTargetApp(context, n.packageName)
         )
     }
 
@@ -985,7 +989,7 @@ object SmartCardRepository {
     private fun resolveCalendarApp(context: Context): TargetApp? {
         return try {
             resolveLaunchableCalendarPackage(context)?.let { pkg ->
-                SmartCardActions.appLabel(context, pkg)?.let { TargetApp(pkg, it) }
+                resolveTargetApp(context, pkg)
             }
         } catch (_: Exception) {
             null
@@ -1011,7 +1015,7 @@ object SmartCardRepository {
                     )?.activityInfo?.packageName
                 }
             pkg?.let { p ->
-                SmartCardActions.appLabel(context, p)?.let { TargetApp(p, it) }
+                resolveTargetApp(context, p)
             }
         } catch (_: Exception) {
             null
@@ -1095,7 +1099,7 @@ object SmartCardRepository {
                 unread = unread,
                 calendarAppPackage = calendarPkg,
                 calendarAppTargetApp = calendarPkg?.let { pkg ->
-                    SmartCardActions.appLabel(context, pkg)?.let { TargetApp(pkg, it) }
+                    resolveTargetApp(context, pkg)
                 },
                 events = events,
                 nowMs = nowMs,
