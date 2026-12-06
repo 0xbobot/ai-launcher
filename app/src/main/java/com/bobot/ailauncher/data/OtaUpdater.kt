@@ -17,7 +17,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 import com.bobot.ailauncher.ui.island.IslandToasts
 
@@ -89,23 +88,31 @@ object OtaUpdater {
         (checkForUpdateResult(context) as? OtaCheckResult.UpdateAvailable)?.info
 
     suspend fun checkForUpdateResult(context: Context): OtaCheckResult =
-        withContext(Dispatchers.IO) {
-            try {
-                val client = OkHttpClient.Builder()
-                    .connectTimeout(10, TimeUnit.SECONDS)
-                    .readTimeout(10, TimeUnit.SECONDS)
-                    .build()
-                val req = Request.Builder().url(MANIFEST_URL).get().build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@withContext OtaCheckResult.Failed
-                    val body = resp.body?.string() ?: return@withContext OtaCheckResult.Failed
-                    evaluateManifest(body, BuildConfig.VERSION_CODE, isBetaOptIn(context))
-                }
-            } catch (e: IOException) {
-                OtaCheckResult.Failed
-            } catch (e: Exception) {
-                OtaCheckResult.Failed
+    /**
+     * 两处 manifest GET 共用（update.json 检查 + 正式版档案刷新）：
+     * 10 秒超时 GET，失败（非 2xx／空体／异常）返回 null，调用方按失败处理。
+     * 与原两处内联实现等价：同超时、同 GET、同吞异常。
+     */
+    private fun fetchManifestText(url: String): String? {
+        return try {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .build()
+            val req = Request.Builder().url(url).get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                resp.body?.string()
             }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+        withContext(Dispatchers.IO) {
+            val body = fetchManifestText(MANIFEST_URL)
+                ?: return@withContext OtaCheckResult.Failed
+            evaluateManifest(body, BuildConfig.VERSION_CODE, isBetaOptIn(context))
         }
 
     /**
@@ -195,26 +202,12 @@ object OtaUpdater {
      */
     suspend fun refreshFormalLatest(context: Context) {
         withContext(Dispatchers.IO) {
-            try {
-                val client = OkHttpClient.Builder()
-                    .connectTimeout(10, TimeUnit.SECONDS)
-                    .readTimeout(10, TimeUnit.SECONDS)
-                    .build()
-                val req = Request.Builder().url(FORMAL_MANIFEST_URL).get().build()
-                val info = client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@withContext
-                    val body = resp.body?.string() ?: return@withContext
-                    parseFormalLatest(body)
-                } ?: return@withContext
-                prefs(context).edit()
-                    .putInt(KEY_FORMAL_VERSION_CODE, info.versionCode)
-                    .putString(KEY_FORMAL_VERSION_NAME, info.versionName)
-                    .apply()
-            } catch (e: IOException) {
-                // 读不到：留 prefs 旧值，调用方兜底
-            } catch (e: Exception) {
-                // 同上
-            }
+            val body = fetchManifestText(FORMAL_MANIFEST_URL) ?: return@withContext
+            val info = parseFormalLatest(body) ?: return@withContext
+            prefs(context).edit()
+                .putInt(KEY_FORMAL_VERSION_CODE, info.versionCode)
+                .putString(KEY_FORMAL_VERSION_NAME, info.versionName)
+                .apply()
         }
     }
 
