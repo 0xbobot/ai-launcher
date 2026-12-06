@@ -3,6 +3,7 @@ package com.bobot.ailauncher.data
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -323,21 +324,28 @@ object OtaUpdater {
     }
 
     /**
+     * isValidApk 与 apkVersionCode 共用：读下载包的 PackageInfo。
+     * SDK 33+ 走 PackageInfoFlags.of(0)，低版走旧重载；文件不存在或为空返回 null。
+     */
+    private fun packageArchiveInfo(context: Context, file: File): PackageInfo? {
+        if (!file.exists() || file.length() <= 0) return null
+        return if (Build.VERSION.SDK_INT >= 33) {
+            context.packageManager.getPackageArchiveInfo(
+                file.absolutePath, PackageManager.PackageInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+        }
+    }
+
+    /**
      * v0.65.6：APK 是否可解析（防截断/损坏包）。下载完成时在 IO 线程校验一次；
      * 调用方在安装前兜底复查。返回 false 说明包坏了，不要安装。
      */
     fun isValidApk(context: Context, file: File): Boolean {
         return try {
-            if (!file.exists() || file.length() <= 0) return false
-            val pi = if (Build.VERSION.SDK_INT >= 33) {
-                context.packageManager.getPackageArchiveInfo(
-                    file.absolutePath, PackageManager.PackageInfoFlags.of(0)
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
-            }
-            pi != null
+            packageArchiveInfo(context, file) != null
         } catch (_: Exception) {
             false
         }
@@ -349,16 +357,7 @@ object OtaUpdater {
      */
     fun apkVersionCode(context: Context, file: File): Int? {
         return try {
-            if (!file.exists() || file.length() <= 0) return null
-            val pi = if (Build.VERSION.SDK_INT >= 33) {
-                context.packageManager.getPackageArchiveInfo(
-                    file.absolutePath, PackageManager.PackageInfoFlags.of(0)
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
-            }
-            pi?.longVersionCode?.toInt()
+            packageArchiveInfo(context, file)?.longVersionCode?.toInt()
         } catch (_: Exception) {
             null
         }
