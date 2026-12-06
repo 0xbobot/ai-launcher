@@ -22,7 +22,4 @@ sealed interface LauncherEvent {
 
     // ---------- 通知 ----------
     data class NotificationReceived(val notification: SimpleNotification) : LauncherEvent
-
-    /** Action 执行结束：成功或失败都要回写（PRD §六十四：失败不许假装成功） */
-    data class TaskCompleted(val taskId: String, val success: Boolean) : LauncherEvent
 }

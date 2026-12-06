@@ -18,7 +18,6 @@ object UiPrefs {
     private const val PREFS = "ui_prefs"
     private const val KEY_DOCK_ROWS = "dock_rows"
     private const val KEY_DOCK_VISIBLE = "dock_visible"
-    private const val KEY_DOCK_SMART_SORT = "dock_smart_sort"
     private const val KEY_DOCK_PINNED = "dock_pinned"
     private const val KEY_ROW_ACTIONS_USED = "row_actions_used"
     // 折叠组（419/421）：上次取消时 N/展开态；foldTick 供首页 rail 跟随刷新
@@ -51,9 +50,6 @@ object UiPrefs {
     fun flashRail(target: String) {
         _railFlash.value = (_railFlash.value.first + 1) to target
     }
-    // v0.67.8（Bob）：主屏长按 rail 选字母 → 打开应用中心定位到该字母
-    // v0.67.10：连续驱动——手指不松开时持续更新，应用中心跟随滚动；dismiss 时置 null
-    val homeLetterRequest = MutableStateFlow<Char?>(null)
     // v0.67.13（Bob）：主屏 picker 目标类型
     enum class HomeRailTarget { LETTER, DOCK, HIDDEN }
     val homeRailTarget = MutableStateFlow<HomeRailTarget?>(null)
