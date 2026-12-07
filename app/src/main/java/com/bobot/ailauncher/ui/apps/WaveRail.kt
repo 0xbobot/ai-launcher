@@ -210,6 +210,36 @@ internal fun railItemIndexAt(
 }
 
 /**
+ * 项目触摸区（凝缩索引，纯函数）：返回 (顶边 y, 区高 px)，图标槽整槽
+ * 一区、段槽按段内字母均分；下标不在槽表内返回 null（调用方兜底）。
+ * 顶边与中心两处取位共用这一份槽位遍历，不再各写一遍。
+ */
+private fun railItemZone(
+    index: Int,
+    railTopPx: Float,
+    railHpx: Float,
+    slots: List<RailDisplaySlot>
+): Pair<Float, Float>? {
+    val slotHpx = railHpx / slots.size
+    slots.forEachIndexed { s, slot ->
+        when (slot) {
+            is RailDisplaySlot.Icon ->
+                if (slot.itemIndex == index) {
+                    return (railTopPx + s * slotHpx) to slotHpx
+                }
+            is RailDisplaySlot.Segment -> {
+                val pos = slot.letterIndices.indexOf(index)
+                if (pos >= 0) {
+                    val zoneHpx = slotHpx / slot.letterIndices.size
+                    return (railTopPx + s * slotHpx + pos * zoneHpx) to zoneHpx
+                }
+            }
+        }
+    }
+    return null
+}
+
+/**
  * 项目触摸区顶边 y（凝缩索引，纯函数）：死区滞后判边界用。
  * 下标不在槽表内时返回 rail 底边（调用方下标恒有效，此为兜底）。
  */
@@ -220,21 +250,8 @@ internal fun railItemTopY(
     slots: List<RailDisplaySlot>
 ): Float {
     if (slots.isEmpty() || railHpx <= 0f) return railTopPx
-    val slotHpx = railHpx / slots.size
-    slots.forEachIndexed { s, slot ->
-        when (slot) {
-            is RailDisplaySlot.Icon ->
-                if (slot.itemIndex == index) return railTopPx + s * slotHpx
-            is RailDisplaySlot.Segment -> {
-                val pos = slot.letterIndices.indexOf(index)
-                if (pos >= 0) {
-                    return railTopPx + s * slotHpx +
-                        pos * slotHpx / slot.letterIndices.size
-                }
-            }
-        }
-    }
-    return railTopPx + railHpx
+    return railItemZone(index, railTopPx, railHpx, slots)?.first
+        ?: (railTopPx + railHpx)
 }
 
 /**
@@ -248,23 +265,9 @@ internal fun railItemCenterY(
     slots: List<RailDisplaySlot>
 ): Float {
     if (slots.isEmpty() || railHpx <= 0f) return railTopPx
-    val slotHpx = railHpx / slots.size
-    slots.forEachIndexed { s, slot ->
-        when (slot) {
-            is RailDisplaySlot.Icon ->
-                if (slot.itemIndex == index) {
-                    return railTopPx + (s + 0.5f) * slotHpx
-                }
-            is RailDisplaySlot.Segment -> {
-                val pos = slot.letterIndices.indexOf(index)
-                if (pos >= 0) {
-                    val zoneHpx = slotHpx / slot.letterIndices.size
-                    return railTopPx + s * slotHpx + (pos + 0.5f) * zoneHpx
-                }
-            }
-        }
-    }
-    return railTopPx + railHpx
+    return railItemZone(index, railTopPx, railHpx, slots)
+        ?.let { (top, zoneHpx) -> top + zoneHpx / 2f }
+        ?: (railTopPx + railHpx)
 }
 
 /**
