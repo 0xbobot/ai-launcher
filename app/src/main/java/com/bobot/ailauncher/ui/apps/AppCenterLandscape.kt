@@ -1229,12 +1229,14 @@ internal fun resolveLetterAnchor(letter: Char, letters: Map<Char, Int>): Char? {
 }
 
 /**
- * 主页触发落点解析（2026-12-03，横屏主页触发跟手，纯函数，可单测）：
- * homeTarget→网格锚点下标（瞬时 scrollToItem 用，不用动画）。LETTER：
- * 按 homeLetter 找字母锚点（往后优先、再往前兜底，见 resolveLetterAnchor），
- * homeLetter 为 null 或无字母时返回 null（不跳转）；DOCK：收藏组头，
- * 无收藏时 0（与竖屏 scrollToItem(0) 同款）；HIDDEN：已隐藏组头，
- * 无隐藏组时 null（不跳转）；null：null。
+ * 主页触发落点解析（2026-12-03，横屏主页触发跟手，纯函数，可单测；
+ * 2026-12-07 起竖屏 AppCenter 同用一份，不再 inline 重复）：homeTarget→
+ * 锚点下标（瞬时 scrollToItem 用，不用动画）。LETTER：按 homeLetter
+ * 找字母锚点（往后优先、再往前兜底，见 resolveLetterAnchor），
+ * homeLetter 为 null 或无字母时返回 null（不跳转）；DOCK：收藏组头
+ * [fav]，无收藏时 0（竖屏收藏区在列表顶，传 fav=0）；HIDDEN：已隐藏
+ * 组头 [hidden]，无隐藏组时 null（不跳转，竖屏传恒可算的隐藏头下标）；
+ * null：null。
  */
 internal fun resolveHomeTargetAnchor(
     homeTarget: UiPrefs.HomeRailTarget?,

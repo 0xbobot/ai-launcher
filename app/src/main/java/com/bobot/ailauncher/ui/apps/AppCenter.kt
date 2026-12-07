@@ -571,28 +571,14 @@ fun AppCenterContent(
     val homeTarget by UiPrefs.homeRailTarget.collectAsState()
     val homeLetter by UiPrefs.homeRailLetter.collectAsState()
     LaunchedEffect(homeTarget, homeLetter, letterAnchors) {
-        when (homeTarget) {
-            UiPrefs.HomeRailTarget.LETTER -> {
-                // 应用中心升级：兜底改与横屏一致（向后优先、再向前），
-                // 不再用最近字母（两端规则不一致）
-                val c = homeLetter
-                val anchor = c?.let { ch ->
-                    letterAnchors[ch] ?: run {
-                        var fwd = ch
-                        while (fwd <= 'Z' && letterAnchors[fwd] == null) fwd++
-                        if (fwd <= 'Z') letterAnchors[fwd] else {
-                            var bwd = ch
-                            while (bwd >= 'A' && letterAnchors[bwd] == null) bwd--
-                            if (bwd >= 'A') letterAnchors[bwd] else null
-                        }
-                    }
-                }
-                if (anchor != null) listState.scrollToItem(anchor)
-            }
-            UiPrefs.HomeRailTarget.DOCK -> listState.scrollToItem(0)
-            UiPrefs.HomeRailTarget.HIDDEN -> listState.scrollToItem(hiddenHeaderIndex)
-            null -> {}
-        }
+        // 落点解析与横屏共用 resolveHomeTargetAnchor（字母兜底向后
+        // 优先、再向前，两端同一规则）：竖屏收藏区在列表顶（fav=0）、
+        // 隐藏头下标恒可算（hidden=hiddenHeaderIndex），与原 inline
+        // 三分支逐项等价。
+        resolveHomeTargetAnchor(
+            homeTarget, homeLetter, letterAnchors,
+            fav = 0, hidden = hiddenHeaderIndex
+        )?.let { anchor -> listState.scrollToItem(anchor) }
     }
 
     // v0.41.8：手动吸顶状态见 rememberAppCenterStuckState（AppCenterSections.kt）。
