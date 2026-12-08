@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -68,7 +67,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bobot.ailauncher.data.ActionUsageTracker
-import com.bobot.ailauncher.data.AppSearchIndex
 import com.bobot.ailauncher.data.InstalledApps
 import com.bobot.ailauncher.data.CapabilityRegistry
 import com.bobot.ailauncher.ui.theme.AILauncherColors
