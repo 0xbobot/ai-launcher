@@ -497,6 +497,15 @@ private fun HomeHost(
                 with(pickerDensity) { (px - 70.dp.toPx()).toDp().coerceAtLeast(0.dp) }
             }
         } else null
+        // picker 滑到收藏/隐藏/字母任一处都只开一次 D3（三分支共用，
+        // 各分支只先写自己的目标信号，顺序与原先一致）。
+        fun openD3FromPicker() {
+            if (!d3Opened) {
+                d3Opened = true
+                UiPrefs.d3EnterFromPicker.value = true
+                onOpenAppDrawer()
+            }
+        }
         if ((dockState != DockState.D3 || pickerActive) && !blindActive) {
             AppRail(
                 items = homeItems,
@@ -508,29 +517,17 @@ private fun HomeHost(
                         is RailItem.House -> {}
                         is RailItem.Star -> {
                             UiPrefs.homeRailTarget.value = UiPrefs.HomeRailTarget.DOCK
-                            if (!d3Opened) {
-                                d3Opened = true
-                                UiPrefs.d3EnterFromPicker.value = true
-                                onOpenAppDrawer()
-                            }
+                            openD3FromPicker()
                         }
                         is RailItem.Eye -> {
                             UiPrefs.homeRailTarget.value = UiPrefs.HomeRailTarget.HIDDEN
-                            if (!d3Opened) {
-                                d3Opened = true
-                                UiPrefs.d3EnterFromPicker.value = true
-                                onOpenAppDrawer()
-                            }
+                            openD3FromPicker()
                         }
                         is RailItem.Letter -> {
                             UiPrefs.homeRailLetter.value = item.char
                             UiPrefs.homeRailTarget.value =
                                 UiPrefs.HomeRailTarget.LETTER
-                            if (!d3Opened) {
-                                d3Opened = true
-                                UiPrefs.d3EnterFromPicker.value = true
-                                onOpenAppDrawer()
-                            }
+                            openD3FromPicker()
                         }
                         // 折叠组（419）：首页 rail 不带 Fold 专位（hasFold 默认 false），
                         // 此分支仅为 sealed 穷尽——运行时恒不可达。
