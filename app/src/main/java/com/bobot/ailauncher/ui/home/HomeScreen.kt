@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -77,7 +79,7 @@ import com.bobot.ailauncher.util.ensureListenerBound
  * 绝不能再触发扇形（448 实拍：横滑卡片时扇形“拍照”弹出、还打开了相机）。
  */
 internal fun blindStartExcluded(
-    start: androidx.compose.ui.geometry.Offset,
+    start: Offset,
     intentRect: androidx.compose.ui.geometry.Rect?,
     dockRect: androidx.compose.ui.geometry.Rect?,
     cardStackRect: androidx.compose.ui.geometry.Rect? = null,
@@ -87,6 +89,19 @@ internal fun blindStartExcluded(
         // 叠层为空时槽位零高度、bounds 零面积：isEmpty 守卫，不误拦背景手势
         //（不依赖 Rect.contains 对零面积矩形的边界语义）。
         (cardStackRect?.let { !it.isEmpty && it.contains(start) } == true)
+
+// 根坐标矩形换算到 HomeScreen 本地坐标（卡片叠层与 Dock 两处共用；
+// geometry.Rect 与 android.graphics.Rect 同名冲突，此处保留全限定名）。
+private fun androidx.compose.ui.geometry.Rect?.toLocal(
+    rootPos: Offset,
+): androidx.compose.ui.geometry.Rect? = this?.let { b ->
+    androidx.compose.ui.geometry.Rect(
+        b.left - rootPos.x,
+        b.top - rootPos.y,
+        b.right - rootPos.x,
+        b.bottom - rootPos.y
+    )
+}
 
 @Composable
 fun HomeScreen(
@@ -128,7 +143,7 @@ fun HomeScreen(
     // 下标每 5 秒一变，hero 不能跟着翻高度。
     var quietHero by remember { mutableStateOf(false) }
     var rootPosInRoot by remember {
-        mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+        mutableStateOf(Offset.Zero)
     }
 
     val openDrawerState by rememberUpdatedState(onOpenAppDrawer)
@@ -139,7 +154,7 @@ fun HomeScreen(
     // 避免长按（~400ms）与盲操 dwell（120ms）双重触发
     // v0.68.62：编辑态也算激活（扇形钉住时 TODAY 保持淡出、边缘字母区保持压住）
     val blindActive = blindUi is BlindUiState.Selecting || blindUi is BlindUiState.Editing
-    androidx.compose.runtime.LaunchedEffect(blindActive) {
+    LaunchedEffect(blindActive) {
         onBlindActiveChange(blindActive)
     }
     // v0.68.17：落点跟踪已删除（不再需要边缘区检查）
@@ -149,7 +164,7 @@ fun HomeScreen(
     // v0.68.42：上报全状态（Selecting/Dismissing）；收起动画 160ms 后通知
     // controller 收尾（动画本身 120ms，留余量）
     val blindFanState = blindUi
-    androidx.compose.runtime.LaunchedEffect(blindFanState) {
+    LaunchedEffect(blindFanState) {
         onBlindSelectingChange(blindFanState)
     }
     // v0.68.17：右边缘系统手势豁免宽度（仅用于 setSystemGestureExclusionRects，
@@ -165,24 +180,24 @@ fun HomeScreen(
         )
     }
     // v0.68.64：编辑钉住时手势层移交扇形自身（点×/＋/拖拽），controller 不再接管 down/move/up
-    androidx.compose.runtime.LaunchedEffect(blindUi) {
+    LaunchedEffect(blindUi) {
         blindCtl.editPinned = blindUi is BlindUiState.Editing
     }
     // v0.68.64：上报 controller（MainScreen 退出编辑态时清钉住）
-    androidx.compose.runtime.LaunchedEffect(blindCtl) {
+    LaunchedEffect(blindCtl) {
         onBlindController(blindCtl)
     }
     // v0.68.0：右边缘系统手势豁免（响应 cleanHome 变化）
     // v0.68.42：收起动画 160ms 后通知 controller 收尾（动画本身 120ms，留余量）
     val isDismissing = blindUi is BlindUiState.Dismissing
-    androidx.compose.runtime.LaunchedEffect(isDismissing) {
+    LaunchedEffect(isDismissing) {
         if (isDismissing) {
             delay(160)
             blindCtl.onDismissFinished()
         }
     }
-    var homeSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    androidx.compose.runtime.LaunchedEffect(cleanHome, homeSize) {
+    var homeSize by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(cleanHome, homeSize) {
         // 干净桌面时豁免右边缘系统手势（桌面上系统返回是空操作）；
         // D3 抽屉等打开时不豁免，保证返回手势正常
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && homeSize.width > 0) {
@@ -197,7 +212,7 @@ fun HomeScreen(
     // v0.27.3：上滑阈值降低（120dp→48dp），更容易触发 D3
     val swipeThresholdPx = with(density) { 48.dp.toPx() }
     // v0.68.32：底部 Dock 区高度同步给盲操控制器（圆心钳制用）
-    androidx.compose.runtime.LaunchedEffect(blindDockZoneDp) {
+    LaunchedEffect(blindDockZoneDp) {
         blindCtl.dockZonePx = with(density) { blindDockZoneDp.dp.toPx() }
     }
 
@@ -264,28 +279,12 @@ fun HomeScreen(
                 // 纵向 fallback 口径不动（只叠层区禁纵向）。
                 var gestureExcludedFromBlind = false
                 var gestureOnCardStack = false
-                fun cardStackLocal(): androidx.compose.ui.geometry.Rect? =
-                    cardStackBoundsInRoot?.let { b ->
-                        androidx.compose.ui.geometry.Rect(
-                            b.left - rootPosInRoot.x,
-                            b.top - rootPosInRoot.y,
-                            b.right - rootPosInRoot.x,
-                            b.bottom - rootPosInRoot.y
-                        )
-                    }
-                fun blindExclusionContains(start: androidx.compose.ui.geometry.Offset): Boolean {
-                    val dockLocal = dockBoundsInRoot?.let { b ->
-                        androidx.compose.ui.geometry.Rect(
-                            b.left - rootPosInRoot.x,
-                            b.top - rootPosInRoot.y,
-                            b.right - rootPosInRoot.x,
-                            b.bottom - rootPosInRoot.y
-                        )
-                    }
-                    return blindStartExcluded(
-                        start, null, dockLocal, cardStackLocal()
+                fun cardStackLocal() = cardStackBoundsInRoot.toLocal(rootPosInRoot)
+                fun blindExclusionContains(start: Offset): Boolean =
+                    blindStartExcluded(
+                        start, null,
+                        dockBoundsInRoot.toLocal(rootPosInRoot), cardStackLocal()
                     )
-                }
                 detectDragGestures(
                     onDragStart = { start ->
                         totalX = 0f; totalY = 0f
