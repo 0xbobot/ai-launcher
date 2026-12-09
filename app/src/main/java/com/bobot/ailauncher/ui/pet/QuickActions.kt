@@ -476,10 +476,16 @@ internal fun AppIconDrawable(drawable: Drawable, size: Dp) {
     val bmp = remember(drawable) {
         try { drawable.toImageBitmap() } catch (_: Exception) { null }
     }
+    IconBitmapOrFallback(bmp, size)
+}
+
+/** 图标位图与兜底色块共用渲染（应用图标与快捷方式图标同一套）。 */
+@Composable
+private fun IconBitmapOrFallback(bmp: ImageBitmap?, size: Dp) {
     if (bmp != null) {
         Image(
             bitmap = bmp,
-            // 体检批D ⑨：装饰（调用处行内均有应用名文字）标装饰语义
+            // 体检批D ⑨：装饰（调用处行内均有应用名/快捷方式文字）标装饰语义
             contentDescription = null,
             modifier = Modifier
                 .size(size)
@@ -496,17 +502,5 @@ internal fun ShortcutIconDrawable(context: Context, packageName: String, shortcu
     val bmp = remember(packageName, shortcutId) {
         try { loadShortcutIcon(context, packageName, shortcutId)?.toImageBitmap() } catch (_: Exception) { null }
     }
-    if (bmp != null) {
-        Image(
-            bitmap = bmp,
-            // 体检批D ⑨：装饰（调用处行内均有快捷方式文字）标装饰语义
-            contentDescription = null,
-            modifier = Modifier
-                .size(size)
-                .clip(RoundedCornerShape(12.dp))
-                .semantics { invisibleToUser() }
-        )
-    } else {
-        Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(AILauncherColors.current.AccentSoft))
-    }
+    IconBitmapOrFallback(bmp, size)
 }
