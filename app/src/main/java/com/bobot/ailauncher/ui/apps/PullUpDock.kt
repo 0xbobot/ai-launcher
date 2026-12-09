@@ -1011,11 +1011,11 @@ private fun WhySheetAppRow(
     suggestion: DockSuggestion?,
     store: DockSuggestionStore
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    SuggestionRowLayout(
+        title = app.label.toString(),
+        secondLine = secondLine,
+        suggestion = suggestion,
+        store = store
     ) {
         AppIconImage(
             drawable = app.icon,
@@ -1024,10 +1024,29 @@ private fun WhySheetAppRow(
                 .size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
         )
+    }
+}
+
+/** 建议行共用布局（应用行与兜底行）：左侧图标槽 + 标题/第二行 + 右侧动作。 */
+@Composable
+private fun SuggestionRowLayout(
+    title: String,
+    secondLine: String,
+    suggestion: DockSuggestion?,
+    store: DockSuggestionStore,
+    icon: @Composable () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon()
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = app.label.toString(),
+                text = title,
                 fontSize = AILauncherType.BodyLarge.fontSize,
                 color = AILauncherColors.current.Title,
                 maxLines = 1,
@@ -1059,11 +1078,11 @@ private fun SuggestionFallbackRow(
     app: AppInfo?,
     store: DockSuggestionStore
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    SuggestionRowLayout(
+        title = app?.label?.toString() ?: suggestion.title,
+        secondLine = suggestion.body,
+        suggestion = suggestion,
+        store = store
     ) {
         if (app != null) {
             AppIconImage(
@@ -1081,27 +1100,6 @@ private fun SuggestionFallbackRow(
                 modifier = Modifier.size(40.dp)
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = app?.label?.toString() ?: suggestion.title,
-                fontSize = AILauncherType.BodyLarge.fontSize,
-                color = AILauncherColors.current.Title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = suggestion.body,
-                fontSize = AILauncherType.Footnote.fontSize,
-                color = AILauncherColors.current.Hint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        SuggestionRowAction(
-            suggestion = suggestion,
-            store = store
-        )
     }
 }
 
