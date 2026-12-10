@@ -349,6 +349,23 @@ object SmartCardRepository {
         refresh(context, lastNotifications, System.currentTimeMillis())
     }
 
+    /** 三处大模型调用（准备清单/每日复盘/一览结论）共用：同一份用户配置、
+     * temperature 0.2、safety_check 开，只差提示词、正文、maxTokens 与 tag。 */
+    private suspend fun postLlm(
+        appContext: Context, systemPrompt: String, userContent: String,
+        maxTokens: Int, tag: String
+    ): LlmRouter.RawChatResult = LlmRouter.postChatCompletions(
+        LlmConfig.getBaseUrl(appContext),
+        LlmConfig.getApiKey(appContext),
+        LlmConfig.getModel(appContext),
+        systemPrompt,
+        userContent,
+        temperature = 0.2,
+        maxTokens = maxTokens,
+        tag = tag,
+        safetyCheck = true
+    )
+
     /**
      * 为一张卡请求大模型准备清单（第十二批，宿主在可见卡片变化时调；
      * 试点 B 路线：Bob 2026-11-15 批 DeepSeek 全家桶 API 先本地搜/抓、
@@ -389,16 +406,9 @@ object SmartCardRepository {
                 }
             }
             val prep = runCatching {
-                val r = LlmRouter.postChatCompletions(
-                    LlmConfig.getBaseUrl(appContext),
-                    LlmConfig.getApiKey(appContext),
-                    LlmConfig.getModel(appContext),
-                    PREP_SYSTEM_PROMPT,
-                    userContent,
-                    temperature = 0.2,
-                    maxTokens = 200,
-                    tag = "SmartCardPrep",
-                    safetyCheck = true
+                val r = postLlm(
+                    appContext, PREP_SYSTEM_PROMPT, userContent,
+                    maxTokens = 200, tag = "SmartCardPrep"
                 )
                 if (r.networkError != null || r.httpCode !in 200..299) null
                 else parsePrepResponse(r.rawBody)
@@ -487,16 +497,9 @@ object SmartCardRepository {
         val history = ReviewHistoryStore.load(appContext)
         val userContent = reviewUserPrompt(batch, nowMs, history = history)
         val result = runCatching {
-            val r = LlmRouter.postChatCompletions(
-                LlmConfig.getBaseUrl(appContext),
-                LlmConfig.getApiKey(appContext),
-                LlmConfig.getModel(appContext),
-                REVIEW_SYSTEM_PROMPT,
-                userContent,
-                temperature = 0.2,
-                maxTokens = 2000,
-                tag = "DailyReview",
-                safetyCheck = true
+            val r = postLlm(
+                appContext, REVIEW_SYSTEM_PROMPT, userContent,
+                maxTokens = 2000, tag = "DailyReview"
             )
             if (r.networkError != null || r.httpCode !in 200..299) null
             else parseReviewResult(r.rawBody, nowMs)
@@ -1145,16 +1148,9 @@ object SmartCardRepository {
                 events = events,
                 unread = unread
             )
-            val r = LlmRouter.postChatCompletions(
-                LlmConfig.getBaseUrl(appContext),
-                LlmConfig.getApiKey(appContext),
-                LlmConfig.getModel(appContext),
-                DAY_OVERVIEW_SYSTEM_PROMPT,
-                userContent,
-                temperature = 0.2,
-                maxTokens = 300,
-                tag = "DayOverview",
-                safetyCheck = true
+            val r = postLlm(
+                appContext, DAY_OVERVIEW_SYSTEM_PROMPT, userContent,
+                maxTokens = 300, tag = "DayOverview"
             )
             if (r.networkError != null || r.httpCode !in 200..299) {
                 if (BuildConfig.DEBUG) Log.d(TAG, "DayOverview conclusion: model call failed http=${r.httpCode}")
