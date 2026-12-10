@@ -677,12 +677,8 @@ private fun VersionSectionBody() {
             )
         }
         }
-        // 两行之间的细分隔线（与应用弹窗同一口径：
-        // HorizontalDivider + 横向 16.dp + 主题 Divider 色）
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            color = AILauncherColors.current.Divider
-        )
+        // 两行之间的细分隔线（与应用弹窗同一口径，见 SettingsDivider）
+        SettingsDivider()
         // 下行：测试计划行——标题 + 动态副文 + 开关（2026-11-14 Bob 定：
         // 副文随开关状态变，告诉用户升级会升到什么版本，与上行
         // 「当前版本 vX」同一口径）。点按开关只走测试计划，
@@ -901,12 +897,8 @@ private fun SmartSectionBody(
                 }
             }
         }
-        // 两行之间的细分隔线（与版本区同款：HorizontalDivider +
-        // 横向 16.dp + 主题 Divider 色）
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            color = AILauncherColors.current.Divider
-        )
+        // 两行之间的细分隔线（与版本区同款，见 SettingsDivider）
+        SettingsDivider()
         // 下行：大模型——内容、文案、纯函数、清焦清键盘行为全部原样
         // 保留，只是从独立卡片收进这张卡的下行；点标题行展开/收起
         // 只影响本行（2026-11-14 Bob 定，与版本区同款；大模型卡
@@ -1125,10 +1117,7 @@ private fun AboutSectionBody() {
             }.onFailure { IslandToasts.show("没有能分享的应用，换个方式试试吧") }
         }
     )
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        color = AILauncherColors.current.Divider
-    )
+    SettingsDivider()
     AboutRow(
         title = "联系我",
         onClick = {
@@ -1247,6 +1236,15 @@ private fun SettingsStatusRow(ok: Boolean, text: String) {
                 else AILauncherColors.current.Hint
         )
     }
+}
+
+/** 设置页细分隔线（版本区/智能区/关于区三处同款）：横向 16.dp + 主题 Divider 色。 */
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        color = AILauncherColors.current.Divider
+    )
 }
 
 /** 组内小标签（版本 / 默认桌面 / 关于）：v3-B 稿同一口径（13sp 半粗、标题色）。 */
