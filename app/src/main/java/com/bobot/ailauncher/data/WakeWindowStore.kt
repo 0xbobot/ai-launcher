@@ -7,7 +7,6 @@ import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
 /**
@@ -17,11 +16,13 @@ import kotlinx.coroutines.launch
  * 中位数 ±60 分钟，夹在 5:00–10:00；冷启动（没攒够 7 天）用
  * 6:30–8:30 默认值。卡片上不写窗口怎么来的。
  *
- * 睡前窗 v1 固定 21:30 锚点（21:30 → 24:00）；学睡前窗是 v2，不做。
+ * 睡前窗消费口径仍是固定 21:30 锚点（21:30 → 24:00）；线①只学、只存
+ * 最后熄屏样本与睡前窗纯函数，不改一览/复盘触发，消费留给线③。
  */
 object WakeWindowStore {
     private const val PREFS = "wake_window"
     private const val KEY_PREFIX = "first_screen_on_"
+    private const val KEY_SCREEN_OFF_PREFIX = "last_screen_off_"
 
     /** 保留天数：只记最近 14 天。 */
     private const val KEEP_DAYS = 14
@@ -37,15 +38,19 @@ object WakeWindowStore {
 
     private var started = false
 
-    /** 启动：订阅 EventBus 的 ScreenOn，记每天第一次亮屏。MainActivity 里随 ContextEngine.start 一起调。 */
+    /** 启动：订阅 ScreenOn 记第一次亮屏、ScreenOff 记最后熄屏。 */
     fun start(context: Context) {
         if (started) return
         started = true
         val appContext = context.applicationContext
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            EventBus.events.filterIsInstance<LauncherEvent.ScreenOn>().collect {
+            EventBus.events.collect { event ->
                 try {
-                    recordScreenOn(appContext)
+                    when (event) {
+                        is LauncherEvent.ScreenOn -> recordScreenOn(appContext)
+                        is LauncherEvent.ScreenOff -> recordScreenOff(appContext)
+                        else -> Unit
+                    }
                 } catch (_: Exception) {
                     // 记录失败不影响桌面。
                 }
@@ -72,6 +77,41 @@ object WakeWindowStore {
             .forEach { editor.remove(it) }
         editor.putInt(key, minutesOfDay(nowMs))
         editor.apply()
+    }
+
+    /**
+     * 记一次熄屏（每天最后一次覆盖）：00:00-04:00 的熄屏归前一天睡前
+     * 样本；白天短暂熄屏会被当晚最后一次覆盖。保留 14 天。
+     */
+    fun recordScreenOff(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val minute = minutesOfDay(nowMs)
+        val dayMs = if (minute < 4 * 60) nowMs - 86_400_000L else nowMs
+        val key = KEY_SCREEN_OFF_PREFIX + dateKeyOf(dayMs)
+        val editor = prefs.edit()
+        val cutoff = dateKeyOf(nowMs - (KEEP_DAYS - 1) * 86_400_000L)
+        prefs.all.keys
+            .filter {
+                it.startsWith(KEY_SCREEN_OFF_PREFIX) &&
+                    it.substringAfter(KEY_SCREEN_OFF_PREFIX) < cutoff
+            }
+            .forEach { editor.remove(it) }
+        // 跨午夜样本记 24:00 之后的分钟（0:30 → 1470），中位数才不跳变。
+        val stored = if (minute < 4 * 60) minute + 24 * 60 else minute
+        editor.putInt(key, stored)
+        editor.apply()
+    }
+
+    /**
+     * 睡前窗纯函数（线①只学不消费）：样本不足 7 天回落 21:30 锚点；
+     * 够 7 天取中位数，中心钳制 20:00-01:00，窗口为中位数前 30 分钟
+     * 至 24:00。样本分钟可超过 1440（跨午夜），返回值钳回当天分钟。
+     */
+    fun sleepWindowMinutes(samples: List<Int>): Pair<Int, Int> {
+        if (samples.size < LEARN_DAYS) return SLEEP_ANCHOR_MINUTES to 24 * 60
+        val center = medianMinutes(samples).coerceIn(20 * 60, 25 * 60)
+        val start = (center - 30).coerceIn(0, 24 * 60 - 1)
+        return start to 24 * 60
     }
 
     /** 中位数（偶数个取中间两个的平均，向下取整）。 */

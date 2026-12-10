@@ -231,7 +231,16 @@ data class SmartCard(
     val pinned: Boolean = false,
     /** 结论句加粗（第四十八批「今天一览」重设计）：fact 第一行是结论句
      * （lead），UI 把它画成 SemiBold、其余行 Medium；其余卡为 false。 */
-    val leadBold: Boolean = false
+    val leadBold: Boolean = false,
+    /** 场景键（线①本机记忆）：跨次复用的场景族，只放低敏标识或 hash；
+     * 空表示不进学习（引导/设默认/升级卡）。 */
+    val scenarioKey: String = "",
+    /** 本次事项键（线①）：这一次事项的指纹，落盘时再 hash，不原样存。 */
+    val occurrenceKey: String = "",
+    /** 已有联系人名（线①记忆提示）：只有构建器已解析出才填，不猜人名。 */
+    val memoryContactLabel: String? = null,
+    /** 清洗后地点（线①记忆提示）：只有已有地点才填，门牌等已 mask。 */
+    val memoryPlaceLabel: String? = null
 ) {
     /** 未接来电卡片显示的称呼：有人名显示人名，否则显示号码 */
     val displayName: String

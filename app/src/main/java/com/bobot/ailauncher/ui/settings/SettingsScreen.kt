@@ -80,7 +80,9 @@ import androidx.compose.ui.unit.sp
 import com.bobot.ailauncher.BuildConfig
 import com.bobot.ailauncher.R
 import com.bobot.ailauncher.data.ConnectorState
+import com.bobot.ailauncher.data.NotificationRepository
 import com.bobot.ailauncher.data.SmartCardRepository
+import com.bobot.ailauncher.data.UserMemoryStore
 import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.data.SMART_SOURCE_ORDER
 import com.bobot.ailauncher.data.buildConnectorStates
@@ -759,6 +761,10 @@ private fun SmartSectionBody(
     // 智能区来源卡用户点过的收起态（2026-11-14 Bob 定：4/4 默认收起）；
     // null 表从未点过——首次接满 4/4 时默认收起。进设置页重读 prefs。
     var sourcesCollapsedOverride by remember { mutableStateOf(UiPrefs.getSourcesCardCollapsed(context)) }
+    // 线①学习开关（默认开）：关掉只停用、习惯保留不读，顺序立即回到原来。
+    var memoryLearningEnabled by remember {
+        mutableStateOf(UserMemoryStore.isEnabled(context))
+    }
 
     fun persist() {
         LlmConfig.save(context, apiKey, baseUrl, model)
@@ -896,6 +902,41 @@ private fun SmartSectionBody(
                     }
                 }
             }
+        }
+        SettingsDivider()
+        // 线①：按习惯排卡片（只记本机；关掉按原来的顺序排）。
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "按我的习惯排卡片",
+                    fontSize = AILauncherType.BodyLarge.fontSize,
+                    fontWeight = FontWeight.Medium,
+                    color = AILauncherColors.current.Title
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "只记在这台手机上。关掉就按原来的顺序排。",
+                    fontSize = AILauncherType.Footnote.fontSize,
+                    color = AILauncherColors.current.Hint,
+                    lineHeight = 18.sp
+                )
+            }
+            Switch(
+                checked = memoryLearningEnabled,
+                onCheckedChange = { enabled ->
+                    view.tickHaptic()
+                    memoryLearningEnabled = enabled
+                    UserMemoryStore.setEnabled(context, enabled)
+                    SmartCardRepository.refresh(
+                        context,
+                        NotificationRepository.notifications.value,
+                        System.currentTimeMillis()
+                    )
+                }
+            )
         }
         // 两行之间的细分隔线（与版本区同款，见 SettingsDivider）
         SettingsDivider()

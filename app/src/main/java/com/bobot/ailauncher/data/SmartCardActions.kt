@@ -292,7 +292,11 @@ object SmartCardActions {
      * 段内则只是“已打开、卡片保留”），false 表没打开（卡片保留；提示
      * 由调用方 UI 做，不在这里弹）。
      */
-    fun performAction(context: Context, card: SmartCard): Boolean {
+    fun performAction(
+        context: Context,
+        card: SmartCard,
+        memorySignal: MemorySignal? = MemorySignal.HANDLED
+    ): Boolean {
         val opened = try {
             when (val action = card.action) {
                 is SmartCardAction.SmsThread -> {
@@ -392,6 +396,10 @@ object SmartCardActions {
         // 成功打开即摘——除了时间段内（第十九批）：日历/预约卡在截止点
         // 之前点动作不算处理完，卡片留在摞里（shouldKeepCardAfterAction），
         // 只有「我知道了」或过了截止点才摘。
+        if (opened && memorySignal != null) {
+            // 线①：成功才记信号，且先于 markDone 的 refresh 落账。
+            SmartCardRepository.recordMemorySignal(context, card, memorySignal)
+        }
         if (opened && !shouldKeepCardAfterAction(card, System.currentTimeMillis())) {
             SmartCardRepository.markDone(context, card)
         }

@@ -319,6 +319,42 @@ object SmartCardRepository {
         refresh(context, lastNotifications, System.currentTimeMillis())
     }
 
+    /** 线①信号入口：先记信号、再走原摘卡/保留逻辑，防对账误记忽略。 */
+    fun recordMemorySignal(
+        context: Context,
+        card: SmartCard,
+        signal: MemorySignal,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val wake = WakeWindowStore.wakeWindowFor(context, nowMs)
+        UserMemoryStore.recordSignal(
+            context, card, signal, nowMs, wake.first, wake.second
+        )
+    }
+
+    /** 真卡「我知道了」：按顶卡曝光分快/慢摘记信号，再 markDone。 */
+    fun dismissCard(context: Context, card: SmartCard) {
+        val nowMs = System.currentTimeMillis()
+        val signal = UserMemoryStore.dismissSignalFor(context, card, nowMs)
+        recordMemorySignal(context, card, signal, nowMs)
+        markDone(context, card)
+    }
+
+    /** 顶卡曝光落账（宿主在切卡/摘卡/动作前 flush 当前段）。 */
+    fun recordTopExposure(
+        context: Context,
+        card: SmartCard,
+        exposureDeltaMs: Long,
+        firstTopMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val wake = WakeWindowStore.wakeWindowFor(context, nowMs)
+        UserMemoryStore.recordTopExposure(
+            context, card, exposureDeltaMs, firstTopMs, nowMs,
+            wake.first, wake.second
+        )
+    }
+
     /**
      * 横滑跳过（第十四批，Bob 2026-11-10 23:43 定：划走按卡种分）：
      * 用户的事项提醒（账单/预约/日历/未接来电/快递航班）划过沉到摞底——
@@ -353,18 +389,31 @@ object SmartCardRepository {
      * temperature 0.2、safety_check 开，只差提示词、正文、maxTokens 与 tag。 */
     private suspend fun postLlm(
         appContext: Context, systemPrompt: String, userContent: String,
-        maxTokens: Int, tag: String
-    ): LlmRouter.RawChatResult = LlmRouter.postChatCompletions(
-        LlmConfig.getBaseUrl(appContext),
-        LlmConfig.getApiKey(appContext),
-        LlmConfig.getModel(appContext),
-        systemPrompt,
-        userContent,
-        temperature = 0.2,
-        maxTokens = maxTokens,
-        tag = tag,
-        safetyCheck = true
-    )
+        maxTokens: Int, tag: String,
+        capability: IntelligenceCapability
+    ): LlmRouter.RawChatResult {
+        val track = IntelligenceRouter.track(appContext, capability)
+        if (track != IntelligenceTrack.OWN_KEY) {
+            // 本地轨不发请求：调用方按失败静默回落，行为与没配 Key 一致。
+            return LlmRouter.RawChatResult(-1, "", "local-track")
+        }
+        val result = LlmRouter.postChatCompletions(
+            LlmConfig.getBaseUrl(appContext),
+            LlmConfig.getApiKey(appContext),
+            LlmConfig.getModel(appContext),
+            systemPrompt,
+            userContent,
+            temperature = 0.2,
+            maxTokens = maxTokens,
+            tag = tag,
+            safetyCheck = true
+        )
+        IntelligenceRouter.recordOutcome(
+            appContext, capability, track,
+            result.networkError == null && result.httpCode in 200..299
+        )
+        return result
+    }
 
     /**
      * 为一张卡请求大模型准备清单（第十二批，宿主在可见卡片变化时调；
@@ -385,7 +434,10 @@ object SmartCardRepository {
         val source = card.prepSource?.takeIf { it.isNotBlank() } ?: return
         if (card.id in prepRequested || _prepById.value.containsKey(card.id)) return
         val appContext = context.applicationContext
-        if (!LlmConfig.hasKey(appContext)) return
+        if (!IntelligenceRouter.shouldUseModel(
+                appContext, IntelligenceCapability.CARD_PREP
+            )
+        ) return
         prepRequested += card.id
         prepScope.launch {
             // 先本地搜/抓一次（各 10 秒超时，失败静默、不重试）；再喂模型。
@@ -408,7 +460,8 @@ object SmartCardRepository {
             val prep = runCatching {
                 val r = postLlm(
                     appContext, PREP_SYSTEM_PROMPT, userContent,
-                    maxTokens = 200, tag = "SmartCardPrep"
+                    maxTokens = 200, tag = "SmartCardPrep",
+                    capability = IntelligenceCapability.CARD_PREP
                 )
                 if (r.networkError != null || r.httpCode !in 200..299) null
                 else parsePrepResponse(r.rawBody)
@@ -440,7 +493,13 @@ object SmartCardRepository {
     fun maybeRunDailyReview(context: Context) {
         val appContext = context.applicationContext
         val nowMs = System.currentTimeMillis()
-        if (!shouldRunReview(LlmConfig.hasKey(appContext), lastReviewMs(appContext), nowMs)) return
+        if (!shouldRunReview(
+                IntelligenceRouter.shouldUseModel(
+                    appContext, IntelligenceCapability.DAILY_REVIEW
+                ),
+                lastReviewMs(appContext), nowMs
+            )
+        ) return
         if (!reviewInFlight.compareAndSet(false, true)) return
         prepScope.launch {
             try {
@@ -474,9 +533,14 @@ object SmartCardRepository {
         val appContext = context.applicationContext
         val nowMs = System.currentTimeMillis()
         val sinceMs = maxOf(lastReviewMs(appContext), nowMs - REVIEW_WINDOW_MS)
+        // 线①本地维护独立于复盘：没 Key/断网也顺手整理已记录的习惯。
+        UserMemoryStore.maintain(appContext, nowMs)
         // 水位先更新：失败也算一次（本轮不重试），下次触发点再跑。
         setLastReviewMs(appContext, nowMs)
-        if (!LlmConfig.hasKey(appContext)) return false
+        if (!IntelligenceRouter.shouldUseModel(
+                appContext, IntelligenceCapability.DAILY_REVIEW
+            )
+        ) return false
         // 第四十八批：一览结论与复盘消息无关——没新消息的日子也照算（它不依赖
         // 复盘收件箱）；失败静默，不影响复盘。WorkManager 21:30 与
         // maybeRunDailyReview 补跑两路都调 runDailyReview，钩子挂这里两路都覆盖。
@@ -499,7 +563,8 @@ object SmartCardRepository {
         val result = runCatching {
             val r = postLlm(
                 appContext, REVIEW_SYSTEM_PROMPT, userContent,
-                maxTokens = 2000, tag = "DailyReview"
+                maxTokens = 2000, tag = "DailyReview",
+                capability = IntelligenceCapability.DAILY_REVIEW
             )
             if (r.networkError != null || r.httpCode !in 200..299) null
             else parseReviewResult(r.rawBody, nowMs)
@@ -715,7 +780,9 @@ object SmartCardRepository {
             sourceKey = key,
             appearFromMs = dueStart - BILL_APPEAR_DAYS_BEFORE * DAY_MS,
             // 小标＝还款目标应用；退回短信会话时是默认短信应用。
-            targetApp = repaymentTargetApp(context, action)
+            targetApp = repaymentTargetApp(context, action),
+            scenarioKey = billScenarioKey(bill.bank),
+            occurrenceKey = key
         )
     }
 
@@ -815,7 +882,10 @@ object SmartCardRepository {
             appearFromMs = startMs - APPOINTMENT_APPEAR_HOURS_BEFORE * HOUR_MS,
             windowStartMs = startMs,
             targetApp = appointmentTargetApp(context, action, fallback),
-            reminderCreated = created
+            reminderCreated = created,
+            scenarioKey = appointmentScenarioKey(appt.isCheckup, appt.place),
+            occurrenceKey = key,
+            memoryPlaceLabel = memoryPlaceLabel(appt.place)
         )
     }
 
@@ -865,7 +935,9 @@ object SmartCardRepository {
             sourceKey = key,
             appearFromMs = dueStart - BILL_APPEAR_DAYS_BEFORE * DAY_MS,
             // 小标＝通知所属应用（点下一步会打开它）。
-            targetApp = resolveTargetApp(context, n.packageName)
+            targetApp = resolveTargetApp(context, n.packageName),
+            scenarioKey = billScenarioKey(bill.bank),
+            occurrenceKey = key
         )
     }
 
@@ -929,7 +1001,10 @@ object SmartCardRepository {
             appearFromMs = startMs - APPOINTMENT_APPEAR_HOURS_BEFORE * HOUR_MS,
             windowStartMs = startMs,
             targetApp = appointmentTargetApp(context, action, fallback),
-            reminderCreated = created
+            reminderCreated = created,
+            scenarioKey = appointmentScenarioKey(appt.isCheckup, appt.place),
+            occurrenceKey = key,
+            memoryPlaceLabel = memoryPlaceLabel(appt.place)
         )
     }
 
@@ -959,7 +1034,10 @@ object SmartCardRepository {
             contactName = name,
             appearFromMs = n.time,
             // 小标＝电话（默认拨号应用；拿不到时不画）。
-            targetApp = resolveDialerApp(context)
+            targetApp = resolveDialerApp(context),
+            scenarioKey = missedCallScenarioKey(number),
+            occurrenceKey = key,
+            memoryContactLabel = name
         )
     }
 
@@ -979,7 +1057,10 @@ object SmartCardRepository {
             sourceKey = key,
             appearFromMs = n.time,
             // 小标＝通知所属应用（点下一步会打开它）。
-            targetApp = resolveTargetApp(context, n.packageName)
+            targetApp = resolveTargetApp(context, n.packageName),
+            scenarioKey = notificationScenarioKey(n.packageName),
+            occurrenceKey = if (n.notifKey.isNotBlank()) key
+                else "notif|${n.packageName}|${n.time}|${memoryHash(fact)}"
         )
     }
 
@@ -1082,7 +1163,10 @@ object SmartCardRepository {
         // 第四十八批：读存好的模型结论（dateKey 对上且配了 Key 才用；没配 Key、
         // 没存、过期都传 null，走规则版跨来源结论）。
         val dateKey = dateKeyOf(CalendarRepository.dayWindow(nowMs, dayOffset).first)
-        val storedConclusion = if (LlmConfig.hasKey(context)) {
+        val storedConclusion = if (IntelligenceRouter.shouldUseModel(
+                context, IntelligenceCapability.OVERVIEW_CONCLUSION
+            )
+        ) {
             OverviewConclusionStore.load(context, dateKey)
         } else {
             null
@@ -1128,7 +1212,10 @@ object SmartCardRepository {
     internal suspend fun computeAndStoreOverviewConclusion(context: Context, nowMs: Long) {
         val appContext = context.applicationContext
         try {
-            if (!LlmConfig.hasKey(appContext)) return
+            if (!IntelligenceRouter.shouldUseModel(
+                    appContext, IntelligenceCapability.OVERVIEW_CONCLUSION
+                )
+            ) return
             if (!CalendarRepository.hasCalendarPermission(appContext)) return
             val tomorrowKey = dateKeyOf(CalendarRepository.dayWindow(nowMs, 1).first)
             val events = CalendarRepository.loadDayEvents(appContext, 1)
@@ -1150,7 +1237,8 @@ object SmartCardRepository {
             )
             val r = postLlm(
                 appContext, DAY_OVERVIEW_SYSTEM_PROMPT, userContent,
-                maxTokens = 300, tag = "DayOverview"
+                maxTokens = 300, tag = "DayOverview",
+                capability = IntelligenceCapability.OVERVIEW_CONCLUSION
             )
             if (r.networkError != null || r.httpCode !in 200..299) {
                 if (BuildConfig.DEBUG) Log.d(TAG, "DayOverview conclusion: model call failed http=${r.httpCode}")
@@ -1294,7 +1382,14 @@ object SmartCardRepository {
             // 第十九批：时间段起点（refresh 里重算「进行中 · 」前缀用，
             // 日历卡事实每分钟本来就重建、这里再算一次结果相同）。
             windowStartMs = event.begin,
-            targetApp = calendarCardTargetApp(event, resolveCalendarApp(context))
+            targetApp = calendarCardTargetApp(event, resolveCalendarApp(context)),
+            scenarioKey = calendarScenarioKey(
+                meetingUrl?.let { meetingAppPackage(it) },
+                event.calendarName,
+                event.location
+            ),
+            occurrenceKey = "cal|${event.eventId}|${event.begin}",
+            memoryPlaceLabel = memoryPlaceLabel(event.location)
         )
     }
 
@@ -1313,6 +1408,8 @@ object SmartCardRepository {
         allowRetry: Boolean = true
     ) {
         lastNotifications = notifications
+        // 线①每日本地维护补跑（同日只跑一次；关掉学习时整体跳过）。
+        UserMemoryStore.maintain(context, nowMs)
         // 第四十四批：每天一次整体复盘的补跑兜底——21:30 设备关机/休眠、
         // 醒来后 WorkManager 还没跑到时，这里到点就跑一次（maybeRunDailyReview
         // 自己判到期与否、在途不重跑；没配 Key 不跑）。
@@ -1411,8 +1508,32 @@ object SmartCardRepository {
                 )
             } else card
         }
-        val visible = visibleSmartCards(withPrefix, doneIds, skippedIds, nowMs)
-        if (visible.isEmpty() && prevCards.isNotEmpty()) {
+        val baseVisible = visibleSmartCards(withPrefix, doneIds, skippedIds, nowMs)
+        // 线①学习应用：对账忽略 → 读快照 → 降级/精确抑制。学习关掉时
+        // snapshot 为 null，visible 与现状逐项一致；空重建判断认 baseVisible。
+        val wake = WakeWindowStore.wakeWindowFor(context, nowMs)
+        UserMemoryStore.reconcile(
+            context, withPrefix, nowMs, wake.first, wake.second
+        )
+        val snapshot = UserMemoryStore.snapshot(context, nowMs)
+        val visible = if (snapshot == null) {
+            baseVisible
+        } else {
+            val bucket = memoryBucket(nowMs, wake.first, wake.second)
+            val decisions = baseVisible.associate { card ->
+                card.id to learningDecision(
+                    card,
+                    snapshot.preferences[card.kind to bucket],
+                    if (card.occurrenceKey.isBlank()) 0L
+                    else snapshot.suppressUntilByOccurrenceHash[
+                        memoryHash(card.occurrenceKey)
+                    ] ?: 0L,
+                    nowMs
+                )
+            }
+            applyLearningDecisions(baseVisible, decisions, skippedIds)
+        }
+        if (baseVisible.isEmpty() && prevCards.isNotEmpty()) {
             // 第二十二批：空重建只记数量与哪一步空，不记内容。
             val unexplained = hasUnexplainedCardLoss(prevCards, doneIds, nowMs)
             if (BuildConfig.DEBUG) {
@@ -1451,7 +1572,10 @@ object SmartCardRepository {
             if (BuildConfig.DEBUG) Log.d(TAG, "refresh: clearing stack, prev=${prevCards.size}")
         }
         _cards.value = visible
-        recordLastUsed(context, visible, nowMs)
+        UserMemoryStore.observeVisible(
+            context, visible, nowMs, wake.first, wake.second
+        )
+        recordLastUsed(context, baseVisible, nowMs)
     }
 
     /** 各来源“最后使用时间”（设置连接器列表里显示“今天用过”这类状态） */

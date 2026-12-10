@@ -728,7 +728,9 @@ private fun overviewCard(
         appearFromMs = input.windowStartMs,
         windowStartMs = 0L,
         targetApp = targetApp,
-        leadBold = leadBold
+        leadBold = leadBold,
+        scenarioKey = dayOverviewScenarioKey(input.dayOffset),
+        occurrenceKey = id
     )
 }
 

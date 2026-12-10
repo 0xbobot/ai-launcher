@@ -241,6 +241,19 @@ fun SmartCardStackHost(
     // 主题、不动它；门解决的是“卡片在空桌面上单独先蹦”这一段。
     val catalog by AppCatalog.snapshot.collectAsState()
     val homeReady = catalog != null
+    // 线①顶卡曝光：宿主记当前 settled 顶卡与本段开始时刻，摘卡/动作前
+    // 先 flush 落账，快/慢摘分类才有真实曝光（不碰滑动/轮播语义）。
+    var exposureCard by remember { mutableStateOf<SmartCard?>(null) }
+    var exposureStartMs by remember { mutableLongStateOf(0L) }
+    fun flushExposure(endMs: Long = System.currentTimeMillis()) {
+        val card = exposureCard
+        if (card != null && exposureStartMs > 0L && endMs > exposureStartMs) {
+            SmartCardRepository.recordTopExposure(
+                context, card, endMs - exposureStartMs, exposureStartMs, endMs
+            )
+        }
+        if (card != null) exposureStartMs = endMs
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     var resumeTick by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
@@ -295,6 +308,9 @@ fun SmartCardStackHost(
         val action = card.action as? SmartCardAction.CreateReminder ?: return
         val created = createCalendarReminder(context, action)
         if (created) {
+            SmartCardRepository.recordMemorySignal(
+                context, card, com.bobot.ailauncher.data.MemorySignal.HANDLED
+            )
             SmartCardRepository.markReminderCreated(context, card)
         } else {
             IslandToasts.show("这次没建上提醒，稍后再试试吧")
@@ -305,9 +321,15 @@ fun SmartCardStackHost(
         // 已建过提醒的卡，动作本身就是看预约，直接执行。
         val fallback = (card.action as? SmartCardAction.CreateReminder)?.fallback
         val opened = if (fallback != null) {
-            SmartCardActions.performAction(context, card.copy(action = fallback))
+            SmartCardActions.performAction(
+                context, card.copy(action = fallback),
+                com.bobot.ailauncher.data.MemorySignal.ENGAGED
+            )
         } else {
-            SmartCardActions.performAction(context, card)
+            SmartCardActions.performAction(
+                context, card,
+                com.bobot.ailauncher.data.MemorySignal.ENGAGED
+            )
         }
         if (!opened) IslandToasts.show("这次没打开，稍后再试试吧")
     }
@@ -446,7 +468,15 @@ fun SmartCardStackHost(
             SmartCardStack(
                 cards = displayCards,
                 prepById = prepById,
+                onTopCardChanged = { card, segmentStartMs ->
+                    if (card?.id != exposureCard?.id) {
+                        flushExposure(segmentStartMs)
+                        exposureCard = card
+                        exposureStartMs = if (card == null) 0L else segmentStartMs
+                    }
+                },
                 onAction = { card ->
+                    flushExposure()
                     if (card.action is SmartCardAction.CreateReminder) {
                         // 预约卡“帮我建提醒”：已授权直接建；没授权先说明（显著披露）
                         // 再弹系统框；拒绝退回看预约（onResult 里做）。
@@ -472,8 +502,12 @@ fun SmartCardStackHost(
                         opened
                     }
                 },
-                onIgnore = { card -> SmartCardRepository.markDone(context, card) },
+                onIgnore = { card ->
+                    flushExposure()
+                    SmartCardRepository.dismissCard(context, card)
+                },
                 onBodyClick = { card ->
+                    flushExposure()
                     // 点预约卡正文（除按钮外）看原文：建提醒前是短信会话/
                     // 通知跳转，建完后按钮本身就是看预约、这里同动作。
                     if (card.kind == SmartCardKind.APPOINTMENT) viewAppointment(card)
@@ -485,7 +519,10 @@ fun SmartCardStackHost(
                     if (card.kind == SmartCardKind.CALENDAR ||
                         card.kind == SmartCardKind.DAY_OVERVIEW
                     ) {
-                        val opened = SmartCardActions.performAction(context, card)
+                        val opened = SmartCardActions.performAction(
+                            context, card,
+                            com.bobot.ailauncher.data.MemorySignal.ENGAGED
+                        )
                         // 第四十批：日历卡「看日程」打不开时弹本地日程详情
                         // Dialog（见 onAction 同款注释）；总览卡不是
                         // CalendarEvent 动作，仍弹原 toast。
@@ -846,6 +883,9 @@ fun SmartCardStack(
     // 大模型准备清单（第十二批）：按卡片 id 的异步结果，覆盖卡片构建时
     // 的 prep（构建时为 null）。没回来就是没有，不贴模板。
     prepById: Map<String, String> = emptyMap(),
+    // 线①顶卡曝光上报：settled 顶卡变化时报 (卡, 本段开始时刻)；
+    // 拖动/滑动/不在前台时报 (null, 时刻)。只上报，不改轮播语义。
+    onTopCardChanged: (SmartCard?, Long) -> Unit = { _, _ -> },
 ) {
     if (cards.isEmpty()) return
     // 轮播下标（第三十三批）：当前卡在轮播里的位置。点圆点跳卡改下标；
@@ -978,6 +1018,28 @@ fun SmartCardStack(
         startSlideSwitch(
             +1, 0f, index, carouselNextIndex(index, cards.size, +1), false
         )
+    }
+    // 线①顶卡曝光上报：只认 settled 顶卡（不在拖动/滑动中、前台可见）。
+    var stackResumed by remember { mutableStateOf(true) }
+    val stackLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(stackLifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> stackResumed = true
+                Lifecycle.Event.ON_PAUSE -> stackResumed = false
+                else -> Unit
+            }
+        }
+        stackLifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { stackLifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    val settledTopCard = if (stackResumed && !isDragging && !isSliding) {
+        cards.getOrNull(index)
+    } else {
+        null
+    }
+    LaunchedEffect(settledTopCard?.id, settledTopCard?.occurrenceKey) {
+        onTopCardChanged(settledTopCard, System.currentTimeMillis())
     }
     // 手动滑动切卡（第三十八批跟手、第三十九批一张接一张，Bob 2026-11-15：
     // 536 的位移 150ms 回 0 像直接弹回来，要一个接一个的效果）。

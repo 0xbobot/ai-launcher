@@ -423,7 +423,11 @@ fun reviewSuggestionsToCards(
                 action = action,
                 sourceKey = "review|${s.hash}",
                 appearFromMs = batchId,
-                targetApp = targetApp
+                targetApp = targetApp,
+                scenarioKey = reviewScenarioKey(
+                    reviewKindFromString(s.kind), s.sourcePackage
+                ),
+                occurrenceKey = "review|${s.hash}"
             )
         )
     }
@@ -753,6 +757,10 @@ object ReviewCardStore {
                             put("targetPkg", it.packageName ?: "")
                             put("targetLabel", it.label)
                         }
+                        put("scenarioKey", card.scenarioKey)
+                        put("occurrenceKey", card.occurrenceKey)
+                        card.memoryContactLabel?.let { put("memoryContact", it) }
+                        card.memoryPlaceLabel?.let { put("memoryPlace", it) }
                     }
                 )
             }
@@ -819,7 +827,14 @@ object ReviewCardStore {
             sourceKey = obj.optString("sourceKey", id),
             appearFromMs = obj.optLong("appearFromMs", 0L),
             targetApp = if (targetLabel.isEmpty()) null
-            else TargetApp(targetPkg.ifEmpty { null }, targetLabel)
+            else TargetApp(targetPkg.ifEmpty { null }, targetLabel),
+            // 旧版 JSON 没有这四个字段：回落空，不崩、不学习。
+            scenarioKey = obj.optString("scenarioKey", ""),
+            occurrenceKey = obj.optString("occurrenceKey", ""),
+            memoryContactLabel = obj.optString("memoryContact", "")
+                .ifEmpty { null },
+            memoryPlaceLabel = obj.optString("memoryPlace", "")
+                .ifEmpty { null }
         )
     }
 }
