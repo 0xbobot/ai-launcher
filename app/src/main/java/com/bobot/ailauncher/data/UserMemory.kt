@@ -479,12 +479,8 @@ fun memoryEntityFromJson(raw: String?): MemoryEntity? = try {
     val label = o.optString("label")
     if (label.isEmpty()) null else MemoryEntity(
         label = label,
-        kinds = o.optJSONArray("kinds")?.let { arr ->
-            (0 until arr.length()).mapNotNull { arr.optString(it).ifEmpty { null } }.toSet()
-        } ?: emptySet(),
-        seenDays = o.optJSONArray("seenDays")?.let { arr ->
-            (0 until arr.length()).mapNotNull { arr.optString(it).ifEmpty { null } }
-        } ?: emptyList(),
+        kinds = o.optStringList("kinds").toSet(),
+        seenDays = o.optStringList("seenDays"),
         firstSeenMs = o.optLong("firstSeen"),
         lastSeenMs = o.optLong("lastSeen")
     )
@@ -503,9 +499,7 @@ fun repeatMemoryFromJson(raw: String?): RepeatMemory? = try {
     RepeatMemory(
         scenarioKey = o.optString("scenario"),
         kind = SmartCardKind.valueOf(o.getString("kind")),
-        occurrenceDays = o.optJSONArray("days")?.let { arr ->
-            (0 until arr.length()).mapNotNull { arr.optString(it).ifEmpty { null } }
-        } ?: emptyList(),
+        occurrenceDays = o.optStringList("days"),
         period = runCatching {
             RepeatPeriod.valueOf(o.optString("period", "UNKNOWN"))
         }.getOrDefault(RepeatPeriod.UNKNOWN),
@@ -515,3 +509,9 @@ fun repeatMemoryFromJson(raw: String?): RepeatMemory? = try {
         nextExpectedEndMs = o.optLong("nextEnd")
     )
 } catch (_: Exception) { null }
+
+/** JSON 字符串数组 → List（缺失/非数组回落空表，空串丢弃）。 */
+private fun JSONObject.optStringList(key: String): List<String> =
+    optJSONArray(key)?.let { arr ->
+        (0 until arr.length()).mapNotNull { arr.optString(it).ifEmpty { null } }
+    } ?: emptyList()
