@@ -1,6 +1,7 @@
 package com.bobot.ailauncher.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.bobot.ailauncher.core.event.EventBus
 import com.bobot.ailauncher.core.event.LauncherEvent
 import java.util.Calendar
@@ -70,11 +71,7 @@ object WakeWindowStore {
         val key = KEY_PREFIX + dateKeyOf(nowMs)
         if (prefs.contains(key)) return
         val editor = prefs.edit()
-        // yyyyMMdd 按字典序即时间序：清掉比 14 天前更早的记录。
-        val cutoff = dateKeyOf(nowMs - (KEEP_DAYS - 1) * 86_400_000L)
-        prefs.all.keys
-            .filter { it.startsWith(KEY_PREFIX) && it.substringAfter(KEY_PREFIX) < cutoff }
-            .forEach { editor.remove(it) }
+        pruneOldKeys(editor, prefs, KEY_PREFIX, nowMs)
         editor.putInt(key, minutesOfDay(nowMs))
         editor.apply()
     }
@@ -89,17 +86,24 @@ object WakeWindowStore {
         val dayMs = if (minute < 4 * 60) nowMs - 86_400_000L else nowMs
         val key = KEY_SCREEN_OFF_PREFIX + dateKeyOf(dayMs)
         val editor = prefs.edit()
-        val cutoff = dateKeyOf(nowMs - (KEEP_DAYS - 1) * 86_400_000L)
-        prefs.all.keys
-            .filter {
-                it.startsWith(KEY_SCREEN_OFF_PREFIX) &&
-                    it.substringAfter(KEY_SCREEN_OFF_PREFIX) < cutoff
-            }
-            .forEach { editor.remove(it) }
+        pruneOldKeys(editor, prefs, KEY_SCREEN_OFF_PREFIX, nowMs)
         // 跨午夜样本记 24:00 之后的分钟（0:30 → 1470），中位数才不跳变。
         val stored = if (minute < 4 * 60) minute + 24 * 60 else minute
         editor.putInt(key, stored)
         editor.apply()
+    }
+
+    /** yyyyMMdd 按字典序即时间序：清掉比 14 天前更早的记录。 */
+    private fun pruneOldKeys(
+        editor: SharedPreferences.Editor,
+        prefs: SharedPreferences,
+        prefix: String,
+        nowMs: Long
+    ) {
+        val cutoff = dateKeyOf(nowMs - (KEEP_DAYS - 1) * 86_400_000L)
+        prefs.all.keys
+            .filter { it.startsWith(prefix) && it.substringAfter(prefix) < cutoff }
+            .forEach { editor.remove(it) }
     }
 
     /**
