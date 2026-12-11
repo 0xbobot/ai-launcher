@@ -2,7 +2,8 @@ package com.bobot.ailauncher.ui.home
 
 import android.graphics.Rect
 import android.os.Build
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import com.bobot.ailauncher.data.CardBandPx
 import com.bobot.ailauncher.data.NotificationRepository
@@ -263,63 +265,94 @@ fun HomeScreen(
             // 还要能接着答；其落定退出走状态通道）。
             // v0.68.17：落点跟踪已删除（触发改为"任何左滑"，不再需要真实落点）
             .pointerInput(blindCtl) {
-                var totalX = 0f
-                var totalY = 0f
-                // v0.68.165（瘦条批）：盲操手势仲裁——盲操只认主页背景。
-                // Dock 区内起始的手势不转发盲操：卡片内点滑、Dock 区手势
-                // 都不再弹扇形／直开相机；纵向 fallback（上滑 D3／下滑通知）
-                // 不受影响，仍按原逻辑走。
-                // 449/v1.2.2：智能卡片叠层区也一样排除在外——叠层横滑是
-                // 它自己的手势（detectHorizontalDragGestures 跳过沉底），
-                // 父层再认一次就是 448 实拍的扇形＋相机。且叠层区的手势
-                // 连纵向 fallback 也不走：斜滑带上分量时 fallback 会误开
-                // 应用中心（448 视频里应用中心就是这么开的），叠层区的手
-                // 势归叠层自己，纵向在叠层上本来就没意义。Dock 区的
-                // 纵向 fallback 口径不动（只叠层区禁纵向）。
-                var gestureExcludedFromBlind = false
-                var gestureOnCardStack = false
                 fun cardStackLocal() = cardStackBoundsInRoot.toLocal(rootPosInRoot)
                 fun blindExclusionContains(start: Offset): Boolean =
                     blindStartExcluded(
                         start, null,
                         dockBoundsInRoot.toLocal(rootPosInRoot), cardStackLocal()
                     )
-                detectDragGestures(
-                    onDragStart = { start ->
-                        totalX = 0f; totalY = 0f
-                        gestureOnCardStack = cardStackLocal()?.let {
-                            !it.isEmpty && it.contains(start)
-                        } == true
-                        gestureExcludedFromBlind = blindExclusionContains(start)
-                        if (!gestureExcludedFromBlind) blindCtl.onStart()
-                    },
-                    onDragEnd = {
-                        // v0.68.0：盲操消费掉的手势不再走纵向逻辑；仲裁排除的
-                        // 手势未起 blind 跟踪，不调 onEnd（恒按未消费走纵向逻辑）。
-                        // 449：叠层区的手势除外——纵向也不走，归叠层自己。
-                        // Bob 2026-11-09 21:52：首页下滑手势整个拿掉——任何方向的
-                        // 下滑都不再触发面板；纵向只剩上滑开应用中心。
-                        val blindConsumed = !gestureExcludedFromBlind && blindCtl.onEnd()
-                        if (!blindConsumed && !gestureOnCardStack) {
-                            // 上滑 → D3（y 为负是上滑）
-                            if (totalY < -swipeThresholdPx) {
-                                openDrawerState()
+                // 叠卡揭示批（修划不动）：父层在 down 阶段就判定排除——
+                // 起点在卡片/Dock 矩形内整触不认领盲操、不 consume，
+                // 不再靠 detectDragGestures 认领后在 onDrag 里不 consume
+                // 补救（认领本身会消费位置变化，斜向起手卡片横拖被取消
+                // 且整触作废）。背景手势手动复刻 detectDragGestures 口径：
+                // 过 touchSlop 才起盲操跟踪，总位移从过线点起算。
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    var totalX = 0f
+                    var totalY = 0f
+                    val gestureOnCardStack = cardStackLocal()?.let {
+                        !it.isEmpty && it.contains(down.position)
+                    } == true
+                    val gestureExcludedFromBlind =
+                        blindExclusionContains(down.position)
+                    var blindStarted = false
+                    var slopPassed = false
+                    var lastPos = down.position
+                    var cancelled = false
+                    try {
+                        var finished = false
+                        while (!finished) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes
+                                .firstOrNull { it.id == down.id } ?: continue
+                            if (!change.pressed) {
+                                finished = true
+                                break
+                            }
+                            val dragAmount = change.position - lastPos
+                            lastPos = change.position
+                            if (!slopPassed) {
+                                if ((change.position - down.position)
+                                        .getDistance() > viewConfiguration.touchSlop
+                                ) {
+                                    slopPassed = true
+                                    totalX = 0f
+                                    totalY = 0f
+                                    if (!gestureExcludedFromBlind) {
+                                        blindStarted = true
+                                        blindCtl.onStart()
+                                        change.consume()
+                                        blindCtl.onMove(
+                                            change, Offset.Zero,
+                                            totalX, totalY, size
+                                        )
+                                    }
+                                }
+                            } else if (gestureExcludedFromBlind) {
+                                // 仲裁排除：只记总位移（Dock 区上滑 fallback
+                                // 用），不 consume、不转发盲操，前景 UI
+                                // 自己的手势不受父层干扰。
+                                totalX += dragAmount.x
+                                totalY += dragAmount.y
+                            } else if (blindStarted) {
+                                totalX += dragAmount.x
+                                totalY += dragAmount.y
+                                change.consume()
+                                blindCtl.onMove(
+                                    change, dragAmount, totalX, totalY, size
+                                )
                             }
                         }
-                    },
-                    onDragCancel = { if (!gestureExcludedFromBlind) blindCtl.onCancel() },
-                    onDrag = { change, dragAmount ->
-                        totalX += dragAmount.x
-                        totalY += dragAmount.y
-                        if (!gestureExcludedFromBlind) {
-                            change.consume()
-                            // v0.68.17：盲操跟踪（首页背景左滑/右滑直接触发扇形，右滑为镜像）
-                            blindCtl.onMove(change, dragAmount, totalX, totalY, size)
+                    } catch (e: CancellationException) {
+                        cancelled = true
+                        throw e
+                    } finally {
+                        if (cancelled) {
+                            if (blindStarted) blindCtl.onCancel()
+                        } else {
+                            // 盲操消费掉的手势不再走纵向逻辑；叠层区手势
+                            // 纵向也不走（归叠层自己）；其余上滑开应用中心。
+                            val blindConsumed =
+                                blindStarted && blindCtl.onEnd()
+                            if (!blindConsumed && !gestureOnCardStack) {
+                                if (totalY < -swipeThresholdPx) {
+                                    openDrawerState()
+                                }
+                            }
                         }
-                        // 仲裁排除时不 consume：示例行横滚由行自身消费，
-                        // 卡片内点滑不受父层干扰。
                     }
-                )
+                }
             }
     ) {
         // 输入态专注（2026-10-26 本批，Bob 21:56：聚焦不用黑屏）。

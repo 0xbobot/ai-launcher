@@ -4,19 +4,18 @@ import com.bobot.ailauncher.ui.smartcard.SMART_CARD_CAROUSEL_INTERVAL_MS
 import com.bobot.ailauncher.ui.smartcard.SMART_CARD_CAROUSEL_MANUAL_PAUSE_MS
 import com.bobot.ailauncher.ui.smartcard.SMART_CARD_CROSSFADE_MS
 import com.bobot.ailauncher.ui.smartcard.SMART_CARD_CROSSFADE_REDUCED_MS
-import com.bobot.ailauncher.ui.smartcard.SMART_CARD_DRAG_MAX_FRACTION
 import com.bobot.ailauncher.ui.smartcard.SMART_CARD_DRAG_RELEASE_FRACTION
 import com.bobot.ailauncher.ui.smartcard.SMART_CARD_FLING_VELOCITY_DP_PER_SEC
 import com.bobot.ailauncher.ui.smartcard.carouselClampIndex
 import com.bobot.ailauncher.ui.smartcard.carouselDotTapDir
-import com.bobot.ailauncher.ui.smartcard.carouselDragOffsetClamp
-import com.bobot.ailauncher.ui.smartcard.carouselDragUnderOffset
+import com.bobot.ailauncher.ui.smartcard.carouselAxisLock
+import com.bobot.ailauncher.ui.smartcard.carouselDotLerp
 import com.bobot.ailauncher.ui.smartcard.carouselNextIndex
 import com.bobot.ailauncher.ui.smartcard.carouselReleaseDecision
 import com.bobot.ailauncher.ui.smartcard.carouselShouldAutoRotate
-import com.bobot.ailauncher.ui.smartcard.carouselSlideInOffset
-import com.bobot.ailauncher.ui.smartcard.carouselSlideOutAlpha
-import com.bobot.ailauncher.ui.smartcard.carouselSlideOutOffset
+import com.bobot.ailauncher.ui.smartcard.carouselPagerTransforms
+import com.bobot.ailauncher.ui.smartcard.carouselRubberInverse
+import com.bobot.ailauncher.ui.smartcard.carouselRubberOffset
 import com.bobot.ailauncher.ui.smartcard.carouselWaitMs
 import com.bobot.ailauncher.ui.smartcard.crossfadeDurationMs
 import org.junit.Assert.assertEquals
@@ -247,250 +246,138 @@ class SmartCardCarouselTest {
         assertTrue(reduced < crossfadeDurationMs(false))
     }
 
-    // ---------- 第三十八批：跟手拖动（拖动跟随＋松手判定） ----------
-    // 第三十七批的 48dp 触发作废：拖动过程中顶卡横向位移跟手指走
-    // （1:1，夹到半张卡宽内）；松手判定（carouselReleaseDecision）——
-    // 位移超 1/4 卡宽或松手速度够就换卡（左滑＝下一张、右滑＝上一张），
-    // 否则回弹；换卡一张接一张（第三十九批：出卡继续滑出、进卡从反方向
-    // 滑入，收尾 jumpTo 与点圆点同一条链）。不做飞出／揭示。
-    // 卡宽取 300f（阈值：1/4＝75f、半张＝150f）、速度线取 500f。
-    // 第三十九批：滑出／滑入位移（carouselSlideOutOffset／
-    // carouselSlideInOffset）与滑出透明度（carouselSlideOutAlpha）
-    // 是纯函数，单测锁死；滑动切换的接线（startSlideSwitch＋
-    // suppressCrossfade）是 Compose 运行时，JVM 测不到，靠代码走查＋
-    // Bob 真机验（一张接一张、松手换卡／回弹、滑完暂停 8 秒）。
+    // ---------- 叠卡揭示批：投影判定＋橡皮筋＋角度锁定＋揭示变换 ----------
+    // Bob 2026-12-10 录屏报滑动太死板＋有概率划不动，定叠卡揭示：
+    // 进卡在下层被揭示（scale 0.96→1、alpha 0.55→1），拖动橡皮筋
+    // 代替半卡死夹，松手投影落点判定（可反悔）＋spring 继承速度，
+    // 仲裁单点角度锁定。卡宽取 300f（投影线 0.22＝66f、橡皮筋拐点
+    // 180f、上限 255f）、速度线取 350f。
 
     @Test
-    fun releaseDecision_distancePastQuarter_isNext() {
-        assertEquals(+1, carouselReleaseDecision(-76f, 300f, 0f, 500f))
-        assertEquals(+1, carouselReleaseDecision(-150f, 300f, 0f, 500f))
+    fun releaseDecision_slowDragPastProjectionLine_switches() {
+        assertEquals(+1, carouselReleaseDecision(-70f, 300f, 0f, 350f))
+        assertEquals(-1, carouselReleaseDecision(70f, 300f, 0f, 350f))
+        assertEquals(0, carouselReleaseDecision(-60f, 300f, 0f, 350f))
+        assertEquals(0, carouselReleaseDecision(0f, 300f, 0f, 350f))
     }
 
     @Test
-    fun releaseDecision_distancePastQuarter_isPrevious() {
-        assertEquals(-1, carouselReleaseDecision(76f, 300f, 0f, 500f))
-        assertEquals(-1, carouselReleaseDecision(150f, 300f, 0f, 500f))
+    fun releaseDecision_fastFlingShortDistance_switches() {
+        // 快甩短距离：投影 -10 + (-600×0.12) = -82，过线切。
+        assertEquals(+1, carouselReleaseDecision(-10f, 300f, -600f, 350f))
+        assertEquals(-1, carouselReleaseDecision(10f, 300f, 600f, 350f))
     }
 
     @Test
-    fun releaseDecision_belowQuarterLowVelocity_isSpringBack() {
-        assertEquals(0, carouselReleaseDecision(-74f, 300f, 0f, 500f))
-        assertEquals(0, carouselReleaseDecision(74f, 300f, 0f, 500f))
-        assertEquals(0, carouselReleaseDecision(0f, 300f, 0f, 500f))
+    fun releaseDecision_velocityFallback_whenProjectionShort() {
+        // 投影没过线但速度过兜底线且方向不冲突：切。
+        assertEquals(+1, carouselReleaseDecision(0f, 300f, -400f, 350f))
+        assertEquals(-1, carouselReleaseDecision(0f, 300f, 400f, 350f))
+        assertEquals(0, carouselReleaseDecision(0f, 300f, -300f, 350f))
     }
 
     @Test
-    fun releaseDecision_fastFling_switchesWithoutDistance() {
-        // 轻扫：位移没过线、速度过线也换卡；速度刚好在线下不换。
-        assertEquals(+1, carouselReleaseDecision(-10f, 300f, -500f, 500f))
-        assertEquals(-1, carouselReleaseDecision(10f, 300f, 500f, 500f))
-        assertEquals(0, carouselReleaseDecision(0f, 300f, -499f, 500f))
-        assertEquals(0, carouselReleaseDecision(0f, 300f, 499f, 500f))
-    }
-
-    @Test
-    fun releaseDecision_distanceBeatsConflictingVelocity() {
-        // 距离优先：拖过 1/4 后松手往反方向带，仍按位移方向换卡。
-        assertEquals(+1, carouselReleaseDecision(-150f, 300f, 900f, 500f))
-        assertEquals(-1, carouselReleaseDecision(150f, 300f, -900f, 500f))
+    fun releaseDecision_longDragReverseFling_canRegret() {
+        // 长拖后反向甩：投影拉回线内回弹（旧距离优先做不到）。
+        assertEquals(0, carouselReleaseDecision(-150f, 300f, 900f, 350f))
+        assertEquals(0, carouselReleaseDecision(150f, 300f, -900f, 350f))
+        // 反向甩够猛：投影过对侧线，反切。
+        assertEquals(-1, carouselReleaseDecision(-150f, 300f, 2000f, 350f))
+        assertEquals(+1, carouselReleaseDecision(150f, 300f, -2000f, 350f))
     }
 
     @Test
     fun releaseDecision_zeroWidth_isSpringBack() {
-        // 卡宽没量到就不换卡（不除零、不误判）。
-        assertEquals(0, carouselReleaseDecision(-150f, 0f, 0f, 500f))
+        assertEquals(0, carouselReleaseDecision(-150f, 0f, 0f, 350f))
     }
 
     @Test
-    fun releaseDecision_usesSameNextIndexAsDotTap() {
-        // 松手换卡后走 carouselNextIndex：左滑 +1、右滑 −1，首尾循环，
-        // 与点圆点跳卡同一条换卡链（jumpTo）。
-        assertEquals(1, carouselNextIndex(0, 3, carouselReleaseDecision(-150f, 300f, 0f, 500f)))
-        assertEquals(2, carouselNextIndex(0, 3, carouselReleaseDecision(150f, 300f, 0f, 500f)))
-        assertEquals(0, carouselNextIndex(2, 3, carouselReleaseDecision(-150f, 300f, 0f, 500f)))
+    fun rubberOffset_withinKnee_isOneToOne() {
+        assertEquals(100f, carouselRubberOffset(100f, 300f), 0.001f)
+        assertEquals(-180f, carouselRubberOffset(-180f, 300f), 0.001f)
     }
 
     @Test
-    fun dragOffsetClamp_withinHalfWidth_unchanged() {
-        assertEquals(100f, carouselDragOffsetClamp(100f, 300f), 0.001f)
-        assertEquals(-100f, carouselDragOffsetClamp(-100f, 300f), 0.001f)
+    fun rubberOffset_beyondKnee_dampedAndCapped() {
+        // 拐点 180 外斜率 0.35：240 → 180+60×0.35＝201；上限 255。
+        assertEquals(201f, carouselRubberOffset(240f, 300f), 0.001f)
+        assertEquals(-201f, carouselRubberOffset(-240f, 300f), 0.001f)
+        assertEquals(255f, carouselRubberOffset(1000f, 300f), 0.001f)
+        assertEquals(0f, carouselRubberOffset(100f, 0f), 0.001f)
     }
 
     @Test
-    fun dragOffsetClamp_beyondHalfWidth_clamped() {
-        // 拖过半张卡宽：卡停在半张处，不飞出屏。
-        assertEquals(150f, carouselDragOffsetClamp(200f, 300f), 0.001f)
-        assertEquals(-150f, carouselDragOffsetClamp(-200f, 300f), 0.001f)
+    fun rubberInverse_roundTrips() {
+        for (raw in listOf(-300f, -240f, -100f, 0f, 100f, 240f, 300f)) {
+            val offset = carouselRubberOffset(raw, 300f)
+            assertEquals(raw, carouselRubberInverse(offset, 300f), 0.01f)
+        }
+        assertEquals(0f, carouselRubberInverse(100f, 0f), 0.001f)
     }
 
     @Test
-    fun dragOffsetClamp_zeroWidth_isZero() {
-        assertEquals(0f, carouselDragOffsetClamp(100f, 0f), 0.001f)
+    fun axisLock_belowStart_undecided() {
+        assertEquals(0, carouselAxisLock(5f, 1f, 10f, 24f))
+        assertEquals(0, carouselAxisLock(9f, 9f, 10f, 24f))
+    }
+
+    @Test
+    fun axisLock_dominantAxis_locks() {
+        // 横向主导（斜向起手也锁横向，修划不动）；竖向主导放行竖滚。
+        assertEquals(1, carouselAxisLock(-20f, 10f, 10f, 24f))
+        assertEquals(1, carouselAxisLock(15f, -12f, 10f, 24f))
+        assertEquals(-1, carouselAxisLock(10f, -20f, 10f, 24f))
+        assertEquals(-1, carouselAxisLock(-12f, 15f, 10f, 24f))
+    }
+
+    @Test
+    fun axisLock_diagonal_forcedAtForceDistance() {
+        // 45° 未决到强制距离按主导轴锁定；等量取横向。
+        assertEquals(0, carouselAxisLock(15f, 15f, 10f, 24f))
+        assertEquals(1, carouselAxisLock(24f, 24f, 10f, 24f))
+        assertEquals(-1, carouselAxisLock(24f, 25f, 10f, 24f))
+    }
+
+    @Test
+    fun pagerTransforms_endpoints() {
+        val start = carouselPagerTransforms(0f)
+        assertEquals(1f, start.topScale, 0.001f)
+        assertEquals(1f, start.topAlpha, 0.001f)
+        assertEquals(0.96f, start.underScale, 0.001f)
+        assertEquals(0.55f, start.underAlpha, 0.001f)
+        val end = carouselPagerTransforms(1f)
+        assertEquals(0.98f, end.topScale, 0.001f)
+        assertEquals(0.6f, end.topAlpha, 0.001f)
+        assertEquals(1f, end.underScale, 0.001f)
+        assertEquals(1f, end.underAlpha, 0.001f)
+    }
+
+    @Test
+    fun pagerTransforms_midProgress() {
+        val mid = carouselPagerTransforms(0.6f)
+        assertEquals(0.8f, mid.topAlpha, 0.001f)
+        assertEquals(0.984f, mid.underScale, 0.001f)
+        assertEquals(0.82f, mid.underAlpha, 0.001f)
+        // 进度钳制。
+        assertEquals(1f, carouselPagerTransforms(2f).underAlpha, 0.001f)
+        assertEquals(0.55f, carouselPagerTransforms(-1f).underAlpha, 0.001f)
+    }
+
+    @Test
+    fun dotLerp_interpolatesWithProgress() {
+        assertEquals(1f, carouselDotLerp(0f).first, 0.001f)
+        assertEquals(0f, carouselDotLerp(0f).second, 0.001f)
+        assertEquals(0.5f, carouselDotLerp(0.5f).first, 0.001f)
+        assertEquals(0.5f, carouselDotLerp(0.5f).second, 0.001f)
+        assertEquals(0f, carouselDotLerp(1f).first, 0.001f)
+        assertEquals(1f, carouselDotLerp(1f).second, 0.001f)
     }
 
     @Test
     fun dragConstants_matchDesign() {
-        // 距离线 1/4 卡宽（第三十九批由 1/3 放宽）、夹子半张卡宽、速度线 500dp/s。
-        assertEquals(1f / 4f, SMART_CARD_DRAG_RELEASE_FRACTION, 0.001f)
-        assertEquals(0.5f, SMART_CARD_DRAG_MAX_FRACTION, 0.001f)
-        assertEquals(500, SMART_CARD_FLING_VELOCITY_DP_PER_SEC)
+        // 投影线 0.22 卡宽、速度兜底线 350dp/s（叠卡揭示批）。
+        assertEquals(0.22f, SMART_CARD_DRAG_RELEASE_FRACTION, 0.001f)
+        assertEquals(350, SMART_CARD_FLING_VELOCITY_DP_PER_SEC)
     }
 
-    // ---------- 第三十九批：一张接一张（滑出／滑入位移＋滑出透明度） ----------
-    // 出卡从松手位移出发、沿滑动方向滑到 ±1 卡宽外（轻微淡出 1→0.6），
-    // 进卡从反方向 ±1 卡宽外滑入到中心；两张同一条 300ms 时间线。
-    // 卡宽取 300f：左滑（dir +1）出卡终点 −300f、进卡起点 ＋300f；
-    // 右滑（dir −1）出卡终点 ＋300f、进卡起点 −300f。
-
-    @Test
-    fun slideOutOffset_leftSwipe_goesToMinusOneWidth() {
-        // 左滑：松手位移 −100f → 进度 0 在松手处、进度 1 到 −300f。
-        assertEquals(-100f, carouselSlideOutOffset(0f, -100f, +1, 300f), 0.001f)
-        assertEquals(-200f, carouselSlideOutOffset(0.5f, -100f, +1, 300f), 0.001f)
-        assertEquals(-300f, carouselSlideOutOffset(1f, -100f, +1, 300f), 0.001f)
-    }
-
-    @Test
-    fun slideOutOffset_rightSwipe_goesToPlusOneWidth() {
-        // 右滑：松手位移 ＋100f → 进度 0 在松手处、进度 1 到 ＋300f。
-        assertEquals(100f, carouselSlideOutOffset(0f, 100f, -1, 300f), 0.001f)
-        assertEquals(200f, carouselSlideOutOffset(0.5f, 100f, -1, 300f), 0.001f)
-        assertEquals(300f, carouselSlideOutOffset(1f, 100f, -1, 300f), 0.001f)
-    }
-
-    @Test
-    fun slideOutOffset_zeroWidth_staysAtReleaseOffset() {
-        // 卡宽没量到就不滑（不动，等收尾 snapTo 0）。
-        assertEquals(-100f, carouselSlideOutOffset(1f, -100f, +1, 0f), 0.001f)
-    }
-
-    @Test
-    fun slideInOffset_leftSwipe_comesFromPlusOneWidth() {
-        // 左滑：进卡从右侧 ＋300f 处进来，进度 1 到中心 0。
-        assertEquals(300f, carouselSlideInOffset(0f, +1, 300f), 0.001f)
-        assertEquals(150f, carouselSlideInOffset(0.5f, +1, 300f), 0.001f)
-        assertEquals(0f, carouselSlideInOffset(1f, +1, 300f), 0.001f)
-    }
-
-    @Test
-    fun slideInOffset_rightSwipe_comesFromMinusOneWidth() {
-        // 右滑：进卡从左侧 −300f 处进来，进度 1 到中心 0。
-        assertEquals(-300f, carouselSlideInOffset(0f, -1, 300f), 0.001f)
-        assertEquals(-150f, carouselSlideInOffset(0.5f, -1, 300f), 0.001f)
-        assertEquals(0f, carouselSlideInOffset(1f, -1, 300f), 0.001f)
-    }
-
-    @Test
-    fun slideInOffset_zeroWidth_isZero() {
-        assertEquals(0f, carouselSlideInOffset(1f, +1, 0f), 0.001f)
-    }
-
-    @Test
-    fun slideOutAlpha_slightFadeOnly() {
-        // 轻微淡出：起点 1、终点 0.6，淡出是配角、位移是主角。
-        assertEquals(1f, carouselSlideOutAlpha(0f), 0.001f)
-        assertEquals(0.8f, carouselSlideOutAlpha(0.5f), 0.001f)
-        assertEquals(0.6f, carouselSlideOutAlpha(1f), 0.001f)
-    }
-
-    @Test
-    fun slideInOffset_withReleaseOffset_startsShiftedByReleaseOffset() {
-        // 第四十一批：手动滑动时进卡起点带上松手位移——左滑松手位移 −100f，
-        // 进卡从 300−100＝200f 处进来；右滑松手位移 ＋100f，从 −300＋100＝−200f 处进来。
-        assertEquals(200f, carouselSlideInOffset(0f, +1, 300f, -100f), 0.001f)
-        assertEquals(100f, carouselSlideInOffset(0.5f, +1, 300f, -100f), 0.001f)
-        assertEquals(0f, carouselSlideInOffset(1f, +1, 300f, -100f), 0.001f)
-        assertEquals(-200f, carouselSlideInOffset(0f, -1, 300f, 100f), 0.001f)
-        assertEquals(-100f, carouselSlideInOffset(0.5f, -1, 300f, 100f), 0.001f)
-        assertEquals(0f, carouselSlideInOffset(1f, -1, 300f, 100f), 0.001f)
-        // 松手位移为 0（自动轮换／点圆点）时行为与原来一致。
-        assertEquals(300f, carouselSlideInOffset(0f, +1, 300f, 0f), 0.001f)
-    }
-
-    @Test
-    fun slideOffsets_withReleaseOffset_stayExactlyOneWidthApart() {
-        // 第四十一批（538 闪的根因锁死）：带松手位移时，出卡与进卡在滑动
-        // 全程恰好差一整张卡宽——左滑时进卡左缘 − 出卡右缘恒为 0，右滑时
-        // 出卡左缘 − 进卡右缘恒为 0；既无重叠、也无蓝底缝。旧版进卡起点
-        // 不带松手位移，起点缝宽＝|松手位移|（Bob 录屏 250–306px），随进度收到 0。
-        val width = 300f
-        for (progress in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
-            for (release in listOf(-150f, -100f, -75f)) {
-                val out = carouselSlideOutOffset(progress, release, +1, width)
-                val inn = carouselSlideInOffset(progress, +1, width, release)
-                assertEquals(0f, inn - (out + width), 0.001f)
-            }
-            for (release in listOf(75f, 100f, 150f)) {
-                val out = carouselSlideOutOffset(progress, release, -1, width)
-                val inn = carouselSlideInOffset(progress, -1, width, release)
-                assertEquals(0f, out - (inn + width), 0.001f)
-            }
-        }
-    }
-
-    @Test
-    fun slideOffsets_outAndInDoNotOverlap() {
-        // 同一进度下出卡右缘始终在进卡左缘左侧（左滑）：两张不重叠，
-        // 一张接一张走。进度 0.5、松手位移 −100f 时出卡占 [−200, 100]、
-        // 进卡占 [100, 400]（带上松手位移后恰好贴住，缝宽 0）。
-        val outAtHalf = carouselSlideOutOffset(0.5f, -100f, +1, 300f)
-        val inAtHalf = carouselSlideInOffset(0.5f, +1, 300f, -100f)
-        assertTrue(outAtHalf + 300f <= inAtHalf)
-        assertEquals(0f, inAtHalf - (outAtHalf + 300f), 0.001f)
-    }
-
-    @Test
-    fun dragUnderOffset_leftDrag_nextCardOnRight() {
-        // 第四十二批：向左拖（位移 −100f），垫卡是下一张、在右侧，
-        // 位移＝−100＋300＝200f（卡占 [200, 500]，当前卡占 [−100, 200]，贴住）。
-        assertEquals(200f, carouselDragUnderOffset(-100f, +1, 300f), 0.001f)
-    }
-
-    @Test
-    fun dragUnderOffset_rightDrag_prevCardOnLeft() {
-        // 第四十二批：向右拖（位移 ＋100f），垫卡是上一张、在左侧，
-        // 位移＝100−300＝−200f（卡占 [−200, 100]，当前卡占 [100, 400]，贴住）。
-        assertEquals(-200f, carouselDragUnderOffset(100f, -1, 300f), 0.001f)
-    }
-
-    @Test
-    fun dragUnderOffset_zeroWidth_returnsDragOffset() {
-        // 卡宽没量到时返回拖动位移（不动，等卡宽量到再垫）。
-        assertEquals(-100f, carouselDragUnderOffset(-100f, +1, 0f), 0.001f)
-    }
-
-    @Test
-    fun dragUnderOffset_underAndCurrentExactlyOneWidthApart() {
-        // 第四十二批（539 闪的根因锁死）：拖动全程垫卡与当前卡恰好差
-        // 一整张卡宽——左拖时垫卡左缘 − 当前卡右缘恒为 0，右拖时当前卡
-        // 左缘 − 垫卡右缘恒为 0；既无重叠、也无蓝底缝。旧版拖动时只画
-        // 当前一张，拖开多少就露多少蓝底（Bob 录屏 100–420px）。
-        val width = 300f
-        for (drag in listOf(-150f, -100f, -75f, -10f)) {
-            val under = carouselDragUnderOffset(drag, +1, width)
-            assertEquals(0f, under - (drag + width), 0.001f)
-        }
-        for (drag in listOf(10f, 75f, 100f, 150f)) {
-            val under = carouselDragUnderOffset(drag, -1, width)
-            assertEquals(0f, drag - (under + width), 0.001f)
-        }
-    }
-
-    @Test
-    fun dragUnderOffset_atReleaseMatchesSlideInStart() {
-        // 第四十二批（拖动到滑动无跳变锁死）：松手那一刻垫卡位置＝滑入
-        // 起点（p＝0 的滑入位移＝dir×卡宽＋松手位移），换卡滑动从垫卡
-        // 已在的位置继续走，不弹回、不跳变。左滑松手位移 −100f 时两边
-        // 都是 200f；右滑松手位移 ＋100f 时两边都是 −200f。
-        assertEquals(
-            carouselSlideInOffset(0f, +1, 300f, -100f),
-            carouselDragUnderOffset(-100f, +1, 300f),
-            0.001f
-        )
-        assertEquals(
-            carouselSlideInOffset(0f, -1, 300f, 100f),
-            carouselDragUnderOffset(100f, -1, 300f),
-            0.001f
-        )
-    }
 }
