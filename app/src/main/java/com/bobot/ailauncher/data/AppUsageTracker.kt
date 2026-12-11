@@ -50,6 +50,9 @@ object AppUsageTracker {
         "com.deepseek.chat"            // DeepSeek
     )
 
+    private fun prefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     /** 当前星期（周一=1…周日=7）与小时（0-23），Dock/说明页与记录共用同一口径。 */
     fun currentDowHour(): Pair<Int, Int> {
         val cal = Calendar.getInstance()
@@ -65,7 +68,7 @@ object AppUsageTracker {
 
     fun recordLaunch(context: Context, packageName: String) {
         try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             val now = System.currentTimeMillis()
             val (dow, hour) = currentDowHour()
             val editor = p.edit()
@@ -136,7 +139,7 @@ object AppUsageTracker {
     /** 自己记的最近启动时间（毫秒；从未启动返回 0）。系统数据兜底用。 */
     fun lastUsed(context: Context, packageName: String): Long {
         return try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs(context)
                 .getLong(KEY_LAST_PREFIX + packageName, 0L)
         } catch (_: Exception) {
             0L
@@ -245,7 +248,7 @@ object AppUsageTracker {
      */
     fun inactiveMembers(context: Context, apps: List<AppInfo>): List<AppInfo> {
         return try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             val now = System.currentTimeMillis()
             val sys = systemLastUsedMap(context)
             val historyDeep = sys?.values?.any { now - it > NINETY_DAYS_MS } ?: false
@@ -263,7 +266,7 @@ object AppUsageTracker {
      * 判定用；“常开”分支的显示改用近 7 天窗口计数 [recentCount]。 */
     fun totalCount(context: Context, packageName: String): Int {
         return try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs(context)
                 .getInt(KEY_COUNT_PREFIX + packageName, 0)
         } catch (_: Exception) {
             0
@@ -285,7 +288,7 @@ object AppUsageTracker {
      */
     fun hwDayTypeCount(context: Context, packageName: String, dow: Int, hour: Int): Int {
         return try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             val hwByDow = (1..7).associateWith { d ->
                 p.getInt(KEY_HW_PREFIX + d + "_" + hour + "_" + packageName, 0)
             }
@@ -298,7 +301,7 @@ object AppUsageTracker {
     /** 上次启动（包名，时间毫秒）；无记录返回 ("", 0L)。供 Dock 转移加分与说明页用。 */
     fun prevLaunch(context: Context): Pair<String, Long> {
         return try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             (p.getString(KEY_PREV_PKG, "") ?: "") to p.getLong(KEY_PREV_TIME, 0L)
         } catch (_: Exception) {
             "" to 0L
@@ -309,7 +312,7 @@ object AppUsageTracker {
     fun transferCount(context: Context, prevPkg: String, packageName: String): Int {
         if (prevPkg.isEmpty()) return 0
         return try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs(context)
                 .getInt(KEY_TR_PREFIX + prevPkg + "_" + packageName, 0)
         } catch (_: Exception) {
             0
@@ -324,7 +327,7 @@ object AppUsageTracker {
      */
     fun hwDayTypeGrid(context: Context, packageName: String): Map<String, Int> {
         return try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             val out = mutableMapOf<String, Int>()
             for ((k, v) in p.all) {
                 if (v !is Int || v == 0 || !k.startsWith(KEY_HW_PREFIX)) continue
@@ -361,7 +364,7 @@ object AppUsageTracker {
         limit: Int = 5
     ): List<Pair<String, Int>> {
         return try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             val suffix = "_$packageName"
             p.all.mapNotNull { (k, v) ->
                 if (v !is Int || v == 0 || !k.startsWith(KEY_TR_PREFIX)) return@mapNotNull null
@@ -380,7 +383,7 @@ object AppUsageTracker {
      */
     fun transfersOut(context: Context, packageName: String): Pair<Int, Int> {
         return try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             val prefix = KEY_TR_PREFIX + packageName + "_"
             var total = 0
             var targets = 0
@@ -401,7 +404,7 @@ object AppUsageTracker {
      */
     fun bulkRecent7(context: Context): Map<String, Int> {
         return try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             val today = todayYmd()
             val byPkg = mutableMapOf<String, MutableMap<String, Int>>()
             for ((k, v) in p.all) {
@@ -430,7 +433,7 @@ object AppUsageTracker {
      */
     fun usageScoreForSearch(context: Context, packageName: String): Double {
         val p = try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs(context)
         } catch (_: Exception) {
             null
         } ?: return 0.0
@@ -518,7 +521,7 @@ object AppUsageTracker {
         days: Int = RECENT_WINDOW_DAYS
     ): Int {
         return try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             val dayCounts = mutableMapOf<String, Int>()
             val prefixLen = KEY_DAY_PREFIX.length
             for ((k, v) in p.all) {
@@ -553,7 +556,7 @@ object AppUsageTracker {
     /** 最早一条 day 记录的日期 yyyyMMdd；没有 day 记录返回 null。一次扫表。 */
     fun earliestDayDate(context: Context): String? {
         return try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             var earliest: String? = null
             for ((k, v) in p.all) {
                 if (v is Int && k.startsWith(KEY_DAY_PREFIX) && k.length > KEY_DAY_PREFIX.length + 8) {
@@ -684,7 +687,7 @@ object AppUsageTracker {
             return candidates.sortedBy { it.label.toString() }.take(count)
         }
         val p = try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs(context)
         } catch (_: Exception) {
             null
         }
