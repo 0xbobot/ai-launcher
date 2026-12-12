@@ -898,21 +898,28 @@ fun SmartCardStack(
     // 手动切卡／点圆点后暂停自动轮换到这个时刻（8 秒）。
     var resumeAtMillis by remember { mutableLongStateOf(0L) }
     val reduceMotion = rememberReduceMotion()
-    // 叠卡揭示统一 pager 状态（Bob 2026-12-10 定叠卡揭示，录屏报滑动
-    // 太死板＋有概率划不动）：只有一条位移 pagerOffsetPx——顶卡的横向
-    // 位移，下层卡原地被揭示（scale/alpha 随进度长满，见
-    // carouselPagerTransforms）。拖动时同步写（跟手不滞后），松手动画
-    // 由 pagerAnim 驱动同一变量且继承松手速度；下标仍在动画收尾提交，
-    // 提交瞬间下层卡已满格、顶卡已滑出，换内容无跳变。动画中横向锁定
-    // 即可打断接划（冻结当前位移转入拖动）。
+    // 贴身分页统一 pager 状态（Bob 2026-12-12 定：609 叠卡揭示真机
+    // 判「切换效果还是很差」——两张半透明卡重叠、下层文字透过上层
+    // 糊成一团，叠卡作废）：只有一条位移 pagerOffsetPx——顶卡的横向
+    // 位移，进卡在顶卡旁侧并排滑动、中间留 12dp 卡缝，任何进度下
+    // 两卡不重叠（carouselEnterTranslationPx＋单测几何断言锁死），
+    // 进卡 scale/alpha 随进度长满（见 carouselPagerTransforms，淡入
+    // 只对壁纸、不透字）。拖动时同步写（跟手不滞后），松手动画由
+    // pagerAnim 驱动同一变量且继承松手速度；下标仍在动画收尾提交，
+    // 提交瞬间进卡已落位满格、顶卡已滑出，换内容无跳变。动画中
+    // 横向锁定即可打断接划（冻结当前位移转入拖动）。
     val pagerScope = rememberCoroutineScope()
     var pagerOffsetPx by remember { mutableFloatStateOf(0f) }
     val pagerAnim = remember { Animatable(0f) }
     var cardWidthPx by remember { mutableFloatStateOf(0f) }
+    // 贴身分页卡缝（12dp）：进卡与顶卡之间的壁纸缝，行程＝卡宽＋缝。
+    val pagerGapPx = with(LocalDensity.current) {
+        SMART_CARD_PAGER_GAP_DP.dp.toPx()
+    }
     var isDragging by remember { mutableStateOf(false) }
     var touchDown by remember { mutableStateOf(false) }
-    // 点圆点／自动轮换的明确目标（下层画这张）；手动拖动时为 null，
-    // 下层按位移方向取相邻卡。
+    // 点圆点／自动轮换的明确目标（进卡画这张）；手动拖动时为 null，
+    // 进卡按位移方向取相邻卡。
     var pagerTargetIndex by remember { mutableStateOf<Int?>(null) }
     var pagerJob by remember { mutableStateOf<Job?>(null) }
     var isPagerAnimating by remember { mutableStateOf(false) }
@@ -953,7 +960,7 @@ fun SmartCardStack(
         }
     }
 
-    // 切卡：顶卡滑到 ±1 卡宽外揭示下层，收尾提交下标。手动 spring
+    // 切卡：顶卡滑出 ±（卡宽＋卡缝）、进卡并排落位，收尾提交下标。手动 spring
     // 继承松手速度（甩多快起步多快，约 260–420ms）；自动轮换同语言
     // 更柔（约 450ms）；减动效 120ms tween。manual 时收尾走 jumpTo
     // （暂停自动轮换 8 秒），自动时只改下标保持 5 秒一档。
@@ -982,7 +989,7 @@ fun SmartCardStack(
                 stiffness = SMART_CARD_PAGER_SWITCH_SPRING_STIFFNESS
             )
         }
-        animatePagerTo(-dir * cardWidthPx, spec, initialVelocityPx) {
+        animatePagerTo(-dir * (cardWidthPx + pagerGapPx), spec, initialVelocityPx) {
             if (manual) jumpTo(targetIndex) else currentIndex = targetIndex
             pagerOffsetPx = 0f
             pagerTargetIndex = null
@@ -1116,7 +1123,8 @@ fun SmartCardStack(
                         isDragging = false
                         val velocity = tracker.calculateVelocity().x
                         val dir = carouselReleaseDecision(
-                            pagerOffsetPx, cardWidthPx, velocity, flingThresholdPx
+                            pagerOffsetPx, cardWidthPx + pagerGapPx,
+                            velocity, flingThresholdPx
                         )
                         val curIndex = indexState
                         val size = cardsState.size
@@ -1142,17 +1150,17 @@ fun SmartCardStack(
             .padding(horizontal = SmartCardStackSideMargin)
     ) {
         Spacer(modifier = Modifier.height(SmartCardStackTopGap))
-        // 单卡槽位＋叠卡揭示：下层卡原地（scale/alpha 随进度长满），
-        // 顶卡随 pagerOffsetPx 滑开揭示。手势与量宽挂外层 Box，
-        // clipToBounds 裁掉滑出槽位部分。
+        // 单卡槽位＋贴身分页：进卡在顶卡旁侧并排（中间 12dp 卡缝，
+        // scale/alpha 随进度长满），两卡同随 pagerOffsetPx 滑动、永不
+        // 重叠。手势与量宽挂外层 Box，clipToBounds 裁掉滑出槽位部分。
         val offset = pagerOffsetPx
         val progress = if (cardWidthPx > 0f) {
-            (abs(offset) / cardWidthPx).coerceIn(0f, 1f)
+            (abs(offset) / (cardWidthPx + pagerGapPx)).coerceIn(0f, 1f)
         } else {
             0f
         }
         val transforms = carouselPagerTransforms(progress)
-        val underIndex: Int? = when {
+        val enterIndex: Int? = when {
             cards.size < 2 || offset == 0f -> null
             pagerTargetIndex != null ->
                 carouselClampIndex(pagerTargetIndex!!, cards.size)
@@ -1166,26 +1174,29 @@ fun SmartCardStack(
                 .onSizeChanged { cardWidthPx = it.width.toFloat() }
                 .then(dragModifier)
         ) {
-            if (underIndex != null && underIndex != index) {
-                val underRaw = cards[underIndex]
-                val underCard =
-                    underRaw.copy(prep = prepById[underRaw.id] ?: underRaw.prep)
-                // 下层卡只展示不接动作：揭示中途点到它不触发（顶卡才是
+            if (enterIndex != null && enterIndex != index) {
+                val enterRaw = cards[enterIndex]
+                val enterCard =
+                    enterRaw.copy(prep = prepById[enterRaw.id] ?: enterRaw.prep)
+                // 进卡只展示不接动作：滑动中途点到它不触发（顶卡才是
                 // 当前卡），收尾提交下标后它成为顶卡再接动作。
                 SmartCardView(
-                    card = underCard,
+                    card = enterCard,
                     onActionClick = {},
                     onIgnoreClick = {},
                     onCloseClick = null,
                     onBodyClick = null,
-                    hideActionRow = underCard.id in connectedIds,
-                    celebration = connectedFeedbacks[underCard.id],
+                    hideActionRow = enterCard.id in connectedIds,
+                    celebration = connectedFeedbacks[enterCard.id],
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
-                            scaleX = transforms.underScale
-                            scaleY = transforms.underScale
-                            alpha = transforms.underAlpha
+                            translationX = carouselEnterTranslationPx(
+                                offset, cardWidthPx, pagerGapPx
+                            )
+                            scaleX = transforms.enterScale
+                            scaleY = transforms.enterScale
+                            alpha = transforms.enterAlpha
                         }
                 )
             }
@@ -1209,14 +1220,14 @@ fun SmartCardStack(
                     }
             )
         }
-        // 圆点指示：≥2 张才画，随揭示进度在当前点与目标点之间插值；
+        // 圆点指示：≥2 张才画，随滑动进度在当前点与目标点之间插值；
         // 点圆点跳卡（动画/拖动中不响应，拖动可打断动画）。
         if (cards.size >= 2) {
             Spacer(modifier = Modifier.height(SmartCardCarouselDotGap))
             CarouselDots(
                 count = cards.size,
                 current = index,
-                target = underIndex,
+                target = enterIndex,
                 progress = progress,
                 onDotClick = { target ->
                     if (!isPagerAnimating && !isDragging && target != index) {
@@ -1334,9 +1345,17 @@ internal const val SMART_CARD_CAROUSEL_INTERVAL_MS = 5000L
 internal const val SMART_CARD_CAROUSEL_MANUAL_PAUSE_MS = 8000L
 
 /**
- * 松手判定投影线（叠卡揭示批）：投影落点 |offset + velocity×0.12s|
- * 过 0.22 卡宽即切卡。慢拖过约 1/5 卡宽切（旧距离线 1/4 略放宽）、
- * 快甩短距离也切、长拖后反向快甩可反悔（旧距离优先做不到）。
+ * 贴身分页卡缝（dp）：进卡与顶卡之间留一条壁纸缝，拼缝不硬切；
+ * 行程与进度都按卡宽＋缝算。609 叠卡揭示因两张半透明卡重叠透字
+ * 被 Bob 真机否掉（2026-12-12），贴身分页两卡永不重叠。
+ */
+internal const val SMART_CARD_PAGER_GAP_DP = 12
+
+/**
+ * 松手判定投影线：投影落点 |offset + velocity×0.12s| 过 0.22×
+ * （卡宽＋卡缝）即切卡。慢拖过约 1/5 行程切（旧距离线 1/4 略
+ * 放宽）、快甩短距离也切、长拖后反向快甩可反悔（旧距离优先
+ * 做不到）。
  */
 internal const val SMART_CARD_DRAG_RELEASE_FRACTION = 0.22f
 
@@ -1355,7 +1374,7 @@ internal const val SMART_CARD_RUBBER_KNEE_FRACTION = 0.6f
 /** 拖动橡皮筋斜率：拐点外手指走 1、卡走 0.35，渐重不死夹。 */
 internal const val SMART_CARD_RUBBER_SLOPE = 0.35f
 
-/** 拖动位移上限（卡宽比）：0.85，拖不满整张，松手动画走完揭示。 */
+/** 拖动位移上限（卡宽比）：0.85，拖不满整段行程，松手动画走完。 */
 internal const val SMART_CARD_RUBBER_MAX_FRACTION = 0.85f
 
 /** 角度锁定起判距离（dp）：累计移动达 10dp 后判横/竖。 */
@@ -1433,20 +1452,21 @@ internal fun carouselRubberInverse(offsetPx: Float, cardWidthPx: Float): Float {
 
 /**
  * 松手判定（纯函数，单测锁死）：投影落点 projected＝offset＋
- * velocity×0.12s，过 0.22 卡宽按投影方向切（左滑为负→+1 下一张，
+ * velocity×0.12s，过 0.22×行程（卡宽＋卡缝）按投影方向切
+ * （左滑为负→+1 下一张，
  * 右滑为正→−1 上一张）；投影没过线时速度兜底（≥速度线且方向与
  * 位移不冲突）；都没过回弹 0。长拖反向快甩投影可拉回线内反悔，
- * 甚至反切。卡宽没量到返回 0。
+ * 甚至反切。行程没量到返回 0。
  */
 internal fun carouselReleaseDecision(
     offsetPx: Float,
-    cardWidthPx: Float,
+    travelPx: Float,
     velocityPxPerSec: Float,
     velocityThresholdPxPerSec: Float
 ): Int {
-    if (cardWidthPx <= 0f) return 0
+    if (travelPx <= 0f) return 0
     val projected = offsetPx + velocityPxPerSec * SMART_CARD_RELEASE_PROJECTION_SECONDS
-    val line = cardWidthPx * SMART_CARD_DRAG_RELEASE_FRACTION
+    val line = travelPx * SMART_CARD_DRAG_RELEASE_FRACTION
     if (projected <= -line) return +1
     if (projected >= line) return -1
     return when {
@@ -1476,18 +1496,19 @@ internal fun carouselAxisLock(
     return 0
 }
 
-/** 叠卡揭示变换（纯函数产物）：顶卡与下层卡的 scale/alpha。 */
+/** 贴身分页变换（纯函数产物）：顶卡与进卡的 scale/alpha。 */
 internal data class CarouselPagerTransforms(
     val topScale: Float,
     val topAlpha: Float,
-    val underScale: Float,
-    val underAlpha: Float
+    val enterScale: Float,
+    val enterAlpha: Float
 )
 
 /**
- * 叠卡揭示变换（纯函数，单测锁死）：进度 p＝|位移|/卡宽（0..1）。
- * 下层卡 scale 0.96→1、alpha 0.55→1 随 p 长满；顶卡 scale 1→0.98，
- * alpha 前段缓降（p=0.6 时 0.8）后段到 0.6，滑开时层次分明。
+ * 贴身分页变换（纯函数，单测锁死）：进度 p＝|位移|/（卡宽＋卡缝）
+ * （0..1）。进卡 scale 0.96→1、alpha 0.55→1 随 p 长满（不重叠，
+ * 淡入只对壁纸）；顶卡 scale 1→0.98，alpha 前段缓降（p=0.6 时
+ * 0.8）后段到 0.6，滑开时层次分明。
  */
 internal fun carouselPagerTransforms(progress: Float): CarouselPagerTransforms {
     val p = progress.coerceIn(0f, 1f)
@@ -1499,14 +1520,29 @@ internal fun carouselPagerTransforms(progress: Float): CarouselPagerTransforms {
     return CarouselPagerTransforms(
         topScale = 1f - 0.02f * p,
         topAlpha = topAlpha.coerceIn(0f, 1f),
-        underScale = 0.96f + 0.04f * p,
-        underAlpha = 0.55f + 0.45f * p
+        enterScale = 0.96f + 0.04f * p,
+        enterAlpha = 0.55f + 0.45f * p
     )
 }
 
 /**
+ * 进卡位移（纯函数，单测锁死）：进卡在顶卡旁侧并排，位移＝顶卡
+ * 位移 ±（卡宽＋卡缝），方向取位移反侧（左滑 offset<0 进卡在右、
+ * 右滑在左）。两卡缩放都绕中心收缩，视觉边距恒 ≥ 卡缝，任何
+ * 进度不重叠——609 叠卡揭示下层透字的问题从几何上不存在。
+ */
+internal fun carouselEnterTranslationPx(
+    offsetPx: Float,
+    cardWidthPx: Float,
+    gapPx: Float
+): Float {
+    val travel = cardWidthPx + gapPx
+    return if (offsetPx < 0f) offsetPx + travel else offsetPx - travel
+}
+
+/**
  * 圆点插值（纯函数，单测锁死）：返回 (当前点选中度, 目标点选中度)，
- * 随揭示进度 p 线性交接，拖动全程圆点跟着变，不再落位二值切换。
+ * 随滑动进度 p 线性交接，拖动全程圆点跟着变，不再落位二值切换。
  */
 internal fun carouselDotLerp(progress: Float): Pair<Float, Float> {
     val p = progress.coerceIn(0f, 1f)
@@ -1761,7 +1797,7 @@ private fun SmartCardView(
         // 横向仲裁竞争——2026-11-13 横滑切卡 bug 的根因（竖向检测器消费
         // 一条 move 就能取消横向拖拽）随横滑一并作废）；点正文仍是看原文
         // （预约／日历卡）。
-        // 正文竖滚只在真溢出时启用（叠卡揭示批修划不动）：装得下还挂
+        // 正文竖滚只在真溢出时启用（滑动批修划不动）：装得下还挂
         // verticalScroll 会与横拖抢斜向起手；maxValue>0 才挂，竖向
         // 锁定仍可滚正文，横向锁定切卡，互不抢。
         val factOverflow = factScrollState.maxValue > 0

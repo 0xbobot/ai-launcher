@@ -271,7 +271,7 @@ fun HomeScreen(
                         start, null,
                         dockBoundsInRoot.toLocal(rootPosInRoot), cardStackLocal()
                     )
-                // 叠卡揭示批（修划不动）：父层在 down 阶段就判定排除——
+                // 滑动批（修划不动）：父层在 down 阶段就判定排除——
                 // 起点在卡片/Dock 矩形内整触不认领盲操、不 consume，
                 // 不再靠 detectDragGestures 认领后在 onDrag 里不 consume
                 // 补救（认领本身会消费位置变化，斜向起手卡片横拖被取消

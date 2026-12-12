@@ -7,9 +7,11 @@ import com.bobot.ailauncher.ui.smartcard.SMART_CARD_CROSSFADE_REDUCED_MS
 import com.bobot.ailauncher.ui.smartcard.SMART_CARD_DRAG_RELEASE_FRACTION
 import com.bobot.ailauncher.ui.smartcard.SMART_CARD_FLING_VELOCITY_DP_PER_SEC
 import com.bobot.ailauncher.ui.smartcard.carouselClampIndex
+import com.bobot.ailauncher.ui.smartcard.SMART_CARD_PAGER_GAP_DP
 import com.bobot.ailauncher.ui.smartcard.carouselDotTapDir
 import com.bobot.ailauncher.ui.smartcard.carouselAxisLock
 import com.bobot.ailauncher.ui.smartcard.carouselDotLerp
+import com.bobot.ailauncher.ui.smartcard.carouselEnterTranslationPx
 import com.bobot.ailauncher.ui.smartcard.carouselNextIndex
 import com.bobot.ailauncher.ui.smartcard.carouselReleaseDecision
 import com.bobot.ailauncher.ui.smartcard.carouselShouldAutoRotate
@@ -246,12 +248,14 @@ class SmartCardCarouselTest {
         assertTrue(reduced < crossfadeDurationMs(false))
     }
 
-    // ---------- 叠卡揭示批：投影判定＋橡皮筋＋角度锁定＋揭示变换 ----------
-    // Bob 2026-12-10 录屏报滑动太死板＋有概率划不动，定叠卡揭示：
-    // 进卡在下层被揭示（scale 0.96→1、alpha 0.55→1），拖动橡皮筋
-    // 代替半卡死夹，松手投影落点判定（可反悔）＋spring 继承速度，
-    // 仲裁单点角度锁定。卡宽取 300f（投影线 0.22＝66f、橡皮筋拐点
-    // 180f、上限 255f）、速度线取 350f。
+    // ---------- 滑动批：投影判定＋橡皮筋＋角度锁定＋贴身分页变换 ----------
+    // Bob 2026-12-10 录屏报滑动太死板＋有概率划不动；609 叠卡揭示
+    // 2026-12-12 真机判「切换效果还是很差」（两张半透明卡重叠透字），
+    // 改贴身分页：进卡在顶卡旁侧并排、中间 12dp 卡缝、永不重叠
+    // （scale 0.96→1、alpha 0.55→1），拖动橡皮筋代替半卡死夹，松手
+    // 投影落点判定（可反悔）＋spring 继承速度，仲裁单点角度锁定。
+    // 卡宽取 300f（投影线 0.22＝66f、橡皮筋拐点 180f、上限 255f）、
+    // 速度线取 350f；贴身分页几何卡宽 300f、卡缝 36f（12dp×3）。
 
     @Test
     fun releaseDecision_slowDragPastProjectionLine_switches() {
@@ -343,24 +347,24 @@ class SmartCardCarouselTest {
         val start = carouselPagerTransforms(0f)
         assertEquals(1f, start.topScale, 0.001f)
         assertEquals(1f, start.topAlpha, 0.001f)
-        assertEquals(0.96f, start.underScale, 0.001f)
-        assertEquals(0.55f, start.underAlpha, 0.001f)
+        assertEquals(0.96f, start.enterScale, 0.001f)
+        assertEquals(0.55f, start.enterAlpha, 0.001f)
         val end = carouselPagerTransforms(1f)
         assertEquals(0.98f, end.topScale, 0.001f)
         assertEquals(0.6f, end.topAlpha, 0.001f)
-        assertEquals(1f, end.underScale, 0.001f)
-        assertEquals(1f, end.underAlpha, 0.001f)
+        assertEquals(1f, end.enterScale, 0.001f)
+        assertEquals(1f, end.enterAlpha, 0.001f)
     }
 
     @Test
     fun pagerTransforms_midProgress() {
         val mid = carouselPagerTransforms(0.6f)
         assertEquals(0.8f, mid.topAlpha, 0.001f)
-        assertEquals(0.984f, mid.underScale, 0.001f)
-        assertEquals(0.82f, mid.underAlpha, 0.001f)
+        assertEquals(0.984f, mid.enterScale, 0.001f)
+        assertEquals(0.82f, mid.enterAlpha, 0.001f)
         // 进度钳制。
-        assertEquals(1f, carouselPagerTransforms(2f).underAlpha, 0.001f)
-        assertEquals(0.55f, carouselPagerTransforms(-1f).underAlpha, 0.001f)
+        assertEquals(1f, carouselPagerTransforms(2f).enterAlpha, 0.001f)
+        assertEquals(0.55f, carouselPagerTransforms(-1f).enterAlpha, 0.001f)
     }
 
     @Test
@@ -374,10 +378,45 @@ class SmartCardCarouselTest {
     }
 
     @Test
+    fun enterTranslation_besideTopCard() {
+        // 进卡在顶卡旁侧：位移＝顶卡位移 ±（卡宽＋卡缝），落位归零。
+        assertEquals(236f, carouselEnterTranslationPx(-100f, 300f, 36f), 0.001f)
+        assertEquals(-236f, carouselEnterTranslationPx(100f, 300f, 36f), 0.001f)
+        assertEquals(0f, carouselEnterTranslationPx(-336f, 300f, 36f), 0.001f)
+        assertEquals(0f, carouselEnterTranslationPx(336f, 300f, 36f), 0.001f)
+    }
+
+    @Test
+    fun pagerGeometry_neverOverlaps() {
+        // 核心验收：任意进度两卡不重叠、视觉边距 ≥ 卡缝（缩放绕中心
+        // 收缩只会让边距更大）。609 叠卡透字从几何上不存在。
+        val w = 300f
+        val gap = 36f
+        val travel = w + gap
+        for (i in 0..20) {
+            val p = i / 20f
+            val t = carouselPagerTransforms(p)
+            // 左滑：顶卡右缘 vs 进卡左缘。
+            val offsetL = -p * travel
+            val topRight = offsetL + w / 2f + t.topScale * w / 2f
+            val enterLeft = carouselEnterTranslationPx(offsetL, w, gap) +
+                w / 2f - t.enterScale * w / 2f
+            assertTrue("p=$p 左滑边距", enterLeft >= topRight + gap - 0.001f)
+            // 右滑镜像：进卡右缘 vs 顶卡左缘。
+            val offsetR = p * travel
+            val topLeft = offsetR + w / 2f - t.topScale * w / 2f
+            val enterRight = carouselEnterTranslationPx(offsetR, w, gap) +
+                w / 2f + t.enterScale * w / 2f
+            assertTrue("p=$p 右滑边距", enterRight <= topLeft - gap + 0.001f)
+        }
+    }
+
+    @Test
     fun dragConstants_matchDesign() {
-        // 投影线 0.22 卡宽、速度兜底线 350dp/s（叠卡揭示批）。
+        // 投影线 0.22 行程、速度兜底线 350dp/s、贴身分页卡缝 12dp。
         assertEquals(0.22f, SMART_CARD_DRAG_RELEASE_FRACTION, 0.001f)
         assertEquals(350, SMART_CARD_FLING_VELOCITY_DP_PER_SEC)
+        assertEquals(12, SMART_CARD_PAGER_GAP_DP)
     }
 
 }
