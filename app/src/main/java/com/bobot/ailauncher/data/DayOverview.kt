@@ -25,8 +25,9 @@ import org.json.JSONObject
  * 应用）都在 SmartCardRepository.dayOverviewCard 里做，这里只认
  * 已取到的数据。
  *
- * 降级（写死）：没日历权限 → 不算结论、回落 533 三行并列（看不到 ≠ 没有，
- * 不能写「今天没有会」）；缺哪行就不显示哪行；三个源全缺不出卡；没有可点
+ * 降级（写死）：没日历权限 → 不算结论、回落 533 版（第一场会＋未读总数
+ * 一句，看不到 ≠ 没有，不能写「今天没有会」）；缺哪行就不显示哪行；
+ * 三个源全缺不出卡；没有可点
  * 的动作（没会、没未读、也没能打开的日历应用）也不出卡——不出没有
  * 下一步的卡。
  */
@@ -231,31 +232,40 @@ private fun freeTimeUnreadText(
     remaining: List<CalEvent>,
     first: CalEvent?,
     topUnread: UnreadSource,
+    totalUnread: Int,
     isToday: Boolean
 ): String? {
+    // 未读只作论据出现一次（重排方案 §2.2）：最多来源占总数一半以上才
+    // 点名（下一步要打开的就是它），否则只说总数——逐应用拆分与 Dock
+    // 角标同源同数，永不进正文。
+    val unreadPart = if (topUnread.count * 2 >= totalUnread) {
+        "${topUnread.label} ${topUnread.count} 条未读"
+    } else {
+        "$totalUnread 条未读"
+    }
     return if (isToday) {
         if (first == null) {
-            "今天没有会，${topUnread.label} ${topUnread.count} 条未读有空慢慢看"
+            "今天没有会，${unreadPart}有空慢慢看"
         } else {
             val windowMs = first.begin - nowMs
             if (windowMs <= 0) return null
             if (windowMs < 60 * 60 * 1000) {
-                "${formatClock(first.begin)} 开会，只剩 ${formatFreeWindow(windowMs)}，${topUnread.count} 条未读开完会再看"
+                "${formatClock(first.begin)} 开会，只剩 ${formatFreeWindow(windowMs)}，$totalUnread 条未读开完会再看"
             } else {
-                "${formatClock(first.begin)} 开会前还有 ${formatFreeWindow(windowMs)}，${topUnread.label} ${topUnread.count} 条未读现在看"
+                "${formatClock(first.begin)} 开会前还有 ${formatFreeWindow(windowMs)}，${unreadPart}现在看"
             }
         }
     } else {
         val (dayStart, _) = CalendarRepository.dayWindow(nowMs, 1)
         val morningMs = dayStart + 8 * 60 * 60 * 1000
         if (first == null) {
-            "明天没有会，${topUnread.label} ${topUnread.count} 条未读有空慢慢看"
+            "明天没有会，${unreadPart}有空慢慢看"
         } else {
             val windowMs = first.begin - morningMs
             if (windowMs < 60 * 60 * 1000) {
-                "明天 ${formatClock(first.begin)} 就开会，${topUnread.count} 条未读今晚看"
+                "明天 ${formatClock(first.begin)} 就开会，$totalUnread 条未读今晚看"
             } else {
-                "明天 ${formatClock(first.begin)} 开会，明早有 ${formatFreeWindow(windowMs)}，${topUnread.label} ${topUnread.count} 条未读明早看"
+                "明天 ${formatClock(first.begin)} 开会，明早有 ${formatFreeWindow(windowMs)}，${unreadPart}明早看"
             }
         }
     }
@@ -277,17 +287,17 @@ private fun goodWeatherFreeText(
     val lastEnd = remaining.maxOfOrNull { it.end }
     return if (isToday) {
         if (lastEnd == null) {
-            "今天没有会，今天${desc}，适合出去走走"
+            "今天没安排，天${desc}，出去走走吧"
         } else {
             val (dayStart, _) = CalendarRepository.dayWindow(nowMs, 0)
             val freeAfter = if (lastEnd <= dayStart + 14 * 60 * 60 * 1000) "之后全天空着" else "之后空着"
-            "${formatClock(lastEnd)}$freeAfter，今天${desc}，适合出去走走"
+            "${formatClock(lastEnd)}$freeAfter，天${desc}，出去走走吧"
         }
     } else {
         if (lastEnd == null) {
-            "明天没有会，天${desc}，适合出去走走"
+            "明天没安排，天${desc}，出去走走吧"
         } else {
-            "明天 ${formatClock(lastEnd)}之后空着，天${desc}，适合出去走走"
+            "明天 ${formatClock(lastEnd)}之后空着，天${desc}，出去走走吧"
         }
     }
 }
@@ -383,7 +393,11 @@ private fun modelConclusionPremiseHolds(
 fun dayOverviewConclusion(input: DayOverviewInput, nowMs: Long): DayOverviewConclusion? {
     if (!input.hasCalendarPermission) return null
     input.modelConclusion?.let { stored ->
-        if (modelConclusionPremiseHolds(stored, input, nowMs)) return stored
+        // 文本校验与解析时同一套：旧口径存量结论（100 字、带未读拆分等）
+        // 不合规就回落规则，不等它自然过期（重排方案 §3.2）。
+        if (isValidOverviewConclusionText(stored.text, stored.type) &&
+            modelConclusionPremiseHolds(stored, input, nowMs)
+        ) return stored
     }
     val isToday = input.dayOffset == 0
     val remaining = remainingEvents(input.events, nowMs)
@@ -399,7 +413,7 @@ fun dayOverviewConclusion(input: DayOverviewInput, nowMs: Long): DayOverviewConc
         if (outing != null) {
             val title = outing.title.ifBlank { "有日程" }
             val text = if (isToday) {
-                "今天有雨，${formatClock(outing.begin)} ${title}要出门，带伞、早点出门"
+                "今天有雨，${formatClock(outing.begin)} ${title}要出门，带伞早点走"
             } else {
                 "明天下雨，${formatClock(outing.begin)} ${title}要出门，记得带伞"
             }
@@ -412,16 +426,16 @@ fun dayOverviewConclusion(input: DayOverviewInput, nowMs: Long): DayOverviewConc
         if (source != null) {
             val title = first.title.ifBlank { "有日程" }
             val text = if (isToday) {
-                "${formatClock(first.begin)} ${source}${title}，${source}还有 ${topUnread.count} 条未读，会前看一眼"
+                "${formatClock(first.begin)} ${source}${title}，${source}还有 ${topUnread.count} 条未读，会前扫一眼"
             } else {
-                "明天 ${formatClock(first.begin)} ${source}${title}，${source}还有 ${topUnread.count} 条未读"
+                "明天 ${formatClock(first.begin)} ${source}${title}，${source}还有 ${topUnread.count} 条未读，会前扫一眼"
             }
             return DayOverviewConclusion(text, DayOverviewConclusionType.SAME_SOURCE, DayOverviewAction.UNREAD)
         }
     }
     // 3.3 空闲 × 未读：未读总数 ≥10 条才当 lead。
     if (totalUnread >= 10 && topUnread != null) {
-        val text = freeTimeUnreadText(input, nowMs, remaining, first, topUnread, isToday)
+        val text = freeTimeUnreadText(input, nowMs, remaining, first, topUnread, totalUnread, isToday)
         if (text != null) {
             return DayOverviewConclusion(text, DayOverviewConclusionType.FREE_TIME_UNREAD, DayOverviewAction.UNREAD)
         }
@@ -461,7 +475,10 @@ val DAY_OVERVIEW_SYSTEM_PROMPT = """
 3. 未读总数达到 10 条以上，且开会前有一段空闲；
 4. 天气好（晴或多云、最高温不超过 33 度）且最后一场会结束后有 3 小时以上空闲；
 5. 以上都不适用时，用一句话概括当天的日程形状（有几个会、第一场几点、中间最长空多久、是否已开完）。
-结论一句话、不超过 100 字，讲清「什么＋为什么值得注意」；只按提供的信息写，不编造时间、地点、条数，不知道的不要写。
+结论一句话、不超过 44 字，讲清「什么＋为什么值得注意」；只按提供的信息写，不编造时间、地点、条数，不知道的不要写。不要写日期，不要把同一件事换个说法再说一遍（没安排就只说没安排，不再说空闲多久）。
+未读只在第 2、3 类结论里提，且只提总数或未读最多的一个应用加条数，禁止逐个列出各应用未读数（桌面角标已经显示）。
+天气只在第 1、4 类结论里提；其他类型不要提天气（桌面已显示今天天气，明天天气会由卡片另行显示）。
+建议只给动作（带伞、会前扫一眼、现在看），不写理由长句。
 结论里不要出现「今天」「明天」「明早」「今晚」等相对时间词——同一份结论晚上当「明天一览」显示、早上当「今天一览」显示。
 只返回 JSON：{"conclusion":"...","type":"rain_out|same_source|free_time_unread|good_weather_free|shape","action":"event|unread|calendar"}，不要解释、不要多余文字。
 """.trimIndent()
@@ -536,11 +553,14 @@ fun buildDayOverviewUserPrompt(
         }
     }
     val totalUnread = unread.sumOf { it.count }
-    val unreadText = if (unread.isEmpty()) {
+    val topUnread = unread.maxByOrNull { it.count }
+    // 只给总数＋最多来源（重排方案 §2.2）：逐应用拆分不喂模型——它判断
+    // 同来源（最多来源与会议来源比对）和占比（最多/总数）够用，喂了拆分
+    // 模型容易把拆分复述进结论、与 Dock 角标逐个重复。
+    val unreadText = if (topUnread == null) {
         "无"
     } else {
-        unread.sortedByDescending { it.count }
-            .joinToString("、") { "${it.label} ${it.count} 条" } + "，共 $totalUnread 条"
+        "共 $totalUnread 条，最多的是${topUnread.label} ${topUnread.count} 条"
     }
     return "目标日期：${formatOverviewDate(targetDateKey)}\n" +
         "当前时间：$nowText\n" +
@@ -549,14 +569,61 @@ fun buildDayOverviewUserPrompt(
         "未读：$unreadText"
 }
 
+/** 结论里出现天气信息的痕迹（天气描述词或温度）；组装文本级去重也用它。 */
+private fun overviewTextMentionsWeather(text: String): Boolean =
+    listOf("晴", "多云", "阴天", "雨", "雪", "雷", "雹").any { text.contains(it) } ||
+        Regex("""\d+°""").containsMatchIn(text)
+
+/**
+ * 一览结论文本校验（纯函数，解析时与存量结论使用时共用同一套）：
+ * 非空、≤48 字（提示词 44 字、校验留 4 字余量；正文 3.3 行约装 66 字，
+ * 结论占满就没事实行的位置了）、单行、无相对时间词（同一份结论服务
+ * 两次）、类型与文本一致（RAIN_OUT 含雨/雪/雷/雹、SAME_SOURCE/
+ * FREE_TIME_UNREAD 含未读、GOOD_WEATHER_FREE 含晴/多云/适合），
+ * 以及信息重排五项拦截（Bob 2026-12-12「内容区域有限，未读有重复」）：
+ * 逐应用未读拆分（括号列举／多处条数／顿号连排的「应用＋数字」）、
+ * 日期前缀（标题行已说今天/明天）、同义重复（没安排＋空闲）、
+ * 类型外天气（非雨＋出门/好天气却提天气）、类型外未读
+ * （非同来源/空闲×未读却提未读）。任一命中即不合格、回落规则版。
+ */
+fun isValidOverviewConclusionText(text: String, type: DayOverviewConclusionType): Boolean {
+    if (text.isEmpty() || text.length > 48 || text.contains('\n')) return false
+    if (OVERVIEW_RELATIVE_DAY_WORDS.any { text.contains(it) }) return false
+    // 日期前缀：「12月12日…」标题行已说今天/明天，hero 有日期刊头。
+    if (Regex("""^\d{1,2}月\d{1,2}日""").containsMatchIn(text)) return false
+    if (Regex("""^\d{4}年""").containsMatchIn(text)) return false
+    // 逐应用未读拆分：与 Dock 角标同源同数，纯重复。
+    if (Regex("""（[^）]*、[^）]*）""").containsMatchIn(text)) return false
+    if (Regex("""\d+\s*条""").findAll(text).count() >= 2) return false
+    if (Regex("""[^\s，。；、（）()]{1,10}\d+\s*、[^\s，。；、（）()]{1,10}\d+""").containsMatchIn(text)) return false
+    // 同义重复：「无任何日程安排，最长空闲为全天」一件事说两遍。
+    val noSchedule = listOf("没安排", "没有会", "无日程", "无任何日程", "没有任何日程")
+        .any { text.contains(it) }
+    if (noSchedule && text.contains("空闲")) return false
+    // 类型外信息：天气只进第 1、4 类，未读只进第 2、3 类。
+    val weatherType = type == DayOverviewConclusionType.RAIN_OUT ||
+        type == DayOverviewConclusionType.GOOD_WEATHER_FREE
+    if (!weatherType && overviewTextMentionsWeather(text)) return false
+    val unreadType = type == DayOverviewConclusionType.SAME_SOURCE ||
+        type == DayOverviewConclusionType.FREE_TIME_UNREAD
+    if (!unreadType && text.contains("未读")) return false
+    // 类型与文本一致。
+    return when (type) {
+        DayOverviewConclusionType.RAIN_OUT ->
+            text.contains("雨") || text.contains("雪") || text.contains("雷") || text.contains("雹")
+        DayOverviewConclusionType.SAME_SOURCE, DayOverviewConclusionType.FREE_TIME_UNREAD ->
+            text.contains("未读")
+        DayOverviewConclusionType.GOOD_WEATHER_FREE ->
+            text.contains("晴") || text.contains("多云") || text.contains("适合")
+        DayOverviewConclusionType.SHAPE -> true
+    }
+}
+
 /**
  * 解析 /chat/completions 响应里的一览结论（纯函数）：取
- * choices[0].message.content → 解析 JSON → 校验。校验不过返回 null
- * （调用方静默回落规则，不报错、不贴假清单）：
- * JSON 能解析、结论非空且 ≤100 字且单行、type/action 在允许集内、
- * 类型与文本一致（RAIN_OUT 含雨/雪/雷/雹、SAME_SOURCE/FREE_TIME_UNREAD
- * 含未读、GOOD_WEATHER_FREE 含晴/多云/适合、SHAPE 不校验）、
- * 文本里没有相对时间词（今天/明天/明早/今晚等——同一份结论服务两次）。
+ * choices[0].message.content → 解析 JSON → 校验（文本校验见
+ * isValidOverviewConclusionText）。校验不过返回 null
+ * （调用方静默回落规则，不报错、不贴假清单）。
  */
 fun parseDayOverviewConclusion(rawBody: String): DayOverviewConclusion? {
     val content = try {
@@ -574,8 +641,6 @@ fun parseDayOverviewConclusion(rawBody: String): DayOverviewConclusion? {
         return null
     }
     val text = obj.optString("conclusion", "").trim()
-    if (text.isEmpty() || text.length > 100 || text.contains('\n')) return null
-    if (OVERVIEW_RELATIVE_DAY_WORDS.any { text.contains(it) }) return null
     val type = try {
         DayOverviewConclusionType.valueOf(obj.optString("type", "").uppercase())
     } catch (_: Exception) {
@@ -586,16 +651,7 @@ fun parseDayOverviewConclusion(rawBody: String): DayOverviewConclusion? {
     } catch (_: Exception) {
         return null
     }
-    val consistent = when (type) {
-        DayOverviewConclusionType.RAIN_OUT ->
-            text.contains("雨") || text.contains("雪") || text.contains("雷") || text.contains("雹")
-        DayOverviewConclusionType.SAME_SOURCE, DayOverviewConclusionType.FREE_TIME_UNREAD ->
-            text.contains("未读")
-        DayOverviewConclusionType.GOOD_WEATHER_FREE ->
-            text.contains("晴") || text.contains("多云") || text.contains("适合")
-        DayOverviewConclusionType.SHAPE -> true
-    }
-    if (!consistent) return null
+    if (!isValidOverviewConclusionText(text, type)) return null
     return DayOverviewConclusion(text, type, action)
 }
 
@@ -651,14 +707,6 @@ fun dayOverviewWeatherRow(weather: WeatherRepository.WeatherInfo?, isToday: Bool
         if (weather.tomorrowDesc.isBlank()) return null
         "明天${weather.tomorrowDesc} ${weather.tomorrowLow}°～${weather.tomorrowHigh}°"
     }
-}
-
-/** 总览卡的未读行：前 4 个来源＋余下记「等 N 个来源」。 */
-fun unreadOverviewRow(unread: List<UnreadSource>): String {
-    val shown = unread.take(4)
-    val extra = unread.size - shown.size
-    val joined = shown.joinToString("、") { "${it.label} ${it.count} 条" }
-    return "未读：" + joined + if (extra > 0) " 等 $extra 个来源" else ""
 }
 
 /**
@@ -740,14 +788,18 @@ private fun overviewCard(
  * 截止点 = 窗口结束，过了窗口卡片即消失；id 按日拼（点「我知道了」
  * = markDone 当天不再出，第二天 id 不同、正常再出）。
  *
- * 结论版（有日历权限）：正文第一行是结论句（lead，加粗），下面只显示
- * 结论没覆盖的来源（去重：RAIN_OUT／GOOD_WEATHER_FREE 不显示天气行；
- * SAME_SOURCE／FREE_TIME_UNREAD 不显示未读行；SHAPE 两行都显示）。
- * 按钮跟着结论走（EVENT → 第一场会；UNREAD → 未读最多来源；
+ * 结论版（有日历权限）：正文第一行是结论句（lead，加粗，≤44 字），
+ * 至多再加一行事实行，只放同屏别处没有的信息（信息重排，Bob
+ * 2026-12-12「内容区域有限，未读有重复」）：未读永不单独成行（Dock
+ * 角标已在说，只在结论里作论据出现一次）；今天天气永不进正文（hero
+ * 天气行恒在）；明天天气保留一行（hero 显示的是今天天气），且按结论
+ * 实际文本去重——结论已讲天气（类型雨＋出门/好天气，或文本含天气词）
+ * 就不出。按钮跟着结论走（EVENT → 第一场会；UNREAD → 未读最多来源；
  * CALENDAR → 日历应用），目标不可用时顺延。
  *
- * 533 三行并列版（没日历权限）：天气＋第一场会＋未读三行，动作链
- * 有会 → 日历/入会，没会 → 未读来源，再没 → 日历应用。
+ * 533 回落版（没日历权限）：第一场会＋未读总数一句（不贴逐应用拆分），
+ * 明天一览再加一行明天天气；动作链有会 → 日历/入会，没会 → 未读来源，
+ * 再没 → 日历应用。
  */
 fun buildDayOverviewCard(input: DayOverviewInput): SmartCard? {
     val isToday = input.dayOffset == 0
@@ -758,24 +810,31 @@ fun buildDayOverviewCard(input: DayOverviewInput): SmartCard? {
             input.firstEvent == null && input.unread.isEmpty()
         ) return null
         val rows = mutableListOf(conclusion.text)
-        val showWeather = conclusion.type != DayOverviewConclusionType.RAIN_OUT &&
-            conclusion.type != DayOverviewConclusionType.GOOD_WEATHER_FREE
-        val showUnread = conclusion.type != DayOverviewConclusionType.SAME_SOURCE &&
-            conclusion.type != DayOverviewConclusionType.FREE_TIME_UNREAD
-        if (showWeather) dayOverviewWeatherRow(input.weather, isToday)?.let { rows += it }
-        if (showUnread && input.unread.isNotEmpty()) rows += unreadOverviewRow(input.unread)
+        // 事实行至多一行：仅明天一览的明天天气，且结论没讲天气时才出
+        // （类型判＋文本判双去重，治模型结论自带天气又被补行的错位）。
+        val conclusionTalksWeather =
+            conclusion.type == DayOverviewConclusionType.RAIN_OUT ||
+                conclusion.type == DayOverviewConclusionType.GOOD_WEATHER_FREE ||
+                overviewTextMentionsWeather(conclusion.text)
+        if (!isToday && !conclusionTalksWeather) {
+            dayOverviewWeatherRow(input.weather, isToday = false)?.let { rows += it }
+        }
         val (action, actionLabel, targetApp) = resolveOverviewAction(conclusion.action, input) ?: return null
         return overviewCard(input, rows.joinToString("\n"), action, actionLabel, targetApp, leadBold = true)
     }
     val rows = mutableListOf<String>()
-    dayOverviewWeatherRow(input.weather, isToday)?.let { rows += it }
     val event = input.firstEvent
     if (event != null) {
         val title = event.title.ifBlank { "有日程" }
         rows += "第一场会 ${formatClock(event.begin)} $title"
     }
     if (input.unread.isNotEmpty()) {
-        rows += unreadOverviewRow(input.unread)
+        // 未读只说总数一句，不贴逐应用拆分（与 Dock 角标同源同数）。
+        rows += "${input.unread.sumOf { it.count }} 条未读等你看"
+    }
+    // 今天天气 hero 已有、不进正文；明天天气同屏无处可见，保留一行。
+    if (!isToday) {
+        dayOverviewWeatherRow(input.weather, isToday = false)?.let { rows += it }
     }
     // 三个源全缺 → 不出卡（不贴「今天没什么事」的假清单）。
     if (rows.isEmpty()) return null

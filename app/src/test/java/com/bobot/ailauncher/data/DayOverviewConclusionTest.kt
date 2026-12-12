@@ -109,7 +109,7 @@ class DayOverviewConclusionTest {
         )
         assertEquals(DayOverviewConclusionType.RAIN_OUT, c!!.type)
         assertEquals(DayOverviewAction.EVENT, c.action)
-        assertEquals("今天有雨，10:00 去银行办业务要出门，带伞、早点出门", c.text)
+        assertEquals("今天有雨，10:00 去银行办业务要出门，带伞早点走", c.text)
     }
 
     @Test
@@ -125,7 +125,7 @@ class DayOverviewConclusionTest {
             unread = listOf(UnreadSource("com.ss.android.lark", "飞书", 18), UnreadSource("com.tencent.mm", "微信", 5))
         )
         assertEquals(DayOverviewConclusionType.RAIN_OUT, c!!.type)
-        assertEquals("今天有雨，15:00 去银行办业务要出门，带伞、早点出门", c.text)
+        assertEquals("今天有雨，15:00 去银行办业务要出门，带伞早点走", c.text)
     }
 
     @Test
@@ -160,7 +160,7 @@ class DayOverviewConclusionTest {
         )
         assertEquals(DayOverviewConclusionType.SAME_SOURCE, c!!.type)
         assertEquals(DayOverviewAction.UNREAD, c.action)
-        assertEquals("10:00 飞书团队周会，飞书还有 18 条未读，会前看一眼", c.text)
+        assertEquals("10:00 飞书团队周会，飞书还有 18 条未读，会前扫一眼", c.text)
     }
 
     @Test
@@ -172,7 +172,7 @@ class DayOverviewConclusionTest {
             unread = listOf(UnreadSource("com.ss.android.lark", "飞书", 18), UnreadSource("com.tencent.mm", "微信", 5))
         )
         assertEquals(DayOverviewConclusionType.SAME_SOURCE, c!!.type)
-        assertEquals("09:30 飞书产品周会，飞书还有 18 条未读，会前看一眼", c.text)
+        assertEquals("09:30 飞书产品周会，飞书还有 18 条未读，会前扫一眼", c.text)
     }
 
     @Test
@@ -220,7 +220,7 @@ class DayOverviewConclusionTest {
             unread = listOf(UnreadSource("com.ss.android.lark", "飞书", 18), UnreadSource("com.tencent.mm", "微信", 5))
         )
         assertEquals(DayOverviewConclusionType.FREE_TIME_UNREAD, c!!.type)
-        assertEquals("10:00 开会，只剩 40 分钟，18 条未读开完会再看", c.text)
+        assertEquals("10:00 开会，只剩 40 分钟，23 条未读开完会再看", c.text)
     }
 
     @Test
@@ -262,7 +262,7 @@ class DayOverviewConclusionTest {
         val c = conclusion()
         assertEquals(DayOverviewConclusionType.GOOD_WEATHER_FREE, c!!.type)
         assertEquals(DayOverviewAction.CALENDAR, c.action)
-        assertEquals("10:30之后全天空着，今天晴，适合出去走走", c.text)
+        assertEquals("10:30之后全天空着，天晴，出去走走吧", c.text)
     }
 
     @Test
@@ -276,7 +276,7 @@ class DayOverviewConclusionTest {
     fun goodWeatherFreeNoMeeting() {
         val c = conclusion(events = emptyList())
         assertEquals(DayOverviewConclusionType.GOOD_WEATHER_FREE, c!!.type)
-        assertEquals("今天没有会，今天晴，适合出去走走", c.text)
+        assertEquals("今天没安排，天晴，出去走走吧", c.text)
     }
 
     // ---------- 3.5 形状句 ----------
@@ -373,23 +373,24 @@ class DayOverviewConclusionTest {
         assertNull(c)
     }
 
-    // ---------- 去重规则（结论用到的来源不再出配角行） ----------
+    // ---------- 信息重排（结论＋至多一行事实行，未读/今天天气不进正文） ----------
 
     @Test
-    fun dedupRainOutHidesWeatherRow() {
+    fun dedupRainOutTodayConclusionOnly() {
+        // 雨＋出门（今天）：正文只有结论，未读交给 Dock 角标、天气已在结论里。
         val card = buildDayOverviewCard(
             input(
                 weather = weather(desc = "雨"),
                 events = listOf(event(title = "去银行办业务", hour = 10, min = 0, endHour = 11, endMin = 0, location = "银行"))
             )
         )
-        assertTrue(card!!.fact.startsWith("今天有雨，10:00 去银行办业务要出门"))
-        assertFalse(card.fact.contains("今天雨"))
-        assertTrue(card.fact.contains("未读：微信 5 条、飞书 3 条"))
+        assertEquals("今天有雨，10:00 去银行办业务要出门，带伞早点走", card!!.fact)
+        assertFalse(card.fact.contains("未读"))
     }
 
     @Test
-    fun dedupSameSourceHidesUnreadRow() {
+    fun dedupSameSourceTodayConclusionOnly() {
+        // 同来源（今天）：未读只在结论里出现一次，今天天气行不再补（hero 已有）。
         val card = buildDayOverviewCard(
             input(
                 weather = weather(desc = "阴"),
@@ -397,13 +398,11 @@ class DayOverviewConclusionTest {
                 unread = listOf(UnreadSource("com.ss.android.lark", "飞书", 18), UnreadSource("com.tencent.mm", "微信", 5))
             )
         )
-        assertTrue(card!!.fact.startsWith("09:30 飞书产品周会，飞书还有 18 条未读，会前看一眼"))
-        assertTrue(card.fact.contains("今天阴 18°～26°"))
-        assertFalse(card.fact.contains("未读："))
+        assertEquals("09:30 飞书产品周会，飞书还有 18 条未读，会前扫一眼", card!!.fact)
     }
 
     @Test
-    fun dedupFreeTimeUnreadHidesUnreadRow() {
+    fun dedupFreeTimeUnreadTodayConclusionOnly() {
         val card = buildDayOverviewCard(
             input(
                 weather = weather(desc = "阴"),
@@ -411,21 +410,19 @@ class DayOverviewConclusionTest {
                 unread = listOf(UnreadSource("com.ss.android.lark", "飞书", 18), UnreadSource("com.tencent.mm", "微信", 5))
             )
         )
-        assertTrue(card!!.fact.startsWith("10:00 开会前还有 3 小时，飞书 18 条未读现在看"))
-        assertTrue(card.fact.contains("今天阴 18°～26°"))
-        assertFalse(card.fact.contains("未读："))
+        assertEquals("10:00 开会前还有 3 小时，飞书 18 条未读现在看", card!!.fact)
     }
 
     @Test
-    fun dedupGoodWeatherHidesWeatherRow() {
+    fun dedupGoodWeatherTodayConclusionOnly() {
         val card = buildDayOverviewCard(input())
-        assertTrue(card!!.fact.startsWith("10:30之后全天空着，今天晴，适合出去走走"))
-        assertFalse(card.fact.contains("今天晴 18°"))
-        assertTrue(card.fact.contains("未读：微信 5 条、飞书 3 条"))
+        assertEquals("10:30之后全天空着，天晴，出去走走吧", card!!.fact)
+        assertFalse(card.fact.contains("未读"))
     }
 
     @Test
-    fun dedupShapeShowsBothRows() {
+    fun dedupShapeTodayConclusionOnly() {
+        // 形状结论（今天）：未读、天气都不补，Dock 与 hero 已在说。
         val card = buildDayOverviewCard(
             input(
                 weather = weather(desc = "阴"),
@@ -433,9 +430,62 @@ class DayOverviewConclusionTest {
                 unread = listOf(UnreadSource("com.ss.android.lark", "飞书", 6), UnreadSource("com.tencent.mm", "微信", 3))
             )
         )
-        assertTrue(card!!.fact.startsWith("今天只有 1 个会，10:00 产品周会，11:00 之后全天空着"))
-        assertTrue(card.fact.contains("今天阴 18°～26°"))
-        assertTrue(card.fact.contains("未读：飞书 6 条、微信 3 条"))
+        assertEquals("今天只有 1 个会，10:00 产品周会，11:00 之后全天空着", card!!.fact)
+    }
+
+    @Test
+    fun tomorrowSameSourceKeepsTomorrowWeatherRow() {
+        // 实拍例二的规则版：同来源结论＋明天雨一行（hero 是今天天气，不重复）。
+        val card = buildDayOverviewCard(
+            input(
+                dayOffset = 1, dateKey = "20261116",
+                weather = weather(tomorrowDesc = "雨", tomorrowLow = 13, tomorrowHigh = 16),
+                events = listOf(
+                    event(title = "周回顾会", day = 16, hour = 15, min = 0, endHour = 16, endMin = 0, location = "https://meeting.feishu.cn/l/123")
+                ),
+                nowMs = ms(2026, 11, 15, 21, 30),
+                unread = listOf(UnreadSource("com.ss.android.lark", "飞书", 232))
+            )
+        )
+        assertEquals(
+            "明天 15:00 飞书周回顾会，飞书还有 232 条未读，会前扫一眼\n明天雨 13°～16°",
+            card!!.fact
+        )
+    }
+
+    @Test
+    fun tomorrowFreeTimeUnreadLowRatioSaysTotal() {
+        // 实拍例一的规则版：最多来源占不到一半 → 只说总数，不点名、不拆分；
+        // 明天天气一行保留。两行装完，Dock 角标不再被复述。
+        val card = buildDayOverviewCard(
+            input(
+                dayOffset = 1, dateKey = "20261116",
+                weather = weather(tomorrowDesc = "晴", tomorrowLow = 12, tomorrowHigh = 18),
+                events = emptyList(),
+                nowMs = ms(2026, 11, 15, 21, 30),
+                unread = listOf(
+                    UnreadSource("com.ss.android.ugc.aweme", "抖音", 6),
+                    UnreadSource("com.tencent.mm", "微信", 4),
+                    UnreadSource("com.ss.android.lark", "飞书", 3)
+                )
+            )
+        )
+        assertEquals("明天没有会，13 条未读有空慢慢看\n明天晴 12°～18°", card!!.fact)
+    }
+
+    @Test
+    fun freeTimeUnreadLowRatioLongWindowSaysTotal() {
+        val c = conclusion(
+            weather = weather(desc = "阴"),
+            events = listOf(event(hour = 10, min = 0, endHour = 11, endMin = 0)),
+            unread = listOf(
+                UnreadSource("com.ss.android.ugc.aweme", "抖音", 6),
+                UnreadSource("com.tencent.mm", "微信", 4),
+                UnreadSource("com.ss.android.lark", "飞书", 3)
+            )
+        )
+        assertEquals(DayOverviewConclusionType.FREE_TIME_UNREAD, c!!.type)
+        assertEquals("10:00 开会前还有 3 小时，13 条未读现在看", c.text)
     }
 
     // ---------- Key 分流 ----------
@@ -444,7 +494,7 @@ class DayOverviewConclusionTest {
     fun modelConclusionUsedWhenPremiseHolds() {
         // 有 Key、存好的模型结论前提还对得上 → 直接用模型文本。
         val stored = DayOverviewConclusion(
-            "09:30 飞书团队周会，飞书还有 18 条未读，会前看一眼",
+            "09:30 飞书团队周会，飞书还有 18 条未读，会前扫一眼",
             DayOverviewConclusionType.SAME_SOURCE,
             DayOverviewAction.UNREAD
         )
@@ -483,7 +533,7 @@ class DayOverviewConclusionTest {
             unread = listOf(UnreadSource("com.ss.android.lark", "飞书", 18), UnreadSource("com.tencent.mm", "微信", 5))
         )
         assertEquals(DayOverviewConclusionType.SAME_SOURCE, c!!.type)
-        assertEquals("09:30 飞书产品周会，飞书还有 18 条未读，会前看一眼", c.text)
+        assertEquals("09:30 飞书产品周会，飞书还有 18 条未读，会前扫一眼", c.text)
     }
 
     // ---------- 提示词与解析校验 ----------
@@ -530,16 +580,17 @@ class DayOverviewConclusionTest {
         assertFalse(prompt.contains("meeting.feishu.cn"))
         assertFalse(prompt.contains("abc123"))
         assertTrue(prompt.contains("来源：飞书"))
-        assertTrue(prompt.contains("飞书 18 条"))
+        // 未读只给总数＋最多来源，不喂逐应用拆分（喂了模型会复述进结论）。
+        assertTrue(prompt.contains("共 18 条，最多的是飞书 18 条"))
     }
 
     @Test
     fun parseValidConclusion() {
         val body = chatBody(
-            "\"{\\\"conclusion\\\":\\\"10:00 飞书团队周会，飞书还有 18 条未读，会前看一眼\\\",\\\"type\\\":\\\"same_source\\\",\\\"action\\\":\\\"unread\\\"}\""
+            "\"{\\\"conclusion\\\":\\\"10:00 飞书团队周会，飞书还有 18 条未读，会前扫一眼\\\",\\\"type\\\":\\\"same_source\\\",\\\"action\\\":\\\"unread\\\"}\""
         )
         val c = parseDayOverviewConclusion(body)
-        assertEquals("10:00 飞书团队周会，飞书还有 18 条未读，会前看一眼", c!!.text)
+        assertEquals("10:00 飞书团队周会，飞书还有 18 条未读，会前扫一眼", c!!.text)
         assertEquals(DayOverviewConclusionType.SAME_SOURCE, c.type)
         assertEquals(DayOverviewAction.UNREAD, c.action)
     }
@@ -561,7 +612,8 @@ class DayOverviewConclusionTest {
 
     @Test
     fun parseTooLongReturnsNull() {
-        val longText = "雨".repeat(101)
+        // 上限收紧到 48 字（提示词 44）：49 字即不合格、回落规则。
+        val longText = "雨".repeat(49)
         val body = chatBody(
             "\"{\\\"conclusion\\\":\\\"$longText\\\",\\\"type\\\":\\\"rain_out\\\",\\\"action\\\":\\\"event\\\"}\""
         )
@@ -587,6 +639,101 @@ class DayOverviewConclusionTest {
             "\"{\\\"conclusion\\\":\\\"有雨要出门\\\",\\\"type\\\":\\\"rain_out\\\",\\\"action\\\":\\\"fly\\\"}\""
         )
         assertNull(parseDayOverviewConclusion(badAction))
+    }
+
+    private fun bodyOf(conclusion: String, type: String, action: String): String =
+        chatBody("\"{\\\"conclusion\\\":\\\"$conclusion\\\",\\\"type\\\":\\\"$type\\\",\\\"action\\\":\\\"$action\\\"}\"")
+
+    @Test
+    fun parseUnreadBreakdownReturnsNull() {
+        // 实拍例一原样：括号拆分与 Dock 角标逐个重复 → 拒。
+        assertNull(
+            parseDayOverviewConclusion(
+                bodyOf("没安排，最长空闲为全天；另有未读13条（抖音6、微信4、飞书3）", "free_time_unread", "unread")
+            )
+        )
+        // 顿号连排「应用＋数字」同样是拆分 → 拒。
+        assertNull(
+            parseDayOverviewConclusion(
+                bodyOf("未读：抖音 6 条、微信 4 条、飞书 3 条，有空慢慢看", "free_time_unread", "unread")
+            )
+        )
+    }
+
+    @Test
+    fun parseDatePrefixReturnsNull() {
+        assertNull(
+            parseDayOverviewConclusion(
+                bodyOf("12月12日没安排，13 条未读有空慢慢看", "free_time_unread", "unread")
+            )
+        )
+    }
+
+    @Test
+    fun parseSynonymRepeatReturnsNull() {
+        // 「无任何日程安排」＋「最长空闲」一件事说两遍 → 拒。
+        assertNull(
+            parseDayOverviewConclusion(
+                bodyOf("无任何日程安排，最长空闲为全天，13 条未读有空慢慢看", "free_time_unread", "unread")
+            )
+        )
+    }
+
+    @Test
+    fun parseTypeExternalWeatherReturnsNull() {
+        // 同来源结论里提天气（类型外信息）→ 拒，明天天气由卡片另行显示。
+        assertNull(
+            parseDayOverviewConclusion(
+                bodyOf("15:00 飞书周回顾会，飞书 232 条未读，会前扫一眼，外面有雨", "same_source", "unread")
+            )
+        )
+    }
+
+    @Test
+    fun parseTypeExternalUnreadReturnsNull() {
+        // 雨＋出门结论里提未读（类型外信息）→ 拒，未读交给 Dock 角标。
+        assertNull(
+            parseDayOverviewConclusion(
+                bodyOf("有雨，10:00 去银行要出门，带伞早点走，还有 13 条未读", "rain_out", "event")
+            )
+        )
+    }
+
+    @Test
+    fun parseReorderedExamplesPass() {
+        // 两个实拍例子的改后版（模型口径，无相对时间词）应通过校验。
+        val ex1 = parseDayOverviewConclusion(
+            bodyOf("没安排，全天都是你的，13 条未读有空慢慢看", "free_time_unread", "unread")
+        )
+        assertEquals("没安排，全天都是你的，13 条未读有空慢慢看", ex1!!.text)
+        val ex2 = parseDayOverviewConclusion(
+            bodyOf("15:00 飞书周回顾会，飞书 232 条未读会前扫一眼", "same_source", "unread")
+        )
+        assertEquals("15:00 飞书周回顾会，飞书 232 条未读会前扫一眼", ex2!!.text)
+    }
+
+    @Test
+    fun storedOldStyleConclusionFallsBackToRules() {
+        // 旧口径存量结论（带日期＋拆分）使用时过同一套校验 → 回落规则，
+        // 不等它自然过期。
+        val stored = DayOverviewConclusion(
+            "12月12日无任何日程安排，最长空闲为全天；另有未读13条（抖音6、微信4、飞书3）",
+            DayOverviewConclusionType.FREE_TIME_UNREAD,
+            DayOverviewAction.UNREAD
+        )
+        val c = conclusion(
+            dayOffset = 1,
+            weather = weather(tomorrowDesc = "晴", tomorrowLow = 12, tomorrowHigh = 18),
+            events = emptyList(),
+            nowMs = ms(2026, 11, 15, 21, 30),
+            unread = listOf(
+                UnreadSource("com.ss.android.ugc.aweme", "抖音", 6),
+                UnreadSource("com.tencent.mm", "微信", 4),
+                UnreadSource("com.ss.android.lark", "飞书", 3)
+            ),
+            modelConclusion = stored
+        )
+        assertEquals("明天没有会，13 条未读有空慢慢看", c!!.text)
     }
 
     // ---------- 明天一览（08:00 起点、「明天」） ----------
@@ -628,7 +775,7 @@ class DayOverviewConclusionTest {
             unread = listOf(UnreadSource("com.ss.android.lark", "飞书", 18), UnreadSource("com.tencent.mm", "微信", 5))
         )
         assertEquals(DayOverviewConclusionType.FREE_TIME_UNREAD, c!!.type)
-        assertEquals("明天 08:30 就开会，18 条未读今晚看", c.text)
+        assertEquals("明天 08:30 就开会，23 条未读今晚看", c.text)
     }
 
     @Test
@@ -639,7 +786,7 @@ class DayOverviewConclusionTest {
             nowMs = ms(2026, 11, 15, 21, 30)
         )
         assertEquals(DayOverviewConclusionType.GOOD_WEATHER_FREE, c!!.type)
-        assertEquals("明天 11:00之后空着，天多云，适合出去走走", c.text)
+        assertEquals("明天 11:00之后空着，天多云，出去走走吧", c.text)
     }
 
     @Test

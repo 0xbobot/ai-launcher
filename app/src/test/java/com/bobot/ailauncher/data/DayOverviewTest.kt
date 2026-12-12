@@ -85,15 +85,13 @@ class DayOverviewTest {
 
     @Test
     fun todayFullCardConclusionFirst() {
-        // 满卡：晴＋会后大段空闲 → 好天气结论当 lead，天气行去重、未读行保留。
+        // 满卡：晴＋会后大段空闲 → 好天气结论当 lead；重排后正文只有结论一句
+        // （今天天气 hero 已有、未读 Dock 角标已在说，都不进正文）。
         val card = buildDayOverviewCard(input())
         assertEquals("day_overview_today_20261115", card!!.id)
         assertEquals(SmartCardKind.DAY_OVERVIEW, card.kind)
         assertEquals("今天一览", card.sourceLabel)
-        assertEquals(
-            "10:30之后全天空着，今天晴，适合出去走走\n未读：微信 5 条、飞书 3 条",
-            card.fact
-        )
+        assertEquals("10:30之后全天空着，天晴，出去走走吧", card.fact)
         assertTrue(card.leadBold)
         // 好天气结论的动作是「看日程」（日历应用）。
         assertEquals(SmartCardAction.LaunchApp("com.android.calendar"), card.action)
@@ -141,20 +139,15 @@ class DayOverviewTest {
         )
         assertEquals("day_overview_tomorrow_20261116", card!!.id)
         assertEquals("明天一览", card.sourceLabel)
-        assertEquals(
-            "明天 11:00之后空着，天多云，适合出去走走\n未读：微信 5 条、飞书 3 条",
-            card.fact
-        )
+        // 结论已讲明天天气（多云）→ 不再补天气行；未读不单独成行。
+        assertEquals("明天 11:00之后空着，天多云，出去走走吧", card.fact)
     }
 
     @Test
     fun noWeatherHidesWeatherRow() {
-        // 没天气 → 形状句当 lead，天气行不出现、未读行保留。
+        // 没天气 → 形状句当 lead，正文只有结论一句（未读不单独成行）。
         val card = buildDayOverviewCard(input(weather = null))
-        assertEquals(
-            "今天只有 1 个会，09:30 产品周会，10:30 之后全天空着\n未读：微信 5 条、飞书 3 条",
-            card!!.fact
-        )
+        assertEquals("今天只有 1 个会，09:30 产品周会，10:30 之后全天空着", card!!.fact)
     }
 
     @Test
@@ -167,9 +160,9 @@ class DayOverviewTest {
                 weather = weather(tomorrowDesc = "")
             )
         )
-        assertTrue(card!!.fact.startsWith("明天只有 1 个会，10:00 产品周会，11:00 之后全天空着"))
+        assertEquals("明天只有 1 个会，10:00 产品周会，11:00 之后全天空着", card!!.fact)
         assertFalse(card.fact.contains("多云"))
-        assertTrue(card.fact.contains("未读：微信 5 条、飞书 3 条"))
+        assertFalse(card.fact.contains("未读"))
     }
 
     @Test
@@ -181,16 +174,17 @@ class DayOverviewTest {
         assertEquals(SmartCardAction.LaunchApp("com.tencent.mm"), card!!.action)
         assertEquals("打开看看", card.actionLabel)
         assertEquals(TargetApp("com.tencent.mm", "微信"), card.targetApp)
-        assertEquals("今天没有会\n今天阴 18°～26°\n未读：微信 5 条、飞书 3 条", card.fact)
+        // 正文只有结论一句：今天天气 hero 已有、未读 Dock 角标已在说。
+        assertEquals("今天没有会", card.fact)
     }
 
     @Test
     fun noMeetingNoUnreadOpensCalendarApp() {
-        // 没会没未读＋晴天 → 好天气结论「今天没有会，今天晴，适合出去走走」，动作看日程。
+        // 没会没未读＋晴天 → 好天气结论「今天没安排，天晴，出去走走吧」，动作看日程。
         val card = buildDayOverviewCard(input(firstEvent = null, events = emptyList(), unread = emptyList()))
         assertEquals(SmartCardAction.LaunchApp("com.android.calendar"), card!!.action)
         assertEquals("看日程", card.actionLabel)
-        assertEquals("今天没有会，今天晴，适合出去走走", card.fact)
+        assertEquals("今天没安排，天晴，出去走走吧", card.fact)
     }
 
     @Test
@@ -214,21 +208,19 @@ class DayOverviewTest {
     }
 
     @Test
-    fun noCalendarPermissionFallsBackToThreeRows() {
-        // 没日历权限 → 不算结论（看不到 ≠ 没有），回落 533 三行并列、lead 不加粗。
+    fun noCalendarPermissionFallsBackToTwoRows() {
+        // 没日历权限 → 不算结论（看不到 ≠ 没有），回落 533 版两行：
+        // 第一场会＋未读总数一句（不贴拆分、今天天气不进正文），lead 不加粗。
         val card = buildDayOverviewCard(input(hasCalendarPermission = false))
-        assertEquals(
-            "今天晴 18°～26°\n第一场会 09:30 产品周会\n未读：微信 5 条、飞书 3 条",
-            card!!.fact
-        )
+        assertEquals("第一场会 09:30 产品周会\n8 条未读等你看", card!!.fact)
         assertFalse(card.leadBold)
         assertEquals(SmartCardAction.CalendarEvent(123L, null), card.action)
         assertEquals("看日程", card.actionLabel)
     }
 
     @Test
-    fun unreadMoreThanFourShowsExtraCount() {
-        // 雨＋出门结论当 lead（天气行去重），未读行照常只显示前 4 个、余下记「等 2 个来源」。
+    fun rainCardNeverListsUnreadBreakdown() {
+        // 雨＋出门结论当 lead；未读再多也不逐应用复述 Dock 角标，正文只有结论。
         val unread = (6 downTo 1).map { UnreadSource("pkg$it", "应用$it", it) }
         val card = buildDayOverviewCard(
             input(
@@ -237,8 +229,40 @@ class DayOverviewTest {
                 unread = unread
             )
         )
-        assertTrue(card!!.fact.startsWith("今天有雨，09:30 产品周会要出门，带伞、早点出门"))
-        assertTrue(card.fact.contains("未读：应用6 6 条、应用5 5 条、应用4 4 条、应用3 3 条 等 2 个来源"))
+        assertEquals("今天有雨，09:30 产品周会要出门，带伞早点走", card!!.fact)
+        assertFalse(card.fact.contains("未读"))
+    }
+
+    @Test
+    fun tomorrowShapeKeepsTomorrowWeatherRow() {
+        // 明天一览形状结论没讲天气 → 事实行保留明天天气（hero 是今天天气）。
+        val card = buildDayOverviewCard(
+            input(
+                dayOffset = 1, dateKey = "20261116",
+                nowMs = ms(2026, 11, 15, 21, 30),
+                firstEvent = event(day = 16, hour = 10, min = 0, endHour = 11, endMin = 0),
+                weather = weather(tomorrowDesc = "阴", tomorrowLow = 12, tomorrowHigh = 18)
+            )
+        )
+        assertEquals(
+            "明天只有 1 个会，10:00 产品周会，11:00 之后全天空着\n明天阴 12°～18°",
+            card!!.fact
+        )
+    }
+
+    @Test
+    fun noCalendarPermissionTomorrowKeepsWeatherRow() {
+        // 533 回落版明天一览：第一场会＋未读总数＋明天天气一行。
+        val card = buildDayOverviewCard(
+            input(
+                dayOffset = 1, dateKey = "20261116",
+                nowMs = ms(2026, 11, 15, 21, 30),
+                firstEvent = event(day = 16, hour = 10, min = 0, endHour = 11, endMin = 0),
+                hasCalendarPermission = false
+            )
+        )
+        assertEquals("第一场会 10:00 产品周会\n8 条未读等你看\n明天多云 17°～24°", card!!.fact)
+        assertFalse(card.leadBold)
     }
 
     @Test
