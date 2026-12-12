@@ -120,19 +120,6 @@ class DockSuggestionStore(private val context: Context) {
         )
     }
 
-    /** 忽略：状态 → DISMISSED + 去重键进 suppressed（不再提名）。 */
-    fun markDismissed(dedupeKey: String) {
-        val list = loadLastResult() ?: return
-        val updated = list.map {
-            if (it.dedupeKey == dedupeKey) it.copy(state = SuggestionState.DISMISSED) else it
-        }
-        prefs.edit()
-            .putString(KEY_LAST_RESULT, suggestionsJson(updated))
-            .putStringSet(KEY_SUPPRESSED_KEYS, (ignoredKeys() + suppressedPinPkgs().map { "pin:$it" } + suppressedUnpinPkgs().map { "unpin:$it" } + dedupeKey).toSet())
-            .apply()
-        refreshUiState()
-    }
-
     /**
      * 采纳：pin → 固定位加包；unpin → 固定位去包；observe → 只记状态
      * （不改任何东西）。采纳记录单独存 applied，7 天撤销窗口活过新分析。
