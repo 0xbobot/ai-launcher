@@ -389,11 +389,12 @@ class SmartCardCarouselTest {
     @Test
     fun pagerGeometry_neverOverlaps() {
         // 核心验收：任意进度两卡不重叠、视觉边距 ≥ 卡缝（缩放绕中心
-        // 收缩只会让边距更大）。609 叠卡透字从几何上不存在。
+        // 收缩只会让边距更大）。609 叠卡透字从几何上不存在。p=0 位移
+        // 为零、进卡不画，从 p>0 起算。
         val w = 300f
         val gap = 36f
         val travel = w + gap
-        for (i in 0..20) {
+        for (i in 1..20) {
             val p = i / 20f
             val t = carouselPagerTransforms(p)
             // 左滑：顶卡右缘 vs 进卡左缘。
