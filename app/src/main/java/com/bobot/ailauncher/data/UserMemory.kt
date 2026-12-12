@@ -6,7 +6,6 @@ import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Calendar
 
 /**
  * 本机记忆层纯逻辑（智能增强线①，设计稿 §1）：信号、时间窗、偏好参数、
@@ -158,15 +157,10 @@ fun memoryPlaceLabel(raw: String?): String? {
     return cleaned.take(40)
 }
 
-private fun minuteOfDayMs(ms: Long): Int {
-    val c = Calendar.getInstance().apply { timeInMillis = ms }
-    return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
-}
-
 fun memoryBucket(nowMs: Long, wakeStartMs: Long, wakeEndMs: Long): MemoryBucket {
     if (nowMs in wakeStartMs until wakeEndMs) return MemoryBucket.WAKE
-    val minute = minuteOfDayMs(nowMs)
-    val wakeStartMinute = minuteOfDayMs(wakeStartMs)
+    val minute = WakeWindowStore.minutesOfDay(nowMs)
+    val wakeStartMinute = WakeWindowStore.minutesOfDay(wakeStartMs)
     return when {
         minute >= 21 * 60 + 30 -> MemoryBucket.SLEEP
         minute >= 18 * 60 -> MemoryBucket.EVENING
