@@ -317,8 +317,9 @@ private fun HomeHost(
         // 底距 0dp（与应用中心横屏同锚点：Row fillMaxSize、rail Box fillMaxHeight、
         // 无底距，块高严格相等；326 的 16dp 底距本为防底部手势干扰，但应用中心
         // 横屏 rail 本来就直通屏底边且常驻，选择器只是长按触发、用完即走的瞬时层，
-        // 干扰窗口远小于应用中心，该理由不成立。横屏 Dock 居中 344dp 不与右边缘
-        // rail 相交）。竖屏：等高机制 + 70dp 底距 + 无 cutout 垫。
+        // 干扰窗口远小于应用中心，该理由不成立。横屏程序坞是右侧竖列，
+        // picker rail 长按时浮在竖列上面、松手即走，不改 rail）。
+        // 竖屏：等高机制 + 70dp 底距 + 无 cutout 垫。
         val pickerDensity = LocalDensity.current
         val isLandscapePicker = maxWidth > maxHeight
         val pickerCutoutRight = with(pickerDensity) {
@@ -359,7 +360,10 @@ private fun HomeHost(
             // v0.68.64：拿 controller 引用（退出编辑态时清钉住）
             onBlindController = { blindCtlRef = it },
             dockBoundsInRoot = dockBoundsInRoot,
-            blindDockZoneDp = when (dockState) {
+            // 横屏程序坞是右侧竖列、不再占底部区：盲操扇形底部钳制归零，
+            // 否则左半屏近底起手也会被误钳上移；竖列本身由 dockBounds
+            // 仲裁排除起手，扇形顶层绘制 + Dock 淡出让位。竖屏口径不动。
+            blindDockZoneDp = if (isLandscapePicker) 0f else when (dockState) {
                 DockState.D1 -> 112f
                 DockState.D2 -> 144f
                 else -> 0f

@@ -326,26 +326,12 @@ internal fun daypartForHour(hour: Int): String = when (hour) {
 }
 
 /**
- * 横屏 hero 顶距（Bob 2026-11-22 实拍对齐批，563/v1.4.19 横屏截图）：
- * 横屏首页卡片顶边比 D2 Dock 顶边低约 20dp（无宠物线实测 55/1000 屏高）。
- * 根因：Dock 是 MainScreen 悬浮层、底边锚定（顶边＝屏高－184dp，D2）；
- * 卡片在 HomeScreen Column 里顺着 hero 往下排（顶边＝顶距＋hero 高＋8dp
- * 间隙），两边没有共同锚点。hero 底边已顶到 Dock 顶边附近（天气行约在
- * Dock 顶边高度），卡片不能直接上移 20dp（会压 hero 约 12dp），须连 hero
- * 一起收：本顶距 32→12dp，hero 收 20dp，卡片随之上移 20dp，顶边落到
- * D2 Dock 顶边。只动横屏 hero；竖屏顶距（56/16dp）不动。
+ * 横屏 hero 顶距 12dp：根顶距 max(16, 状态栏) 之上再加 12，hero 内容顶
+ * 与右侧程序坞竖列顶边对齐（竖列顶距同式，见 landscapeDockTopDp）。
+ * 563 的卡片顶边对齐 D2 Dock 顶边机制已随竖列改版作废——卡片在左区
+ * 顺 hero 往下排，不再与 Dock 抢共同锚点。只动横屏；竖屏顶距不动。
  */
 internal val CoverHeroLandscapeTopPadding = 12.dp
-
-/** 横屏 hero 顶距收窄量（dp）：32－12＝20，与实拍 gap（约 20dp）相等。 */
-internal const val CoverHeroLandscapeTopReductionDp = 20f
-
-/**
- * 横屏卡片修后顶边（纯函数，供单测）：修前卡片顶边减收窄量。
- * 对齐判定：修后卡片顶边＝D2 Dock 顶边（屏高－184dp）即对齐。
- */
-internal fun landscapeCardTopAfterFix(cardTopBeforeFixDp: Float): Float =
-    cardTopBeforeFixDp - CoverHeroLandscapeTopReductionDp
 
 /** 竖屏 hero 顶距（回归锁：本批不动；56dp，输入态紧凑 16dp）。 */
 internal val CoverHeroGiantTimeTopPadding = 56.dp

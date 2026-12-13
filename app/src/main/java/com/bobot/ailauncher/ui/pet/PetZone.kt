@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,6 +35,8 @@ import com.bobot.ailauncher.data.CalendarRepository
 import com.bobot.ailauncher.data.SmartCardRepository
 import com.bobot.ailauncher.ui.glass.GlassPolicy
 import com.bobot.ailauncher.ui.glass.LocalGlassBackdrop
+import com.bobot.ailauncher.ui.apps.landscapeCardSlotWidthDp
+import com.bobot.ailauncher.ui.apps.landscapeCoverLeftWidthDp
 import com.bobot.ailauncher.ui.home.CoverHero
 import com.bobot.ailauncher.ui.rememberNowMillis
 import com.bobot.ailauncher.ui.theme.AILauncherColors
@@ -92,7 +95,7 @@ fun PetZone(
     // 输入态标记：驱动简报紧凑（D-1）与横屏 hero 让位。
     inputActive: Boolean = false,
     // v0.68.99（R-1 修订）：输入态胶囊槽——恢复 .97 的 coverIntentSlot 位置
-    // （hero 与会行之间，横屏收进 coverLeftFrac 左区）：静态时槽内容零高度、
+    // （hero 与会行之间，横屏收进左区）：静态时槽内容零高度、
     // 构图与无槽一致；输入态由 HomeScreen 填充 IntentEntry。早先的底部浮层
     // 方案在横屏会跨进 hero 区（矩阵 landphone 腿实测 overlap），流式槽位靠
     // 布局分区天然不重叠，且与 .97 几何基线同构。
@@ -315,18 +318,14 @@ fun PetZone(
         modifier = Modifier.fillMaxWidth()
     ) {
         val isLandscapeCover = maxWidth > maxHeight
-        // v0.68.97（布局普查批，Bob 2026-10-22 横屏截图）：横屏封面分区——右侧
-        // 恒为 Dock 面板区（D1 面板实测宽 312dp＝4×56 图标+间距+内距，D2 网格
-        // 270dp 更窄；加右侧间隙约 28dp 与安全余量），左区内容右缘对齐、
-        // 永不与面板相交（矩阵横屏腿几何断言常驻回归）。竖屏 frac=1，构图不变。
-        // v0.68.99（R-1）：D1 面板因七仔格变宽，预留曾放到 432；
-        // v0.68.101：行内格移除（七仔改坐面板上沿，不占行宽），D1 面板
-        // 回到 4 应用位 ≈312dp，预留回 360（312 + 约 48 间隙，.97 同量级）。
-        val coverLeftFrac = if (isLandscapeCover) {
-            ((maxWidth - 360.dp) / maxWidth).coerceIn(0.5f, 0.72f)
-        } else {
-            1f
-        }
+        // 横屏封面分区（Bob 2026-12-13 程序坞改右侧竖列）：右区恒为竖列区，
+        // 预留按 D2 算死 176dp（136 面板 + 24 间隙 + 16 end 边距；本容器已
+        // 吃 displayCutout 两侧 inset，cutout 不重复扣），D1/D2 切换左区
+        // 宽度不跳，左区内容永不与竖列相交（矩阵横屏腿几何断言常驻回归）。
+        // hero/意图槽内容封顶 600dp（容器 664），卡片槽封顶 648dp
+        // （卡片本体 600 + 两侧各 24 边距）。竖屏全宽，构图不变。
+        val coverLeftWidth = landscapeCoverLeftWidthDp(maxWidth.value).dp
+        val cardSlotWidth = landscapeCardSlotWidthDp(maxWidth.value).dp
         // 简报罩纱简史（已退役，勿复活）：101 衬底 → 102 挂 Column
         // background → 343 出界绘制修框线 → 347 渐变重设计 → 350 自适应
         // 字色（平时不画、回退画纱）。2026-10-25 22:31 Bob 真机反馈：
@@ -363,21 +362,28 @@ fun PetZone(
                     )
                 ) else androidx.compose.animation.ExitTransition.None
             ) {
-                CoverHero(
-                    summary = coverSummary,
-                    weatherDesc = weatherDesc ?: "",
-                    palette = briefingPalette,
-                    accent = briefingAccent,
-                    inputCompact = inputActive,
-                    quiet = quietHero
-                )
+                // 横屏 hero 收进左区（竖列占右上，标题不钻到竖列下面）；
+                // 竖屏全宽不变。AnimatedVisibility 本身全宽，内容盒限宽左对齐。
+                Box(
+                    modifier = if (isLandscapeCover) Modifier.width(coverLeftWidth)
+                        else Modifier.fillMaxWidth()
+                ) {
+                    CoverHero(
+                        summary = coverSummary,
+                        weatherDesc = weatherDesc ?: "",
+                        palette = briefingPalette,
+                        accent = briefingAccent,
+                        inputCompact = inputActive,
+                        quiet = quietHero
+                    )
+                }
             }
         }
         // v0.68.99（R-1 修订）：输入态胶囊槽（.97 位置：hero 与会行之间；
         // 横屏只占左侧区，右端不滑入面板下——.97 原注）
         if (isLandscapeCover) {
             androidx.compose.foundation.layout.Box(
-                modifier = Modifier.fillMaxWidth(coverLeftFrac)
+                modifier = Modifier.width(coverLeftWidth)
             ) {
                 intentSlot()
             }
@@ -408,7 +414,7 @@ fun PetZone(
         ) {
             if (isLandscapeCover) {
                 androidx.compose.foundation.layout.Box(
-                    modifier = Modifier.fillMaxWidth(coverLeftFrac)
+                    modifier = Modifier.width(cardSlotWidth)
                 ) {
                     cardStack()
                 }

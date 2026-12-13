@@ -12,7 +12,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideOut
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -45,11 +47,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -63,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -144,6 +146,55 @@ import com.bobot.ailauncher.ui.island.IslandToasts
  *   已隐藏的 Dock 仍可由首页上滑叫回。
  */
 enum class DockState { Hidden, D1, D2, D3 }
+
+/**
+ * 横屏程序坞右侧竖列几何（Bob 2026-12-13 确认方案）：只动横屏，竖屏原样。
+ * D1 88×312dp（56 图标 + 左右各 16 内边距；4×56 + 3×16 间距 + 上下各 20）；
+ * D2 136×318dp（2×46 + 12 列距 + 左右各 16；5×46 + 4×12 行距 + 上下各 20）。
+ * 左区预留按 D2 算死 176dp（136 面板 + 24 间隙 + 16 end 边距，cutout 另加），
+ * D1/D2 切换时左区不跳；hero 内容封顶 600dp（容器 664 = 600 + 左右各 32），
+ * 卡片本体封顶 600dp（槽位 648 = 600 + 两侧各 24 SmartCardStackSideMargin）。
+ */
+internal val LandscapeDockD1PanelWidth = 88.dp
+internal val LandscapeDockD2PanelWidth = 136.dp
+internal const val LandscapeDockD1PanelHeightDp = 312f
+internal const val LandscapeDockD2PanelHeightDp = 318f
+internal const val LandscapeDockReserveDp = 176f
+internal const val LandscapeCoverContentMaxWidthDp = 664f
+internal const val LandscapeCardSlotMaxWidthDp = 648f
+
+/** 横屏竖列顶边：与 hero 内容顶对齐（根顶距 max(16, 状态栏) + hero 顶距 12）。 */
+internal fun landscapeDockTopDp(statusBarTopDp: Float): Float =
+    maxOf(16f, statusBarTopDp) + 12f
+
+/** 横屏竖列面板高：可用高不足时先压图标间距（见 gap 函数），图标不缩；
+ *  面板高最低压到图标总高 + 上下内边距 40（间距为 0），再矮只能溢出——
+ *  矩阵最紧横屏（高约 360dp）可用高约 316dp，不触这条底线。 */
+internal fun landscapeDockPanelHeightDp(state: DockState, availableHeightDp: Float): Float {
+    val desired = if (state == DockState.D2) LandscapeDockD2PanelHeightDp
+        else LandscapeDockD1PanelHeightDp
+    val icons = if (state == DockState.D2) 5 * 46f else 4 * 56f
+    val minHeight = icons + 40f
+    return minOf(desired, availableHeightDp).coerceAtLeast(minHeight)
+}
+
+/** 横屏竖列图标纵向间距：满高 D1 16dp / D2 12dp，高度不足时等比压到 0。 */
+internal fun landscapeDockVerticalGapDp(state: DockState, panelHeightDp: Float): Float =
+    if (state == DockState.D2) {
+        ((panelHeightDp - 40f - 5 * 46f) / 4f).coerceIn(0f, 12f)
+    } else {
+        ((panelHeightDp - 40f - 4 * 56f) / 3f).coerceIn(0f, 16f)
+    }
+
+/** 横屏左区宽（容器已吃 displayCutout 两侧 inset）：扣死预留 176dp，
+ *  内容封顶 664dp；与 Dock 档位无关，切换不跳。 */
+internal fun landscapeCoverLeftWidthDp(containerWidthDp: Float): Float =
+    minOf(containerWidthDp - LandscapeDockReserveDp, LandscapeCoverContentMaxWidthDp)
+        .coerceAtLeast(0f)
+
+/** 横屏卡片槽宽：左区内再封顶 648dp，卡片本体 = 648 − 2×24 = 600dp。 */
+internal fun landscapeCardSlotWidthDp(containerWidthDp: Float): Float =
+    minOf(landscapeCoverLeftWidthDp(containerWidthDp), LandscapeCardSlotMaxWidthDp)
 
 /**
  * Dock 面板轮廓（2026-11-02，无宠物清理）：普通 28dp 圆角矩形。
@@ -415,6 +466,43 @@ fun PullUpDock(
         val cutoutRightDp = with(density) {
             WindowInsets.displayCutout.getRight(density, LayoutDirection.Ltr).toDp()
         }
+        // 横屏竖列（Bob 2026-12-13）：顶与 hero 内容顶对齐，底至少留 16dp；
+        // 可用高不足时面板高先压图标间距（图标不缩）。D1↔D2 只变宽（右缘
+        // 钉住向左长）+ 高度微调 312↔318，形变走临界阻尼弹簧，只动面板
+        // 与图标，左区预留算死、卡片/hero 不动（动画原则）。
+        val containerHeightDp = maxHeight.value
+        val landscapeTopDp = landscapeDockTopDp(
+            with(density) { WindowInsets.statusBars.getTop(density).toDp().value }
+        )
+        // 几何档位只认 D1/D2：进 D3/隐藏时保持退出前档位几何，
+        // 滑出过程不顺带变宽（只动必须动的东西）。
+        var lastLandscapeTier by remember { mutableStateOf(DockState.D1) }
+        val landscapeTier =
+            if (state == DockState.D1 || state == DockState.D2) state
+            else lastLandscapeTier
+        SideEffect {
+            if (state == DockState.D1 || state == DockState.D2) {
+                lastLandscapeTier = state
+            }
+        }
+        val landscapePanelHeightDp = landscapeDockPanelHeightDp(
+            landscapeTier,
+            containerHeightDp - landscapeTopDp - 16f
+        )
+        val landscapePanelWidth by animateDpAsState(
+            targetValue = if (landscapeTier == DockState.D2) LandscapeDockD2PanelWidth
+                else LandscapeDockD1PanelWidth,
+            animationSpec = spring(dampingRatio = 1f, stiffness = 1200f),
+            label = "landscapeDockWidth"
+        )
+        val landscapePanelHeight by animateDpAsState(
+            targetValue = landscapePanelHeightDp.dp,
+            animationSpec = spring(dampingRatio = 1f, stiffness = 1200f),
+            label = "landscapeDockHeight"
+        )
+        val landscapeVerticalGap = landscapeDockVerticalGapDp(
+            landscapeTier, landscapePanelHeightDp
+        ).dp
         // v0.68.99：输入态已随意图清理（Bob 2026-11-08 23:38）删除——卡片只按
         // Dock 状态显隐，不再为意图胶囊让位。
         val cardVisible = (state == DockState.D1 || state == DockState.D2)
@@ -432,9 +520,8 @@ fun PullUpDock(
         // 删除的常驻层不同）：透明全屏 Box，画在 D1/D2 盒之下、简报之上——
 
         // ---- D1/D2 悬浮图标（无卡片，v0.27.1 去底） ----
-        // v0.68.75（Bob）：横屏时 Dock 放右侧（分栏布局），不再放底部
-        // v0.68.78（Bob）：用 align 直接定位，contentAlignment 在横屏下不可靠
-        // v0.68.82（横屏专项第 3 项，Bob）：横屏改回横向（同竖屏），放右下角约四分之一屏
+        // 横屏（Bob 2026-12-13）：程序坞改右侧竖列，顶与 hero 对齐、卡片占左；
+        // 竖屏仍底部居中，一字不动。
         Box(
             modifier = Modifier.fillMaxSize()
         ) {
@@ -442,12 +529,17 @@ fun PullUpDock(
                 visible = cardVisible && catalog != null,
                 modifier = Modifier
                     .align(
-                        if (isLandscapeDock) Alignment.BottomEnd else Alignment.BottomCenter
+                        if (isLandscapeDock) Alignment.TopEnd else Alignment.BottomCenter
                     )
-                    // v0.68.78：横屏时右侧留边，不贴边；2026-10-27 右锚定：
-                    // 再让 live cutoutRight（挖孔在右时卡片不顶挖孔区，
-                    // 无挖孔时仍是 12dp，一字不写死数值）
-                    .let { if (isLandscapeDock) it.padding(end = 16.dp + cutoutRightDp) else it },
+                    // 横屏右锚定：end 边距 16dp + live cutoutRight（挖孔在右时
+                    // 竖列不顶挖孔区，旋转换边 inset 跟着换，两向都清）；
+                    // 顶距与 hero 内容顶对齐（状态栏显式处理，不写死数值）。
+                    .let {
+                        if (isLandscapeDock) it.padding(
+                            top = landscapeTopDp.dp,
+                            end = 16.dp + cutoutRightDp
+                        ) else it
+                    },
                 // 意图清理（Bob 2026-11-08 23:38）：聚焦切换的 fade-only 分支
                 // 已随意图输入态删除——进出场一律按方向走原滑动＋淡入淡出。
                 enter = if (!dockEnteredOnce) {
@@ -456,10 +548,9 @@ fun PullUpDock(
                         tween(PetMotion.FadeHandoff, easing = MotionTokens.Easing)
                     )
                 } else if (isLandscapeDock) {
-                    // v0.68.82（第 3 项）：横屏从右下角斜向滑入
-                    // 家族规格（值不动、仅具名）：滑入 DockEnter、淡入 FadeHandoff。
+                    // 横屏竖列从右边缘滑入（只动面板本身）。
                     slideIn(
-                        initialOffset = { IntOffset(it.width, it.height) },
+                        initialOffset = { IntOffset(it.width, 0) },
                         animationSpec = PetMotion.DockEnter
                     ) + fadeIn(
                         tween(PetMotion.FadeHandoff, easing = MotionTokens.Easing)
@@ -472,10 +563,9 @@ fun PullUpDock(
                     )
                 },
                 exit = if (isLandscapeDock) {
-                    // v0.68.82（第 3 项）：横屏向右下角斜向滑出
-                    // 家族规格（值不动、仅具名）：滑出 DockExit、淡出 FadeQuick。
+                    // 横屏竖列向右边缘滑出。
                     slideOut(
-                        targetOffset = { IntOffset(it.width, it.height) },
+                        targetOffset = { IntOffset(it.width, 0) },
                         animationSpec = PetMotion.DockExit
                     ) + fadeOut(
                         tween(PetMotion.FadeQuick, easing = MotionTokens.Easing)
@@ -493,7 +583,14 @@ fun PullUpDock(
                 // v0.16.1：底部系统手势区高度（导航条/手势区），落在该区域内的拖拽起点不抢——
                 // 让系统处理底部左右滑（切最近应用）、底部上滑（回桌面/最近任务）
                 val sysGestureBottomPx = systemGestureBottomPx()  // 批B ⑧：收口到 Insets helper（原内联读 WindowInsets.systemGestures）
-                val dockBottomPadPx = with(density) { 16.dp.toPx() }
+                // 横屏竖列底边到屏底的实际距离（顶锚定，底距随屏高变）：
+                // 系统手势区避让按实际值算，面板没伸进手势区就不拦拖拽。
+                val dockBottomPadPx = with(density) {
+                    if (isLandscapeDock) {
+                        (containerHeightDp - landscapeTopDp - landscapePanelHeightDp)
+                            .coerceAtLeast(0f).dp.toPx()
+                    } else 16.dp.toPx()
+                }
                 // v0.27.1：去底（Bob 选一）——图标直接浮在壁纸上，无卡片无阴影
                 // v0.68.58（Bob）：Dock 默认无背景——按压时才显示圆角底（触摸反馈）
                 val dockPressSource = remember { MutableInteractionSource() }
@@ -518,13 +615,18 @@ fun PullUpDock(
                 // 外层底边距 16 = 136dp；D2 = 内层上下 32 + 网格（上下
                 // 32 + 两行 92 + 间距 12）+ 外层底边距 16 = 184dp。
                 // 面板就是普通 28dp 圆角矩形，高度不再含肩线 rise。
+                // 竖屏档位定高不变；横屏竖列高走 landscapePanelHeight（形变动画）。
                 val dockPanelHeight = if (state == DockState.D2) 184.dp else 136.dp
                 // 普通 28dp 圆角（clip 与玻璃共用同一形状，不再有肩线轮廓）。
                 val dockShape = RoundedCornerShape(28.dp)
                 Box(
                     modifier = Modifier
-                        .let { if (isLandscapeDock) it.wrapContentSize() else it.fillMaxWidth() }
-                        .height(dockPanelHeight)
+                        .let {
+                            if (isLandscapeDock) it
+                                .width(landscapePanelWidth)
+                                .height(landscapePanelHeight)
+                            else it.fillMaxWidth().height(dockPanelHeight)
+                        }
                         // v0.68.169：单元真实矩形上报仲裁（面板单元，
                         // 非外层 fillMaxSize 根的整屏矩形）。
                         .onGloballyPositioned { onDockUnitBoundsChangeLatest(it.boundsInRoot()) }
@@ -539,15 +641,20 @@ fun PullUpDock(
                     modifier = Modifier
                         // v0.68.97（布局普查批）：冒烟几何断言锚点（Dock 面板整体）
                         .testTag("dock_panel")
-                        .align(Alignment.BottomCenter)
-                        // 横屏首页修（Bob 2026-10-25）：横屏面板定宽，不再随档位包内容——
-                        // D1 面板宽 = DockRow4 横屏盒宽 312dp（4×56 图标 + 3×16 间距 + 2×20 内边距）
-                        //   + 本面板左右内边距 32dp（16 + 16）= 344dp；D2 网格盒 270dp
-                        //   （5×46 + 4×4 + 2×12）比它窄 42dp，旧 wrapContent 下档位切换面板宽跳 42dp。
-                        // 定宽落在画玻璃背景的本层（不是内层行）；竖屏 fillMaxWidth 口径不动；
-                        // 图标尺寸与间距一律不动，背景圆角与内边距不变。
-                        .let { if (isLandscapeDock) it.width(344.dp) else it.fillMaxWidth() }
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                        .align(
+                            if (isLandscapeDock) Alignment.TopEnd
+                            else Alignment.BottomCenter
+                        )
+                        // 横屏竖列：玻璃面即面板本体 88/136dp 宽（形变动画），
+                        // 内边距在内容层（左右各 16、上下各 20），本层不加
+                        // padding；竖屏 fillMaxWidth + 左右/底 16dp 口径不动。
+                        .let {
+                            if (isLandscapeDock) it
+                                .width(landscapePanelWidth)
+                                .height(landscapePanelHeight)
+                            else it.fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                        }
                         .onGloballyPositioned { coords ->
                             dockPanelOrigin = coords.positionInWindow()
                             dockPanelWidthPx = coords.size.width.toFloat()
@@ -659,7 +766,8 @@ fun PullUpDock(
                     // 内容宽（312dp）窄，横屏下在面板内居中；D1 盒 312dp 恰好
                     // 占满内容宽，无视觉变化。竖屏保持默认 Start。
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = if (isLandscapeDock) Modifier.fillMaxSize()
+                            else Modifier.fillMaxWidth(),
                         horizontalAlignment = if (isLandscapeDock) Alignment.CenterHorizontally else Alignment.Start
                     ) {
                         // 拖拽把手（Bob 2026-11-07）：玻璃盒内部顶部一条横线，标示 Dock
@@ -670,19 +778,21 @@ fun PullUpDock(
                         // 高度预算：把手块 20dp（上 8 + 条 4 + 下 8），从内容 Column
                         // 的上下内边距 32dp 里吸收（顶部归零、底部剩 12dp）；应用行
                         // 下移 4dp，档位定高 136/184dp 不变。
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp, bottom = 8.dp)
-                                .testTag("dock_handle"),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        if (!isLandscapeDock) {
                             Box(
                                 modifier = Modifier
-                                    .size(width = 32.dp, height = 4.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(AILauncherColors.current.Hint.copy(alpha = 0.5f))
-                            )
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 8.dp)
+                                    .testTag("dock_handle"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 32.dp, height = 4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(AILauncherColors.current.Hint.copy(alpha = 0.5f))
+                                )
+                            }
                         }
                         // 面板内容区：crossfade + scale，卡片高度用快弹簧跟随
                         // （2026-11-02：旧 MediumLow 高度弹簧拖尾是上滑卡顿主因之一）。
@@ -709,8 +819,11 @@ fun PullUpDock(
                             // 档位定高 136/184dp 不变。把手与内容之间 8dp（把手块的下间隙）。
                             Column(
                                 modifier = Modifier
-                                    .let { if (isLandscapeDock) it.wrapContentSize() else it.fillMaxWidth() }
-                                    .padding(top = 0.dp, bottom = 12.dp)
+                                    .let {
+                                        if (isLandscapeDock) it.fillMaxSize()
+                                        else it.fillMaxWidth()
+                                            .padding(top = 0.dp, bottom = 12.dp)
+                                    }
                             ) {
                             if (s == DockState.D2) {
                                 DockGrid10(
@@ -720,6 +833,7 @@ fun PullUpDock(
                                     onLongPress = { popupApp = it },
                                     onDismissMenu = { popupApp = null },
                                     isLandscape = isLandscapeDock,
+                                    verticalGap = landscapeVerticalGap,
                                     onIconPositioned = { pkg, center -> dockIconCenters[pkg] = center }
                                 )
                             } else {
@@ -730,6 +844,7 @@ fun PullUpDock(
                                     onLongPress = { popupApp = it },
                                     onDismissMenu = { popupApp = null },
                                     isLandscape = isLandscapeDock,
+                                    verticalGap = landscapeVerticalGap,
                                     onIconPositioned = { pkg, center -> dockIconCenters[pkg] = center }
                                 )
                             }
@@ -746,6 +861,19 @@ fun PullUpDock(
                     // 字不动；去字、移到底部、按洞察出现三点沿用 422（见
                     // insightVisible 定义）；D3／意图态仍随面板
                     // AnimatedVisibility 隐藏（不动）。
+                    // 横屏竖列把手：叠在顶部 20dp 内边距里（不占布局高，
+                    // 图标从 20dp 起排不被压）；纯视觉，拖拽仍走玻璃盒手势。
+                    if (isLandscapeDock) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 8.dp)
+                                .size(width = 32.dp, height = 4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(AILauncherColors.current.Hint.copy(alpha = 0.5f))
+                                .testTag("dock_handle")
+                        )
+                    }
                     if (insightVisible) {
                         Box(
                             modifier = Modifier
@@ -1207,20 +1335,45 @@ private fun DockRow4(
     onLongPress: (AppInfo) -> Unit,
     onDismissMenu: () -> Unit,
     isLandscape: Boolean = false,
+    // 横屏竖列图标纵向间距（高度不足时已压缩，满高 16dp）
+    verticalGap: Dp = 16.dp,
     // 上报图标窗口中心（供点按涟漪中心计算）
     onIconPositioned: (String, Offset) -> Unit = { _, _ -> }
 ) {
-    // v0.68.82（第 3 项）：横屏改回横向（同竖屏），不再竖排
+    // 横屏（Bob 2026-12-13）：4 个常用竖排成列，左右内边距各 16、上下各 20。
+    if (isLandscape) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(verticalGap),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            apps.forEach { app ->
+                DockIconButton(
+                    app = app,
+                    iconSize = 56.dp,
+                    corner = 12.dp,
+                    badgeHeight = 20.dp,
+                    menuApp = menuApp,
+                    onLaunch = onLaunch,
+                    onLongPress = onLongPress,
+                    onDismissMenu = onDismissMenu,
+                    onIconPositioned = onIconPositioned
+                )
+            }
+        }
+        return
+    }
     BoxWithConstraints(
         modifier = Modifier
-            .let { if (isLandscape) it.wrapContentWidth() else it.fillMaxWidth() }
+            .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
         val iconSize = 56.dp
         val gap = 16.dp
         Row(
-            modifier = Modifier
-                .let { if (isLandscape) it.wrapContentWidth() else it.fillMaxWidth() },
+            modifier = Modifier.fillMaxWidth(),
             // v0.27.2：居中（之前 spacedBy 默认左对齐）
             horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
@@ -1251,21 +1404,32 @@ private fun DockGrid10(
     onLongPress: (AppInfo) -> Unit,
     onDismissMenu: () -> Unit,
     isLandscape: Boolean = false,
+    // 横屏竖列行距（高度不足时已压缩，满高 12dp）
+    verticalGap: Dp = 12.dp,
     // 上报图标窗口中心（供点按涟漪中心计算）
     onIconPositioned: (String, Offset) -> Unit = { _, _ -> }
 ) {
-    // v0.68.82（第 3 项）：横屏改回横向 5 列（同竖屏），不再 2 列竖排
-    val cols = 5
+    // 横屏（Bob 2026-12-13）：2 列 × 5 行竖列，列距 12、左右内边距各 16、
+    // 上下各 20；竖屏仍 5 列 × 2 行、间距 8，一字不动。
+    val cols = if (isLandscape) 2 else 5
     Column(
         modifier = Modifier
-            .let { if (isLandscape) it.wrapContentWidth() else it.fillMaxWidth() }
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .let { if (isLandscape) it.fillMaxSize() else it.fillMaxWidth() }
+            .padding(
+                horizontal = 16.dp,
+                vertical = if (isLandscape) 20.dp else 16.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(
+            if (isLandscape) verticalGap else 8.dp
+        )
     ) {
         apps.chunked(cols).forEach { row ->
             Row(
-                modifier = Modifier.let { if (isLandscape) it.wrapContentWidth() else it.fillMaxWidth() },
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(
+                    if (isLandscape) 12.dp else 8.dp,
+                    Alignment.CenterHorizontally
+                )
             ) {
                 row.forEach { app ->
                     // v0.68.77（Bob）：横屏不用 weight，否则被撑开散掉

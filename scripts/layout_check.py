@@ -12,6 +12,9 @@ Dock 宠物连接几何（check_dock_pet）、意图甲板聚焦几何
 已随意图面板与宠物退役；486（2026-11-11）简报会行拿掉后 today_nextup
 节点不再出现，check_state 对缺失节点只记 LAYOUT INFO 跳过、不判 FAIL，
 故首页实际断言只剩简报（cover_hero）/Dock（dock_panel）一对。
+横屏程序坞为右侧竖列（2026-12-13）：hero 收进左区（预留按 D2 算死
+176dp、内容封顶 664dp），与竖列同处顶部带，hero×dock 不相交断言
+在横屏腿直接守左区/竖列分区；dock_panel 在屏断言守竖列不溢出。
 
 用法：layout_check.py <dump_dir> <screen_w_px> <screen_h_px>
 输入约定（smoke.sh 第 21 段与既有段产出的 dump，缺失记 INFO 跳过）：
