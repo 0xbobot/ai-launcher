@@ -41,6 +41,24 @@ object UserMemoryStore {
         }
     }
 
+    /**
+     * 清除本机习惯和结构化记忆。
+     *
+     * 这是隐私中心的可逆性边界：只清除 user_memory 中的习惯条目，不触碰系统通知、日历、短信
+     * 权限，也不删除用户配置的模型 Key。下次产生新卡片时记忆会重新开始累计。
+     */
+    fun clear(context: Context) {
+        synchronized(lock) {
+            val store = prefs(context)
+            val enabled = store.getBoolean(KEY_ENABLED, true)
+            store.edit()
+                .clear()
+                .putInt(KEY_SCHEMA, 1)
+                .putBoolean(KEY_ENABLED, enabled)
+                .apply()
+        }
+    }
+
     internal fun snapshot(
         prefs: SharedPreferences,
         nowMs: Long

@@ -99,6 +99,9 @@ import com.bobot.ailauncher.data.OtaInfo
 import com.bobot.ailauncher.data.OtaUpdater
 import com.bobot.ailauncher.data.UPDATE_INSTALL_LABEL
 import com.bobot.ailauncher.data.UPDATE_RETRY_LABEL
+import com.bobot.ailauncher.data.PrivacyDescriptor
+import com.bobot.ailauncher.data.privacyDescriptors
+import com.bobot.ailauncher.data.privacySummary
 import com.bobot.ailauncher.ui.theme.AILauncherColors
 import com.bobot.ailauncher.ui.theme.AILauncherType
 import com.bobot.ailauncher.ui.theme.confirmHaptic
@@ -362,6 +365,15 @@ fun SettingsScreen() {
                 }
             }
 
+            // #52 第一批：隐私中心独立成卡，不把权限状态藏在“智能”设置里。
+            // 所有来源都从同一目录展示用途、读取范围和保存位置；未授权时只显示
+            // 可操作的“去接上”，不把缺失权限伪装成已连接。
+            item {
+                PrivacyGroupCard(modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp))
+            }
+
             // 落款：只留手写体 bobot 词标（Bob 2026-11-07 发来的图，
             // 同款矢量版 bobot-wordmark.svg 的透明底渲染，1372x632，#a13f04）。
             // 词标是图片资产（res/drawable/bobot_wordmark.png），不是排版文字；
@@ -437,6 +449,231 @@ private fun SmartGroupCard(
         SmartSectionBody(hideOnBlur = hideOnBlur, fieldFocusMods = fieldFocusMods)
         SettingsGroupSubLabel("关于")
         AboutSectionBody()
+    }
+}
+
+private data class PrivacyRowState(
+    val descriptor: PrivacyDescriptor,
+    val granted: Boolean,
+    val actionText: String? = null,
+)
+
+/** #52 第一批：集中展示权限、数据范围和本地习惯清除入口。 */
+@Composable
+private fun PrivacyGroupCard(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val defaultGranted = rememberPermissionState { isDefaultLauncher(context) }
+    val notificationGranted = rememberPermissionState { isNotificationAccessGranted(context) }
+    val calendarGranted = rememberPermissionState { isCalendarGranted(context) }
+    val smsGranted = rememberPermissionState { isSmsGranted(context) }
+    val llmConfigured = rememberPermissionState { LlmConfig.hasKey(context) }
+    val openCalendar = rememberCalendarPermissionOpener(calendarGranted)
+    val openSms = rememberSmsPermissionOpener(smsGranted)
+    var showClearDialog by remember { mutableStateOf(false) }
+    var showMessageDisclosure by remember { mutableStateOf(false) }
+
+    val byId = mapOf(
+        "default_launcher" to defaultGranted.value,
+        "notification" to notificationGranted.value,
+        "calendar" to calendarGranted.value,
+        "message" to smsGranted.value,
+        "llm" to llmConfigured.value,
+    )
+    val summary = privacySummary(byId)
+    val rows = privacyDescriptors().map { descriptor ->
+        PrivacyRowState(
+            descriptor = descriptor,
+            granted = byId[descriptor.id] == true,
+            actionText = when (descriptor.id) {
+                "default_launcher", "notification", "calendar", "message" ->
+                    if (byId[descriptor.id] == true) "管理" else "去接上"
+                else -> null
+            },
+        )
+    }
+
+    SettingsGroupCard(modifier = modifier, title = "隐私与权限") {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "每项能力都可以单独管理。没有接入时，AI Launcher 不读取对应来源。",
+                fontSize = AILauncherType.Footnote.fontSize,
+                color = AILauncherColors.current.Hint,
+                lineHeight = 18.sp,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = summary.label,
+                fontSize = AILauncherType.BodyLarge.fontSize,
+                fontWeight = FontWeight.Medium,
+                color = AILauncherColors.current.Title,
+            )
+        }
+        rows.forEachIndexed { index, row ->
+            if (index > 0) SettingsDivider()
+            PrivacyRow(
+                state = row,
+                onAction = {
+                    view.tickHaptic()
+                    when (row.descriptor.id) {
+                        "default_launcher" -> openHomeSettings(context)
+                        "notification" -> openNotificationSettings(context)
+                        "calendar" -> if (calendarGranted.value) {
+                            openAppDetailsSettings(context)
+                        } else {
+                            openCalendar()
+                        }
+                        "message" -> if (smsGranted.value) {
+                            openAppDetailsSettings(context)
+                        } else {
+                            showMessageDisclosure = true
+                        }
+                    }
+                },
+            )
+        }
+        SettingsDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "本地习惯",
+                    fontSize = AILauncherType.Body.fontSize,
+                    fontWeight = FontWeight.Medium,
+                    color = AILauncherColors.current.Title,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "清除 AI Launcher 在本机记录的结构化习惯，不会撤销系统权限。",
+                    fontSize = AILauncherType.Footnote.fontSize,
+                    color = AILauncherColors.current.Hint,
+                    lineHeight = 18.sp,
+                )
+            }
+            TextButton(onClick = { showClearDialog = true }) {
+                Text(
+                    text = "清除",
+                    fontSize = AILauncherType.Callout.fontSize,
+                    color = AILauncherColors.current.Accent,
+                )
+            }
+        }
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("清除本地习惯？") },
+            text = {
+                Text("这只会删除 AI Launcher 在本机保存的习惯和结构化记忆，不会撤销通知、日历或短信权限。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    UserMemoryStore.clear(context)
+                    showClearDialog = false
+                    IslandToasts.show("本地习惯已清除")
+                }) { Text("清除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) { Text("取消") }
+            },
+        )
+    }
+
+    if (showMessageDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showMessageDisclosure = false },
+            title = {
+                Text(
+                    text = "让我读读你的短信",
+                    fontSize = AILauncherType.BodyLarge.fontSize,
+                    fontWeight = FontWeight.Medium,
+                    color = AILauncherColors.current.Title,
+                )
+            },
+            text = {
+                Text(
+                    text = "我要读短信里的账单和体检预约提醒。只看最近 7 天的短信，只找账单和预约这两类，看完不留原文，也不会发到别处。",
+                    fontSize = AILauncherType.Body.fontSize,
+                    color = AILauncherColors.current.Body,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMessageDisclosure = false
+                    openSms()
+                }) {
+                    Text(
+                        text = "同意",
+                        fontSize = AILauncherType.Callout.fontSize,
+                        color = AILauncherColors.current.Accent,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMessageDisclosure = false }) {
+                    Text(
+                        text = "取消",
+                        fontSize = AILauncherType.Callout.fontSize,
+                        color = AILauncherColors.current.Hint,
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PrivacyRow(state: PrivacyRowState, onAction: () -> Unit) {
+    Column(modifier = Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = state.descriptor.title,
+                    fontSize = AILauncherType.Body.fontSize,
+                    fontWeight = FontWeight.Medium,
+                    color = AILauncherColors.current.Title,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = state.descriptor.purpose,
+                    fontSize = AILauncherType.Footnote.fontSize,
+                    color = AILauncherColors.current.Body,
+                    lineHeight = 18.sp,
+                )
+            }
+            if (state.actionText != null) {
+                TextButton(onClick = onAction) {
+                    Text(
+                        text = state.actionText,
+                        fontSize = AILauncherType.Callout.fontSize,
+                        color = AILauncherColors.current.Accent,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "读取：${state.descriptor.dataScope}",
+            fontSize = AILauncherType.Caption.fontSize,
+            color = AILauncherColors.current.Hint,
+            lineHeight = 17.sp,
+        )
+        Text(
+            text = "保存：${state.descriptor.storage}",
+            fontSize = AILauncherType.Caption.fontSize,
+            color = AILauncherColors.current.Hint,
+            lineHeight = 17.sp,
+        )
+        SettingsStatusRow(
+            ok = state.granted,
+            text = if (state.granted) "已接入" else "未接入（可选）",
+        )
     }
 }
 
