@@ -786,12 +786,7 @@ fun PullUpDock(
                                     .testTag("dock_handle"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 32.dp, height = 4.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(AILauncherColors.current.Hint.copy(alpha = 0.5f))
-                                )
+                                DockHandleBar()
                             }
                         }
                         // 面板内容区：crossfade + scale，卡片高度用快弹簧跟随
@@ -864,13 +859,10 @@ fun PullUpDock(
                     // 横屏竖列把手：叠在顶部 20dp 内边距里（不占布局高，
                     // 图标从 20dp 起排不被压）；纯视觉，拖拽仍走玻璃盒手势。
                     if (isLandscapeDock) {
-                        Box(
+                        DockHandleBar(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 8.dp)
-                                .size(width = 32.dp, height = 4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(AILauncherColors.current.Hint.copy(alpha = 0.5f))
                                 .testTag("dock_handle")
                         )
                     }
@@ -1322,6 +1314,17 @@ private fun FullAppsOverlay(
                 .weight(1f)
         )
     }
+}
+
+/** 程序坞把手条：竖屏居中块与横屏竖列顶部叠放共用同一根条。 */
+@Composable
+private fun DockHandleBar(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(width = 32.dp, height = 4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(AILauncherColors.current.Hint.copy(alpha = 0.5f))
+    )
 }
 
 /** 第一档：4 个常用大图标（56dp），只留图标，卡内严格垂直居中。
