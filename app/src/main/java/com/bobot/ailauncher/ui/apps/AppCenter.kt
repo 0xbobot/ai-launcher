@@ -1278,31 +1278,45 @@ internal fun MarketGuideRow(
     term: String,
     onClick: () -> Unit
 ) {
+    CenteredActionRow(text = "去应用市场搜「$term」", ellipsis = true, onClick = onClick)
+}
+
+/** 三处居中动作行共用版式：Footnote、Title 75%、Medium、金色 16dp 箭头、48dp 最小触控高。 */
+@Composable
+private fun CenteredActionRow(
+    text: String,
+    enabled: Boolean = true,
+    showArrow: Boolean = true,
+    ellipsis: Boolean = false,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         Text(
-            text = "去应用市场搜「$term」",
+            text = text,
             fontSize = AILauncherType.Footnote.fontSize,
             color = AILauncherColors.current.Title.copy(alpha = 0.75f),
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
+            maxLines = if (ellipsis) 1 else Int.MAX_VALUE,
+            overflow = if (ellipsis) TextOverflow.Ellipsis else TextOverflow.Clip,
+            modifier = if (ellipsis) Modifier.weight(1f, fill = false) else Modifier
         )
-        Spacer(modifier = Modifier.width(4.dp))
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = null,
-            tint = AILauncherColors.current.Accent,
-            modifier = Modifier.size(16.dp)
-        )
+        if (showArrow) {
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = AILauncherColors.current.Accent,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 
@@ -1317,31 +1331,12 @@ internal fun FeedbackRetryRow(
     loading: Boolean,
     onClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(enabled = !loading) { onClick() }
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = if (loading) "正在确认…" else "再确认一次",
-            fontSize = AILauncherType.Footnote.fontSize,
-            color = AILauncherColors.current.Title.copy(alpha = 0.75f),
-            fontWeight = FontWeight.Medium
-        )
-        if (!loading) {
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                tint = AILauncherColors.current.Accent,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-    }
+    CenteredActionRow(
+        text = if (loading) "正在确认…" else "再确认一次",
+        enabled = !loading,
+        showArrow = !loading,
+        onClick = onClick
+    )
 }
 
 /**
@@ -1355,29 +1350,7 @@ internal fun FeedbackRetryRow(
 internal fun CatalogRetryRow(
     onClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = "重试",
-            fontSize = AILauncherType.Footnote.fontSize,
-            color = AILauncherColors.current.Title.copy(alpha = 0.75f),
-            fontWeight = FontWeight.Medium
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = null,
-            tint = AILauncherColors.current.Accent,
-            modifier = Modifier.size(16.dp)
-        )
-    }
+    CenteredActionRow(text = "重试", onClick = onClick)
 }
 
 /** 列表到顶继续下滑 → D2 的嵌套滚动连接 */
