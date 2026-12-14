@@ -34,9 +34,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1025,6 +1027,17 @@ private fun railGlyphStrokeWidth(w: Float): Float = w * 0.08f
 private fun railGlyphStroke(w: Float): Stroke =
     Stroke(width = railGlyphStrokeWidth(w), cap = StrokeCap.Round, join = StrokeJoin.Round)
 
+/** 字形内的直线段共用：描边宽与圆头与 railGlyphStroke 同一套。 */
+private fun DrawScope.railGlyphLine(color: Color, start: Offset, end: Offset, w: Float) {
+    drawLine(
+        color = color,
+        start = start,
+        end = end,
+        strokeWidth = railGlyphStrokeWidth(w),
+        cap = StrokeCap.Round
+    )
+}
+
 /**
  * v0.68.8（Bob）：线条风星星——与房子同款细描边+圆角，和字母统一。
  */
@@ -1085,13 +1098,7 @@ private fun EyeOffGlyph(
             style = style
         )
         // 斜线（表示隐藏）
-        drawLine(
-            color = color,
-            start = Offset(w * 0.16f, h * 0.80f),
-            end = Offset(w * 0.84f, h * 0.20f),
-            strokeWidth = railGlyphStrokeWidth(w),
-            cap = StrokeCap.Round
-        )
+        railGlyphLine(color, Offset(w * 0.16f, h * 0.80f), Offset(w * 0.84f, h * 0.20f), w)
     }
 }
 
@@ -1125,13 +1132,7 @@ private fun FoldGlyph(
             style = style
         )
         // 标签槽：盒身中部一道短横
-        drawLine(
-            color = color,
-            start = Offset(w * 0.35f, h * 0.59f),
-            end = Offset(w * 0.65f, h * 0.59f),
-            strokeWidth = railGlyphStrokeWidth(w),
-            cap = StrokeCap.Round
-        )
+        railGlyphLine(color, Offset(w * 0.35f, h * 0.59f), Offset(w * 0.65f, h * 0.59f), w)
     }
 }
 
@@ -1165,20 +1166,8 @@ internal fun UnreadGlyph(
             style = style
         )
         // 封口：左右上角向中下收
-        drawLine(
-            color = color,
-            start = Offset(left, top),
-            end = Offset(w * 0.50f, h * ENVELOPE_FLAP_APEX_FRACTION),
-            strokeWidth = railGlyphStrokeWidth(w),
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = color,
-            start = Offset(right, top),
-            end = Offset(w * 0.50f, h * ENVELOPE_FLAP_APEX_FRACTION),
-            strokeWidth = railGlyphStrokeWidth(w),
-            cap = StrokeCap.Round
-        )
+        railGlyphLine(color, Offset(left, top), Offset(w * 0.50f, h * ENVELOPE_FLAP_APEX_FRACTION), w)
+        railGlyphLine(color, Offset(right, top), Offset(w * 0.50f, h * ENVELOPE_FLAP_APEX_FRACTION), w)
     }
 }
 
