@@ -26,7 +26,7 @@ private val PRIVACY_DESCRIPTORS = listOf(
     PrivacyDescriptor(
         id = "notification",
         title = "通知",
-        purpose = "展示正在进行时和通知驱动的提醒",
+        purpose = "展示正在发生的事和新到的提醒，没接到的电话点一下就能回拨",
         dataScope = "读取其他应用发出的通知标题、正文和来源",
         storage = "默认仅在本机处理；配置大模型后，脱敏上下文可能发往该服务",
     ),

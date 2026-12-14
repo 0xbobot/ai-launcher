@@ -1633,32 +1633,21 @@ internal fun maskPhoneNumber(number: String): String {
     }
 }
 
-/** 设置连接器列表里一行的数据（设计稿 §5.3：名字、状态、它提供什么、断开按钮） */
+/** 一个智能来源的状态（设计稿 §5.3）：名字、它提供什么、接没接上、最后使用。 */
 data class ConnectorState(
     val key: String,
     val name: String,
     val desc: String,
-    /** 是否已接上（权限已授——第十三批起开关不再是一道关，
-     * 接上＝权限给了；本字段就是设置页开关的显示值） */
+    /** 是否已接上（权限已授——第十三批起开关不再是一道关，接上＝权限给了） */
     val granted: Boolean,
     /** 最后使用时间文案：今天用过 / 昨天用过 / N 天前用过 / 还没用过 */
     val lastUsedLabel: String
 )
 
 /**
- * 提醒来源状态行文案（只做展示、不可点）：还没接上 / 已经接上了·最后使用。
- * 纯函数，单测锁死。第十三批：“已关闭”分支随开关一起删掉——没有开关
- * 可关，只有权限给了没给。
- */
-fun connectorStatusText(state: ConnectorState): String = when {
-    !state.granted -> "还没接上"
-    else -> "已经接上了 · ${state.lastUsedLabel}"
-}
-
-/**
  * 智能源顺序（设计稿 §2，2026-11-08 Bob 定：按源对智能的提升比例，
  * 贡献大的在前，已按卡片实际的源依赖核对）：消息 > 通知 > 日历 > 电话拨号器。
- * buildConnectorStates、设置页“智能”区行序与引导卡的顺序都以它为准，
+ * buildConnectorStates 与引导卡的顺序都以它为准，
  * 是同一份（第十四批，Bob 2026-11-10 23:45 定统一——引导卡直接按这
  * 份顺序出，不另写一份）。
  * 联系人已取消（同日 Bob 定：不是必须的，不申请 READ_CONTACTS）——
@@ -1688,9 +1677,8 @@ fun connectorDescription(key: String): String = when (key) {
  * 电话拨号器随通知计：通知接上才算，它没有自己的开关）。
  * 默认桌面不是源，不进这个列表、不计入等级。纯函数，单测锁死。
  *
- * 电话拨号器行的开关显示与计数走同一口径（2026-11-08 Bob 定：电话拨号器
- * 开关跟着通知走——第十三批改为跟着通知的权限走）：通知权限未授，电话拨号器
- * 行显示关、行变灰点不动；通知接上时行可点，开关反映通知的状态。
+ * 电话拨号器计数跟着通知走（2026-11-08 Bob 定；设置页电话行已随旧来源卡
+ * 收掉、并进隐私中心通知行文案，Bob 2026-12-14 定，计数口径不变）。
  * 电话拨号器没有自己的启用标志可留（第十三批已删），不写回任何东西。
  */
 fun connectedSourceCount(states: List<ConnectorState>): Int {
@@ -1708,16 +1696,6 @@ fun connectedSourceCount(states: List<ConnectorState>): Int {
     }
 }
 
-/**
- * 电话拨号器行能不能点（与等级计数同一条口径）：通知已接上时行可点
- * （这时开关反映通知已接上，点它去通知设置页）；通知权限未授时行变灰、
- * 开关点不动——电话拨号器没有自己的开关，不能单独开。纯函数，单测锁死。
- */
-fun isDialerRowEnabled(states: List<ConnectorState>): Boolean {
-    val byKey = states.associateBy { it.key }
-    return byKey[UiPrefs.CONNECTOR_NOTIFICATION]?.granted ?: false
-}
-
 /** 最后使用时间文案（纯函数，单测锁死） */
 fun formatLastUsed(lastMs: Long, nowMs: Long): String {
     if (lastMs <= 0L) return "还没用过"
@@ -1729,7 +1707,7 @@ fun formatLastUsed(lastMs: Long, nowMs: Long): String {
     }
 }
 
-/** 四个本机连接器的状态（设置 → “智能”区列表用，按 SMART_SOURCE_ORDER 排；
+/** 四个本机连接器的状态（智能等级计数与引导卡用，按 SMART_SOURCE_ORDER 排；
  * 第十三批：只带权限状态，不再带开关——开关不再是一道关。
  * 电话拨号器的 granted 从通知推导（notifGranted），不是直接判的权限：
  * 它没有自己的权限，数据与动作都走通知监听，全批唯一推导出来的“权限”。

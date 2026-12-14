@@ -6,16 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 智能区单测（第七批，设计稿 §2；2026-11-08 Bob 定：提醒来源收进“智能”区，
- * 每行一个控件＋智能等级＋新顺序＋说明 v1；第十三批重写：卡片跟着权限走，
- * 开关不再是一道关——开关只显示接没接上，接上＝权限给了；等级计数、
- * 状态文案、电话拨号器行都只认权限）。
- * 纯函数、JVM 可跑。状态文字不可点、无文字按钮是结构保证：
- * SettingsConnectorRow 的签名里已没有 actionText/onOpen 这类按钮参数，
- * 行内也没有 TextButton（grep 可验），不是靠运行时断言。
- * 仓库的门（refresh/buildSmsCards）是 Context 绑定的，JVM 单测够不着，
- * 锁死方式是删了 UiPrefs 的开关 API（isConnectorEnabled/setConnectorEnabled），
- * 残留的开关门编译不过——见收据。
+ * 智能来源单测（第七批，设计稿 §2；第十三批重写：卡片跟着权限走，
+ * 开关不再是一道关——接上＝权限给了，等级计数只认权限）。
+ * 设置页旧来源卡已收掉（#52，Bob 2026-12-14 定：来源状态与入口只在
+ * 隐私中心一处，电话拨号器并进通知行文案），这里只剩顺序、说明与
+ * 等级计数（引导卡与智能等级还在用）。
+ * 纯函数、JVM 可跑。
  */
 class ConnectorSwitchTest {
 
@@ -36,38 +32,6 @@ class ConnectorSwitchTest {
         // 没有第二个“启用”标志能把它再关掉——双重关已删。
         assertTrue(state(UiPrefs.CONNECTOR_MESSAGE, granted = true).granted)
         assertFalse(state(UiPrefs.CONNECTOR_CALENDAR, granted = false).granted)
-    }
-
-    // 状态行文案（只做展示）
-
-    @Test
-    fun statusText_notGranted() {
-        assertEquals(
-            "还没接上",
-            connectorStatusText(state(UiPrefs.CONNECTOR_MESSAGE, granted = false))
-        )
-    }
-
-    @Test
-    fun statusText_connected() {
-        assertEquals(
-            "已经接上了 · 今天用过",
-            connectorStatusText(state(UiPrefs.CONNECTOR_MESSAGE, granted = true))
-        )
-    }
-
-    @Test
-    fun statusText_noClosedBranch() {
-        // 旧文案“已关闭”（权限给了、开关关了）已随开关一起删掉；
-        // 两个分支之外没有第三种文案。
-        assertEquals(
-            "还没接上",
-            connectorStatusText(state(UiPrefs.CONNECTOR_MESSAGE, granted = false))
-        )
-        assertEquals(
-            "已经接上了 · 今天用过",
-            connectorStatusText(state(UiPrefs.CONNECTOR_MESSAGE, granted = true))
-        )
     }
 
     // 智能源顺序：消息 > 通知 > 日历 > 电话拨号器
@@ -191,35 +155,24 @@ class ConnectorSwitchTest {
         assertEquals(2, connectedSourceCount(inconsistent))
     }
 
-    // 电话拨号器行跟着通知的权限走（第十三批）
-
     @Test
-    fun dialerRowEnabled_followsNotificationGranted() {
-        // 行可点当且仅当通知已接上（权限给了）。
-        assertTrue(isDialerRowEnabled(allStates(notification = true)))
-        assertFalse(isDialerRowEnabled(allStates(notification = false)))
-    }
-
-    @Test
-    fun dialerRowDisabled_whenNotificationNotGranted() {
-        // 通知权限未授 → 电话拨号器行变灰点不动（不能单独开它），等级里也不算它。
+    fun levelCount_phoneNotCountedWhenNotificationNotGranted() {
+        // 通知权限未授 → 电话拨号器等级里不算它（不能单独开它）。
         val states = allStates(
             message = true, notification = false,
             calendar = true
         )
-        assertFalse(isDialerRowEnabled(states))
         assertEquals(2, connectedSourceCount(states))
     }
 
     @Test
-    fun dialerCountsWithNotification_whenNotificationGranted() {
-        // 通知接上 → 电话拨号器跟着算一个（接通知一次涨 2：通知＋电话），
-        // 行可点；没有自己的开关能再单独关掉它。
+    fun levelCount_phoneCountsWithNotification() {
+        // 通知接上 → 电话拨号器跟着算一个（接通知一次涨 2：通知＋电话）；
+        // 没有自己的开关能再单独关掉它。
         val states = allStates(
             message = true, notification = true,
             calendar = true
         )
-        assertTrue(isDialerRowEnabled(states))
         assertEquals(4, connectedSourceCount(states))
     }
 }

@@ -79,16 +79,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bobot.ailauncher.BuildConfig
 import com.bobot.ailauncher.R
-import com.bobot.ailauncher.data.ConnectorState
 import com.bobot.ailauncher.data.NotificationRepository
 import com.bobot.ailauncher.data.SmartCardRepository
 import com.bobot.ailauncher.data.UserMemoryStore
-import com.bobot.ailauncher.data.UiPrefs
-import com.bobot.ailauncher.data.SMART_SOURCE_ORDER
-import com.bobot.ailauncher.data.buildConnectorStates
-import com.bobot.ailauncher.data.connectedSourceCount
-import com.bobot.ailauncher.data.connectorStatusText
-import com.bobot.ailauncher.data.isDialerRowEnabled
 import com.bobot.ailauncher.data.LlmConfig
 import com.bobot.ailauncher.data.LlmKeyStore
 import com.bobot.ailauncher.data.LlmConnectionTester
@@ -127,29 +120,12 @@ import androidx.compose.ui.semantics.semantics
 import com.bobot.ailauncher.ui.island.IslandToasts
 
 /**
- * 「让助手更聪明」卡收起行文案（纯函数，2026-11-14 Bob 定：与来源卡同一口径，
+ * 「让助手更聪明」卡收起行文案（纯函数，2026-11-14 Bob 定：与版本区同一口径，
  * 收起只留一行 + chevron）：已填 Key 写「大模型已经配好了」，没填写卡名；
  * 展开态标题恒为卡名。说明文字只在展开态出现，见下面卡片内。
  */
 fun llmCardTitle(expanded: Boolean, apiKeyBlank: Boolean): String =
     if (!expanded && !apiKeyBlank) "大模型已经配好了" else "让助手更聪明"
-
-/**
- * 智能区合并卡两行可见态（纯函数状态机，2026-11-14 Bob 定：两行各展开各的）：
- * 来源行收起与否 = effectiveSourcesCardCollapsed（没接满强制展开）；
- * 大模型行展开与否 = llmExpanded 原值。一行点按只翻转本行——来源行点按
- * 改 storedCollapsed，大模型行点按改 llmExpanded，另一行原样不动。
- */
-data class SmartSectionRowsVisible(val sourcesCollapsed: Boolean, val llmExpanded: Boolean)
-
-fun smartSectionRowsVisible(
-    allConnected: Boolean,
-    sourcesStoredCollapsed: Boolean?,
-    llmExpanded: Boolean,
-): SmartSectionRowsVisible = SmartSectionRowsVisible(
-    sourcesCollapsed = UiPrefs.effectiveSourcesCardCollapsed(allConnected, sourcesStoredCollapsed),
-    llmExpanded = llmExpanded,
-)
 
 /**
  * 版本卡上行（更新行）主文案（纯函数，2026-11-14 Bob 定：检查更新 +
@@ -427,18 +403,16 @@ private fun SettingsGroupCard(
     }
 }
 
-/** 桌面组：版本（检查更新 + 加入测试计划）+ 默认桌面。 */
+/** 桌面组：版本（检查更新 + 加入测试计划）。默认桌面状态与入口在隐私中心（#52，Bob 2026-12-14 定收掉重复区）。 */
 @Composable
 private fun DesktopGroupCard(modifier: Modifier = Modifier) {
     SettingsGroupCard(modifier = modifier, title = "桌面") {
         SettingsGroupSubLabel("版本")
         VersionSectionBody()
-        SettingsGroupSubLabel("默认桌面")
-        DefaultDesktopSectionBody()
     }
 }
 
-/** 智能组：智能（来源 + 大模型）+ 关于（分享给朋友 + 联系我）。 */
+/** 智能组：智能（习惯开关 + 大模型）+ 关于（分享给朋友 + 联系我）。来源状态与入口在隐私中心（#52）。 */
 @Composable
 private fun SmartGroupCard(
     modifier: Modifier = Modifier,
@@ -975,8 +949,10 @@ private fun VersionActionButton(text: String, onClick: () -> Unit) {
 }
 
 /**
- * 智能区内容（不含卡片壳）：来源行 + 分隔线 + 大模型行 + 短信显著披露弹窗。
- * 逻辑与文案原样保留（2026-11-23 v3-B：只换壳，行不动）。
+ * 智能区内容（不含卡片壳）：习惯开关行 + 分隔线 + 大模型行。
+ * 来源状态与接上入口已收进隐私中心（#52，Bob 2026-12-14 定收掉旧来源卡，
+ * 同一信息只在一处呈现）；通知/消息授权跃迁副作用留在这里——用户在隐私卡
+ * 授权时本页仍在组合，跃迁照样触发。
  */
 @Composable
 private fun SmartSectionBody(
@@ -995,9 +971,6 @@ private fun SmartSectionBody(
     var keyStatus by remember { mutableStateOf(LlmConfig.keyStorageStatus(context)) }
     var testing by remember { mutableStateOf(false) }
     var llmExpanded by remember { mutableStateOf(false) }
-    // 智能区来源卡用户点过的收起态（2026-11-14 Bob 定：4/4 默认收起）；
-    // null 表从未点过——首次接满 4/4 时默认收起。进设置页重读 prefs。
-    var sourcesCollapsedOverride by remember { mutableStateOf(UiPrefs.getSourcesCardCollapsed(context)) }
     // 线①学习开关（默认开）：关掉只停用、习惯保留不读，顺序立即回到原来。
     var memoryLearningEnabled by remember {
         mutableStateOf(UserMemoryStore.isEnabled(context))
@@ -1016,131 +989,15 @@ private fun SmartSectionBody(
             keyboardController?.hide()
         }
     }
-    val calendarGranted = rememberPermissionState { isCalendarGranted(context) }
     val notificationGranted = rememberPermissionState { isNotificationAccessGranted(context) }
     val smsGranted = rememberPermissionState { isSmsGranted(context) }
-    val openCalendar = rememberCalendarPermissionOpener(calendarGranted)
-    val openSms = rememberSmsPermissionOpener(smsGranted)
     // 应用运行中去设置里开通知读取权限时系统不回调，在这里重绑监听
     OnGrantedTransition(notificationGranted.value) { rebindListener(context) }
     // 消息刚接上就立即重读短信（不然卡片要等下次回桌面才出现）
     OnGrantedTransition(smsGranted.value) {
         SmartCardRepository.refreshSms(context, force = true)
     }
-    // 显著披露：先讲清要什么、为什么，用户点“同意”后再弹系统框
-    // （设计稿 §5.4：显著披露在第一次请求权限之前）。
-    var disclosure by remember { mutableStateOf<String?>(null) }
-    val connectorStates = remember(
-        calendarGranted.value, notificationGranted.value,
-        smsGranted.value
-    ) { buildConnectorStates(context) }
-    val byKey = connectorStates.associateBy { it.key }
-    // 开关只显示接没接上（第十三批，Bob 2026-11-10 定：双重关全改掉）：
-    // 接上＝权限给了，开关不再是一道关。点没接上的开关 → 走该来源
-    // 既有的接上流程（显著披露/系统框/跳系统设置页，按设计稿 §5.2，
-    // 不另起一套）；用户取消或拒绝，权限仍未授，开关仍为关。
-    // 点已接上的开关 → 跳系统设置页：权限在那里管，关掉回来后开关
-    // 跟着变（断开＝去系统里撤权限，应用内没有撤权限的开关了；
-    // 点按必须有反应，不静默无动作）。
-    fun openConnectorSettings(key: String) {
-        when (key) {
-            UiPrefs.CONNECTOR_NOTIFICATION, UiPrefs.CONNECTOR_PHONE ->
-                openNotificationSettings(context)
-            else -> openAppDetailsSettings(context)
-        }
-    }
-    fun connect(key: String) {
-        when (key) {
-            UiPrefs.CONNECTOR_NOTIFICATION, UiPrefs.CONNECTOR_PHONE ->
-                openNotificationSettings(context)
-            UiPrefs.CONNECTOR_CALENDAR -> openCalendar()
-            UiPrefs.CONNECTOR_MESSAGE -> disclosure = "sms"
-        }
-    }
-    fun onConnectorToggle(state: ConnectorState, turnOn: Boolean) {
-        if (turnOn) connect(state.key) else openConnectorSettings(state.key)
-    }
-    // 智能等级（设计稿 §2，2026-11-08 Bob 定）：已经接上了 N/4 个来源，
-    // 数字随接上/断开实时变（connectorStates 本就随权限状态重算；第十三批起只认权限）。
-    // 2026-11-14 Bob 定：4 个源全接上时这块默认收起，收起是标题行 +
-    // chevron；没接满时保持展开，方便接上剩下的。收起/展开记下来，下次进
-    // 设置页还按上次的来；4/4 首次接满（从未点过）默认收起。
-    val connectedCount = connectedSourceCount(connectorStates)
-    val allSourcesConnected = connectedCount == SMART_SOURCE_ORDER.size
-    // 合并卡两行可见态走纯函数状态机（smartSectionRowsVisible）：
-    // 来源行收起态与大模型行展开态各算各的，互不干扰。
-    val rowsVisible = smartSectionRowsVisible(
-        allSourcesConnected, sourcesCollapsedOverride, llmExpanded
-    )
-    val sourcesCollapsed = rowsVisible.sourcesCollapsed
     Column {
-        // 上行：来源——内容、文案、持久化、纯函数、没接满不可点
-        // 全部原样保留，只是从独立卡片收进这张卡的上行；点标题行
-        // 展开/收起只影响本行（2026-11-14 Bob 定，与版本区同款）。
-        Column(modifier = Modifier.padding(16.dp)) {
-            // 展开/收起只认标题行（与「让助手更聪明」卡同一口径 F-08）；
-            // 4/4 时标题行可点（带 tick），没接满时不可点、保持展开。
-            Row(
-                modifier = if (allSourcesConnected) {
-                    Modifier.fillMaxWidth().clickable {
-                        view.tickHaptic()
-                        val next = !sourcesCollapsed
-                        sourcesCollapsedOverride = next
-                        UiPrefs.setSourcesCardCollapsed(context, next)
-                    }
-                } else {
-                    Modifier.fillMaxWidth()
-                },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "已经接上了 $connectedCount/${SMART_SOURCE_ORDER.size} 个来源",
-                    fontSize = AILauncherType.BodyLarge.fontSize,
-                    fontWeight = FontWeight.Medium,
-                    color = AILauncherColors.current.Title,
-                    modifier = Modifier.weight(1f)
-                )
-                if (allSourcesConnected) {
-                    Icon(
-                        if (sourcesCollapsed) Icons.Filled.KeyboardArrowDown
-                        else Icons.Filled.KeyboardArrowUp,
-                        contentDescription = if (sourcesCollapsed) "展开" else "收起",
-                        tint = AILauncherColors.current.Hint
-                    )
-                }
-            }
-            if (!sourcesCollapsed) {
-                Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { connectedCount / SMART_SOURCE_ORDER.size.toFloat() },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "数据只在这台手机上处理，不会发到别处。",
-                    fontSize = AILauncherType.Footnote.fontSize,
-                    color = AILauncherColors.current.Hint,
-                    lineHeight = 18.sp
-                )
-                // 来源行按 SMART_SOURCE_ORDER 循环（顺序与 GuideCards 同一份表）：
-                // 电话拨号器开关跟着通知走（设计稿 §2，2026-11-08 Bob 定；
-                // 第十三批改为跟着通知的权限走）：它的 granted 本就是
-                // 从通知推导的，直接按 state 渲染；通知没接上时行变灰
-                // 点不动（isDialerRowEnabled），不能单独开。
-                SMART_SOURCE_ORDER.forEach { key ->
-                    Spacer(modifier = Modifier.height(16.dp))
-                    byKey[key]?.let { state ->
-                        SettingsConnectorRow(
-                            state = state,
-                            enabled = if (key == UiPrefs.CONNECTOR_PHONE)
-                                isDialerRowEnabled(connectorStates) else true,
-                            onToggle = { onConnectorToggle(state, it) }
-                        )
-                    }
-                }
-            }
-        }
-        SettingsDivider()
         // 线①：按习惯排卡片（只记本机；关掉按原来的顺序排）。
         Row(
             modifier = Modifier.padding(16.dp),
@@ -1177,15 +1034,13 @@ private fun SmartSectionBody(
         }
         // 两行之间的细分隔线（与版本区同款，见 SettingsDivider）
         SettingsDivider()
-        // 下行：大模型——内容、文案、纯函数、清焦清键盘行为全部原样
-        // 保留，只是从独立卡片收进这张卡的下行；点标题行展开/收起
-        // 只影响本行（2026-11-14 Bob 定，与版本区同款；大模型卡
-        // 原 2026-11-14 00:11 从助手分区整块挪到智能分区）。
+        // 大模型行——内容、文案、纯函数、清焦清键盘行为全部原样保留；
+        // 点标题行展开/收起只影响本行（2026-11-14 Bob 定，与版本区同款）。
         Column(modifier = Modifier.padding(16.dp)) {
             // F-08：展开/收起只认标题行——此前整卡 clickable，编辑中点到
             // 卡片空白区就把输入区连同焦点一起卸载，打断编辑上下文。
             // F-10：点按补 tick（走 Haptics 两档门面）。
-            // 收起行与来源卡同一口径：标题行 + chevron
+            // 收起行与版本区同一口径：标题行 + chevron
             // （llmCardTitle），完整说明文字只在展开块里。
             Row(
                 modifier = Modifier
@@ -1311,62 +1166,6 @@ private fun SmartSectionBody(
 
         }
     }
-    if (disclosure == "sms") {
-        AlertDialog(
-            onDismissRequest = { disclosure = null },
-            title = {
-                Text(
-                    text = "让我读读你的短信",
-                    fontSize = AILauncherType.BodyLarge.fontSize,
-                    fontWeight = FontWeight.Medium,
-                    color = AILauncherColors.current.Title
-                )
-            },
-            text = {
-                Text(
-                    text = "我要读短信里的账单和体检预约提醒。只看最近 7 天的短信，只找账单和预约这两类，看完不留原文，也不会发到别处。",
-                    fontSize = AILauncherType.Body.fontSize,
-                    color = AILauncherColors.current.Body
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { disclosure = null; openSms() }) {
-                    Text(
-                        text = "同意",
-                        fontSize = AILauncherType.Callout.fontSize,
-                        color = AILauncherColors.current.Accent,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { disclosure = null }) {
-                    Text(
-                        text = "取消",
-                        fontSize = AILauncherType.Callout.fontSize,
-                        color = AILauncherColors.current.Hint
-                    )
-                }
-            }
-        )
-    }
-}
-
-/** 默认桌面行（不含卡片壳）：状态＋去设置。 */
-@Composable
-private fun DefaultDesktopSectionBody() {
-    val context = LocalContext.current
-    val defaultGranted = rememberPermissionState { isDefaultLauncher(context) }
-    Column(modifier = Modifier.padding(16.dp)) {
-        SettingsPermissionRow(
-            title = "默认桌面",
-            granted = defaultGranted.value,
-            doneText = "已经设为默认",
-            todoText = "还没设为默认",
-            actionText = "去设置",
-            onOpen = { openHomeSettings(context) }
-        )
-    }
 }
 
 /** 联系邮箱（2026-11-23 Bob 定：关于区“联系我”行的收件地址）。 */
@@ -1439,60 +1238,7 @@ private fun AboutRow(title: String, onClick: () -> Unit) {
 }
 
 
-/**
- * 设置 → 智能区的一行（447；2026-11-08 Bob 真机 verdict 后改：每行只有一个控件）。
- * 标题＋它提供什么＋开关＋状态行。开关只显示接没接上（第十三批：接上＝权限给了，
- * 开关不再是一道关；不许出现“开关开着、状态写着还没接上”）；状态文字只做展示、
- * 不可点，不再有“去开启/接上”文字按钮。点没接上的开关走该来源的接上流程，
- * 点已接上的开关跳系统设置页（在那里可以关掉这个权限）。电话拨号器无权限：
- * 开关反映通知的状态，通知没接上时行变灰点不动（见 isDialerRowEnabled），
- * 不能单独开。触控：开关走 Material3 默认 48dp 热区。
- * 电话拨号器行跟着通知走（设计稿 §2，2026-11-08 Bob 定）：通知没接上时该行
- * enabled=false——标题/说明/状态文字走 Hint 色、开关用 Material3 自身的
- * 禁用态、点不动；通知接上时行恢复可点。
- */
-@Composable
-private fun SettingsConnectorRow(
-    state: ConnectorState,
-    enabled: Boolean = true,
-    onToggle: (Boolean) -> Unit
-) {
-    val view = LocalView.current
-    val connected = state.granted
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = state.name,
-                    fontSize = AILauncherType.Body.fontSize,
-                    fontWeight = FontWeight.Medium,
-                    color = if (enabled) AILauncherColors.current.Title
-                        else AILauncherColors.current.Hint
-                )
-                // desc 只在未接上时显示：已接上时开关开态＋绿色状态行已足够
-                // 表达“已接上”，不再重复读一遍接上有何用（文案审计第 1 批）。
-                if (!connected) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = state.desc,
-                        fontSize = AILauncherType.Footnote.fontSize,
-                        color = AILauncherColors.current.Hint,
-                        lineHeight = 18.sp
-                    )
-                }
-            }
-            Switch(
-                checked = connected,
-                onCheckedChange = { view.tickHaptic(); onToggle(it) },
-                enabled = enabled
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        SettingsStatusRow(ok = connected, text = connectorStatusText(state))
-    }
-}
-
-/** 设置页状态行（连接行与默认桌面行同款）：16dp 对勾＋8dp 间隔＋Footnote 状态文；
+/** 设置页状态行（隐私中心行用）：16dp 对勾＋8dp 间隔＋Footnote 状态文；
  * 接上／已设为默认走 Success 色，否则 Hint 色。 */
 @Composable
 private fun SettingsStatusRow(ok: Boolean, text: String) {
@@ -1525,7 +1271,7 @@ private fun SettingsDivider() {
     )
 }
 
-/** 组内小标签（版本 / 默认桌面 / 关于）：v3-B 稿同一口径（13sp 半粗、标题色）。 */
+/** 组内小标签（版本 / 关于）：v3-B 稿同一口径（13sp 半粗、标题色）。 */
 @Composable
 private fun SettingsGroupSubLabel(text: String) {
     Text(
@@ -1535,45 +1281,4 @@ private fun SettingsGroupSubLabel(text: String) {
         color = AILauncherColors.current.Title,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
     )
-}
-
-/**
- * 设置页默认桌面行（448 自旧“权限”分区并入提醒来源卡；2026-11-08 Bob 定：
- * 默认桌面不是智能的源；2026-11-14 Bob 定：独立成区（智能之后、关于之前），行本身不动）：
- * 标题＋好处＋状态行＋去开启（已开启时只显示状态，不再给无意义的按钮；
- * 触控走 TextButton，热区 ≥48dp）。
- */
-@Composable
-private fun SettingsPermissionRow(
-    title: String,
-    granted: Boolean,
-    doneText: String,
-    todoText: String,
-    actionText: String,
-    onOpen: () -> Unit
-) {
-    val view = LocalView.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontSize = AILauncherType.Body.fontSize,
-                    fontWeight = FontWeight.Medium,
-                    color = AILauncherColors.current.Title
-                )
-            }
-            if (!granted) {
-                TextButton(onClick = { view.tickHaptic(); onOpen() }) {
-                    Text(
-                        text = actionText,
-                        fontSize = AILauncherType.Callout.fontSize,
-                        color = AILauncherColors.current.Accent
-                    )
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        SettingsStatusRow(ok = granted, text = if (granted) doneText else todoText)
-    }
 }
