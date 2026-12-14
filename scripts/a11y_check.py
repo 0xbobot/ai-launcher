@@ -17,7 +17,10 @@
 意图面板/建议面（suggest_dump.xml）已删，deck-example 系列断言一并退役。
 
 Dock 仍在屏内（pet_dump.xml，smoke.sh 第 6 段静态首页帧）：
-底部带（中心 y > 85% 屏高）存在完整落在屏内的可点节点。
+竖屏底部带（中心 y > 85% 屏高）存在完整落在屏内的可点节点；
+横屏（614 起程序坞改右侧竖列、顶锚定）改验右侧竖列带：
+中心 x > 80% 屏宽、完整在屏内的可点节点至少 2 个，且最靠上的
+一个顶边在 20% 屏高以内（顶锚定，面板掉回右下角或滑出屏仍判失败）。
 
 只测量不判失败：
 - 扇形段（fan_dump.xml）：扇形是 Canvas 手势面，统计可点节点；无段语义节点时
@@ -102,16 +105,21 @@ def main():
             item = find_first(root, lambda n: n.get("class") == "android.view.View" and n.get("content-desc") == "Clock")
         report("result-item", item, density, pm)
 
-    # Dock 仍在屏内：静态首页 dump（pet_dump.xml，第 6 段封面静态帧）底部带
-    # （中心 y > 85% 屏高）存在完整落在屏内的可点节点；带宽与完整落屏内
-    # 的判据不变。pet_dump 缺失时 parse 记 INFO，本项不判（第 6 段已断言
-    # 静态首页在场，缺失不会从本检查漏检）。
+    # Dock 仍在屏内：静态首页 dump（pet_dump.xml，第 6 段封面静态帧）。
+    # 竖屏：底部带（中心 y > 85% 屏高）存在完整落在屏内的可点节点。
+    # 横屏：614 起程序坞是右侧竖列（D1 88dp 宽、顶锚定、右缘钉住，
+    # 图标竖排），底部带口径作废——改验右侧竖列带：中心 x > 80% 屏宽、
+    # 完整在屏内的可点节点至少 2 个，且最靠上的顶边在 20% 屏高以内。
+    # 面板滑出右缘（节点不完整落屏）、掉回右下角（顶边超限）、图标
+    # 不可点（带内计数不足）仍判失败。pet_dump 缺失时 parse 记 INFO，
+    # 本项不判（第 6 段已断言静态首页在场，缺失不会从本检查漏检）。
     dock_root = parse(os.path.join(out, "pet_dump.xml"))
     if dock_root is not None:
         first = find_first(dock_root, lambda n: True)
         rb = bounds(first) if first is not None else None  # 首节点=根窗口，bounds 即屏面
         if rb:
             dock = None
+            column = []
             for n in dock_root.iter("node"):
                 if n.get("clickable") != "true":
                     continue
@@ -122,22 +130,27 @@ def main():
                 h = (b[3] - b[1]) * 160.0 / density
                 if w > 300 and h > 300:  # 排除全屏根容器
                     continue
+                contained = (b[0] >= rb[0] and b[1] >= rb[1] and
+                             b[2] <= rb[2] and b[3] <= rb[3])
                 if landscape:
-                    # 横屏 Dock 是右下面板：其格位中心在约 79% 屏高处，
-                    # 「中心入带」是竖屏口径——横屏改验底边入带 + 完整在
-                    # 屏内（锚底且不溢出，属性等价）。
-                    in_band = b[3] > rb[3] * 0.85
-                    contained = (b[0] >= rb[0] and b[1] >= rb[1] and
-                                 b[2] <= rb[2] and b[3] <= rb[3])
-                    if in_band and contained:
-                        dock = b
-                        break
+                    cx = (b[0] + b[2]) / 2.0
+                    if contained and cx > rb[2] * 0.80:
+                        column.append(b)
                     continue
                 cy = (b[1] + b[3]) / 2.0
                 if cy > rb[3] * 0.85 and b[2] <= rb[2] and b[3] <= rb[3]:
                     dock = b
                     break
-            if dock:
+            if landscape:
+                top_anchored = column and min(b[1] for b in column) < rb[3] * 0.20
+                if len(column) >= 2 and top_anchored:
+                    print(f"A11Y OK dock-in-bounds: right-column clickable "
+                          f"nodes={len(column)} first={column[0]} screen={rb}")
+                else:
+                    print(f"A11Y FAIL dock-in-bounds: right-column clickable "
+                          f"nodes={len(column)} top_anchored={bool(top_anchored)} "
+                          f"in static home dump screen={rb}")
+            elif dock:
                 print(f"A11Y OK dock-in-bounds: bottom clickable node={dock} "
                       f"screen={rb}")
             else:
