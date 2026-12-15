@@ -23,9 +23,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -37,7 +40,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
+import com.bobot.ailauncher.data.AI_MAPPING_IN
+import com.bobot.ailauncher.data.AI_MAPPING_OUT
 import com.bobot.ailauncher.data.AppInfo
+import com.bobot.ailauncher.data.CustomCategories
+import com.bobot.ailauncher.data.isAiApp
 import com.bobot.ailauncher.ui.components.AppIconImage
 import com.bobot.ailauncher.ui.theme.AILauncherColors
 import com.bobot.ailauncher.ui.island.IslandToasts
@@ -151,6 +158,40 @@ fun AppPopupMenu(
                 contentPadding = MenuDefaults.DropdownMenuItemContentPadding
             )
         }
+        // AI 页增删（2026-12-16 程序坞分页）：在 AI 页的移出、不在的加入，
+        // 程序坞与应用中心长按同一套。
+        val inAiPage = rememberIsAiApp(app.packageName)
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = AILauncherColors.current.Divider
+        )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = if (inAiPage) "移出 AI 页" else "加入 AI 页",
+                    fontSize = AILauncherType.Callout.fontSize,
+                    color = AILauncherColors.current.Title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = AILauncherColors.current.Accent,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .semantics { invisibleToUser() }
+                )
+            },
+            onClick = {
+                toggleAiApp(context, app, inAiPage)
+                onDismiss()
+            },
+            colors = MenuDefaults.itemColors(textColor = AILauncherColors.current.Title),
+            contentPadding = MenuDefaults.DropdownMenuItemContentPadding
+        )
         // v0.41.11（Bob 选方案1）：卸载从左滑移到长按菜单；ⓘ 已在标题行
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -253,6 +294,37 @@ fun AppShortcutInline(
                 )
             }
         }
+        // AI 页增删（2026-12-16 程序坞分页）：与程序坞长按菜单同一套。
+        val inAiPage = rememberIsAiApp(app.packageName)
+        androidx.compose.material3.HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 24.dp),
+            color = AILauncherColors.current.Divider
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    toggleAiApp(context, app, inAiPage)
+                    onDismiss()
+                }
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = AILauncherColors.current.Accent,
+                modifier = Modifier
+                    .size(22.dp)
+                    .semantics { invisibleToUser() }
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(
+                text = if (inAiPage) "移出 AI 页" else "加入 AI 页",
+                fontSize = AILauncherType.Callout.fontSize,
+                color = AILauncherColors.current.Title
+            )
+        }
         // 卸载
         androidx.compose.material3.HorizontalDivider(
             modifier = Modifier.padding(horizontal = 24.dp),
@@ -294,4 +366,34 @@ fun AppShortcutInline(
         }
         Spacer(modifier = Modifier.height(8.dp))
     }
+}
+
+/**
+ * AI 页归属（Bob 2026-12-16 程序坞分页）：长按菜单「加入 AI 页 /
+ * 移出 AI 页」共用判定与切换。例外走 CustomCategories mapping
+ * （"ai"/"not-ai"，不加分组定义，能力页零影响，见 AiApps）。
+ */
+@Composable
+private fun rememberIsAiApp(packageName: String): Boolean {
+    val context = LocalContext.current
+    val mappingTick by CustomCategories.mappingTick.collectAsState()
+    return remember(packageName, mappingTick) {
+        isAiApp(packageName, CustomCategories.getMapping(context))
+    }
+}
+
+private fun toggleAiApp(
+    context: android.content.Context,
+    app: AppInfo,
+    currentlyIn: Boolean
+) {
+    CustomCategories.setMapping(
+        context,
+        app.packageName,
+        if (currentlyIn) AI_MAPPING_OUT else AI_MAPPING_IN
+    )
+    IslandToasts.show(
+        if (currentlyIn) "已移出 AI 页"
+        else "已加入 AI 页，左滑程序坞就能看到"
+    )
 }

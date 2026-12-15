@@ -1,0 +1,161 @@
+package com.bobot.ailauncher.ui.apps
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 程序坞分页纯逻辑单测（Bob 2026-12-16 拍板：把手变指示器，
+ * 左滑翻到 AI 应用页）：页数/容量/AI 续页、空 AI 不分页、
+ * 松手落页、边缘阻力、指示器段状态。
+ */
+class DockPagingTest {
+
+    // ---------- 容量与页数 ----------
+
+    @Test
+    fun `capacity - D1 four D2 ten`() {
+        assertEquals(4, dockPageCapacity(isD2 = false))
+        assertEquals(10, dockPageCapacity(isD2 = true))
+    }
+
+    @Test
+    fun `pageCount - no AI apps means no paging`() {
+        assertEquals(1, dockPageCount(aiCount = 0, capacity = 4))
+        assertEquals(1, dockPageCount(aiCount = 0, capacity = 10))
+    }
+
+    @Test
+    fun `pageCount - AI apps fill and continue pages`() {
+        // D1 每页 4：1..4 个一页，5 个续第二页，12 个三页
+        assertEquals(2, dockPageCount(aiCount = 1, capacity = 4))
+        assertEquals(2, dockPageCount(aiCount = 4, capacity = 4))
+        assertEquals(3, dockPageCount(aiCount = 5, capacity = 4))
+        assertEquals(4, dockPageCount(aiCount = 12, capacity = 4))
+        // D2 每页 10：10 个一页，11 个续页，24 个三页
+        assertEquals(2, dockPageCount(aiCount = 10, capacity = 10))
+        assertEquals(3, dockPageCount(aiCount = 11, capacity = 10))
+        assertEquals(4, dockPageCount(aiCount = 24, capacity = 10))
+    }
+
+    @Test
+    fun `aiPageRange - slices per page and smart page empty`() {
+        assertTrue(dockAiPageRange(page = 0, aiCount = 12, capacity = 4).isEmpty())
+        assertEquals(0..3, dockAiPageRange(page = 1, aiCount = 12, capacity = 4))
+        assertEquals(4..7, dockAiPageRange(page = 2, aiCount = 12, capacity = 4))
+        assertEquals(8..11, dockAiPageRange(page = 3, aiCount = 12, capacity = 4))
+        // 末页不满
+        assertEquals(8..9, dockAiPageRange(page = 3, aiCount = 10, capacity = 4))
+        // 越界页为空
+        assertTrue(dockAiPageRange(page = 4, aiCount = 10, capacity = 4).isEmpty())
+        assertTrue(dockAiPageRange(page = 1, aiCount = 0, capacity = 4).isEmpty())
+    }
+
+    @Test
+    fun `pageClamp - tier change or removal falls back to last page`() {
+        // D1 在第 3 页（12 个 AI），升 D2 只剩 2 页 → 落回末页
+        assertEquals(1, dockPageClamp(page = 3, pageCount = 2))
+        assertEquals(0, dockPageClamp(page = 2, pageCount = 1))
+        assertEquals(0, dockPageClamp(page = -1, pageCount = 3))
+        assertEquals(2, dockPageClamp(page = 2, pageCount = 3))
+    }
+
+    // ---------- 松手落页 ----------
+
+    @Test
+    fun `pageTarget - slow drag past quarter width turns page`() {
+        val w = 400f
+        // 左滑过 1/4 → 下一页；右滑过 1/4 → 上一页
+        assertEquals(1, dockPageTarget(0, dragX = -101f, velocityX = 0f, w, pageCount = 3))
+        assertEquals(0, dockPageTarget(1, dragX = 101f, velocityX = 0f, w, pageCount = 3))
+        // 不够 1/4 回当前页
+        assertEquals(0, dockPageTarget(0, dragX = -99f, velocityX = 0f, w, pageCount = 3))
+        assertEquals(1, dockPageTarget(1, dragX = 40f, velocityX = 0f, w, pageCount = 3))
+    }
+
+    @Test
+    fun `pageTarget - fling turns page regardless of displacement`() {
+        val w = 400f
+        assertEquals(1, dockPageTarget(0, dragX = -10f, velocityX = -900f, w, pageCount = 3))
+        assertEquals(0, dockPageTarget(1, dragX = 10f, velocityX = 900f, w, pageCount = 3))
+    }
+
+    @Test
+    fun `pageTarget - clamps at first and last page`() {
+        val w = 400f
+        assertEquals(0, dockPageTarget(0, dragX = 300f, velocityX = 2000f, w, pageCount = 3))
+        assertEquals(2, dockPageTarget(2, dragX = -300f, velocityX = -2000f, w, pageCount = 3))
+        assertEquals(0, dockPageTarget(0, dragX = -300f, velocityX = -2000f, w, pageCount = 1))
+    }
+
+    // ---------- 边缘阻力 ----------
+
+    @Test
+    fun `resistedOffset - inside range follows finger exactly`() {
+        assertEquals(-200f, dockPagerResistedOffset(-200f, 400f, pageCount = 3), 0.001f)
+        assertEquals(-800f, dockPagerResistedOffset(-800f, 400f, pageCount = 3), 0.001f)
+        assertEquals(0f, dockPagerResistedOffset(0f, 400f, pageCount = 3), 0.001f)
+    }
+
+    @Test
+    fun `resistedOffset - beyond edges only follows 35 percent`() {
+        // 首页右拖 100 → 只走 35
+        assertEquals(35f, dockPagerResistedOffset(100f, 400f, pageCount = 3), 0.001f)
+        // 末页（-800）再左拖 100 → -835
+        assertEquals(-835f, dockPagerResistedOffset(-900f, 400f, pageCount = 3), 0.001f)
+        // 单页不分页：任何横拖都只走阻力
+        assertEquals(-35f, dockPagerResistedOffset(-100f, 400f, pageCount = 1), 0.001f)
+    }
+
+    // ---------- 指示器 ----------
+
+    @Test
+    fun `indicatorSegments - smart dark AI gold current long`() {
+        val segs = dockIndicatorSegments(pageCount = 3, currentPage = 0)
+        assertEquals(3, segs.size)
+        assertFalse(segs[0].isAi)
+        assertTrue(segs[0].isCurrent)
+        assertTrue(segs[1].isAi)
+        assertFalse(segs[1].isCurrent)
+        assertTrue(segs[2].isAi)
+
+        val onAi = dockIndicatorSegments(pageCount = 3, currentPage = 2)
+        assertFalse(onAi[0].isCurrent)
+        assertTrue(onAi[2].isAi)
+        assertTrue(onAi[2].isCurrent)
+    }
+
+    @Test
+    fun `indicatorSegments - single page and clamp`() {
+        val segs = dockIndicatorSegments(pageCount = 1, currentPage = 0)
+        assertEquals(1, segs.size)
+        assertFalse(segs[0].isAi)
+        assertTrue(segs[0].isCurrent)
+        // 当前页越界钳回末段
+        assertTrue(dockIndicatorSegments(pageCount = 2, currentPage = 5)[1].isCurrent)
+    }
+
+    @Test
+    fun `displayPage - switches past half way while dragging`() {
+        val w = 400f
+        assertEquals(0, dockDisplayPage(offsetPx = 0f, w, pageCount = 3))
+        assertEquals(0, dockDisplayPage(offsetPx = -199f, w, pageCount = 3))
+        assertEquals(1, dockDisplayPage(offsetPx = -201f, w, pageCount = 3))
+        assertEquals(2, dockDisplayPage(offsetPx = -800f, w, pageCount = 3))
+        // 边缘阻力位移不越界
+        assertEquals(0, dockDisplayPage(offsetPx = 60f, w, pageCount = 3))
+        assertEquals(2, dockDisplayPage(offsetPx = -900f, w, pageCount = 3))
+    }
+
+    @Test
+    fun `aiProgress - zero on smart page full on AI page interpolated`() {
+        val w = 400f
+        assertEquals(0f, dockAiProgress(offsetPx = 0f, w), 0.001f)
+        assertEquals(0.5f, dockAiProgress(offsetPx = -200f, w), 0.001f)
+        assertEquals(1f, dockAiProgress(offsetPx = -400f, w), 0.001f)
+        assertEquals(1f, dockAiProgress(offsetPx = -800f, w), 0.001f)
+        assertEquals(0f, dockAiProgress(offsetPx = 50f, w), 0.001f)
+        assertEquals(0f, dockAiProgress(offsetPx = -200f, pageWidthPx = 0f), 0.001f)
+    }
+}

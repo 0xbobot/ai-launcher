@@ -1,6 +1,7 @@
 package com.bobot.ailauncher.data
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,6 +16,9 @@ data class CustomGroupDef(val id: String, val label: String)
 object CustomCategories {
     private const val PREFS = "custom_cats"
 
+    /** mapping 变化通知：增删例外后 bump，程序坞 AI 页/长按菜单重算。 */
+    val mappingTick = MutableStateFlow(0)
+
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -27,6 +31,22 @@ object CustomCategories {
         } catch (_: Exception) {
         }
         return out.filterValues { it.isNotBlank() }
+    }
+
+    /**
+     * 写一条手动归属（AI 页增删例外用，见 AiApps）：[groupId] 为 null
+     * 或空白时删除该包的记录。只写 mapping，不写 groups 定义——
+     * 能力页对未知 groupId 直接忽略，零影响。
+     */
+    fun setMapping(context: Context, packageName: String, groupId: String?) {
+        try {
+            val obj = JSONObject(prefs(context).getString("mapping", "{}").orEmpty())
+            if (groupId.isNullOrBlank()) obj.remove(packageName)
+            else obj.put(packageName, groupId)
+            prefs(context).edit().putString("mapping", obj.toString()).apply()
+        } catch (_: Exception) {
+        }
+        mappingTick.value++
     }
 
     fun getCustomGroups(context: Context): List<CustomGroupDef> {

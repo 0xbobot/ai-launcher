@@ -668,6 +668,41 @@ object AppUsageTracker {
     }
 
     /**
+     * 把给定应用按 Dock 衰减分排序（程序坞 AI 页用，Bob 2026-12-16）：
+     * 与智能页同一套 [dockScore] 口径，常用的在前；没用过的（分 ≤0）
+     * 排后面按名称。不做国民应用兜底补齐——给什么排什么。
+     */
+    fun rankByDockScore(context: Context, apps: List<AppInfo>): List<AppInfo> {
+        if (apps.size <= 1) return apps
+        val p = try {
+            prefs(context)
+        } catch (_: Exception) {
+            null
+        }
+        val now = System.currentTimeMillis()
+        val (dow, hour) = currentDowHour()
+        val (prevPkg, prevTime) = if (p == null) "" to 0L else
+            (p.getString(KEY_PREV_PKG, "") ?: "") to p.getLong(KEY_PREV_TIME, 0L)
+        val prevRecent = prevPkg.isNotEmpty() && now - prevTime <= 10 * 60 * 1000
+        data class Scored(val app: AppInfo, val score: Double, val last: Long)
+        val scored = apps.map { app ->
+            val pkg = app.packageName
+            val last = p?.getLong(KEY_LAST_PREFIX + pkg, 0L) ?: 0L
+            val total = p?.getInt(KEY_COUNT_PREFIX + pkg, 0) ?: 0
+            val hw = hwDayTypeCount(context, pkg, dow, hour)
+            val tr = p?.getInt(KEY_TR_PREFIX + prevPkg + "_" + pkg, 0) ?: 0
+            Scored(app, dockScore(hw, total, tr, prevRecent, last, now), last)
+        }
+        val used = scored.filter { it.score > 0 }
+            .sortedWith(compareByDescending<Scored> { it.score }.thenByDescending { it.last })
+            .map { it.app }
+        val unused = scored.filter { it.score <= 0 }
+            .map { it.app }
+            .sortedBy { it.label.toString() }
+        return used + unused
+    }
+
+    /**
      * 取 [count] 个最常用应用。
      * @param smartSort true=智能排序（智能 v3：当前小时的日类型聚合桶
      *   ≥3 时 ×10000 主导 +（衰减后总次数 + 10 分钟内转移占主导时 +500）

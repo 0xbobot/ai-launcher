@@ -12,6 +12,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -29,6 +31,7 @@ import com.bobot.ailauncher.ui.theme.confirmHaptic
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +71,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -91,8 +95,12 @@ import com.bobot.ailauncher.data.LlmConfig
 import com.bobot.ailauncher.data.SuggestionKind
 import com.bobot.ailauncher.data.SuggestionState
 import com.bobot.ailauncher.data.analyzeSuggestions
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.bobot.ailauncher.data.AppInfo
+import com.bobot.ailauncher.data.CustomCategories
+import com.bobot.ailauncher.data.isAiApp
 import com.bobot.ailauncher.data.AppUsageTracker
 import com.bobot.ailauncher.data.BadgeProbe
 import com.bobot.ailauncher.data.BadgeStickyStore
@@ -108,6 +116,7 @@ import com.bobot.ailauncher.ui.theme.MotionTokens
 import com.bobot.ailauncher.ui.theme.PetMotion
 import com.bobot.ailauncher.ui.theme.systemGestureBottomPx
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
@@ -118,6 +127,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -144,6 +154,10 @@ import com.bobot.ailauncher.ui.island.IslandToasts
  *   全部删除——长按面板不再出隐藏确认、D1 右滑不再出隐藏确认、
  *   D2 左滑不再进 D3（D3 只剩上滑进）；隐藏手势入口就此没有，
  *   已隐藏的 Dock 仍可由首页上滑叫回。
+ * - 2026-12-16 分页（Bob 拍板）：把手变指示器，程序坞内容分页——
+ *   第 1 页智能应用，左滑翻到 AI 应用页（超容量续页，AI 段金色），
+ *   右滑回上一页；升档/降档与分页正交，当前页保持；没有 AI 应用
+ *   时不分页、把手保持原单条。横竖屏同一套。
  */
 enum class DockState { Hidden, D1, D2, D3 }
 
@@ -351,10 +365,6 @@ fun PullUpDock(
     // Dock 按当前钟点重算一次），再开说明页——说明的原因与显示的顺序同源。
     var whyTick by remember { mutableIntStateOf(0) }
     var showWhySheet by remember { mutableStateOf(false) }
-    // Home 意图复位：关掉「为什么」底 sheet
-    LaunchedEffect(homeResetSignal) {
-        if (homeResetSignal != 0L) showWhySheet = false
-    }
     // v0.20：智能排序开关（设置页可关）；key 里带上开关值，切换后返回即生效
     val smartSort = UiPrefs.getDockSmartSort(context)
     // v0.35.0：用户置顶——排最前（按用户自定义顺序），后面用智能排序补齐并去重
@@ -371,6 +381,75 @@ fun PullUpDock(
         (pinned + rest).take(10)
     }
     val top4 = remember(top10) { top10.take(4) }
+
+    // 程序坞分页（Bob 2026-12-16）：第 1 页智能应用，其后 AI 应用页。
+    // AI 应用靠包名名单自动识别（AiApps），长按增删例外走
+    // CustomCategories mapping；排序按使用频率复用程序坞衰减分，
+    // 常驻智能页的 AI 应用在 AI 页照常出现，不去重。
+    val aiMappingTick by CustomCategories.mappingTick.collectAsState()
+    val aiApps = remember(allApps, aiMappingTick, usageTick) {
+        val mapping = CustomCategories.getMapping(context)
+        AppUsageTracker.rankByDockScore(
+            context,
+            allApps.filter { isAiApp(it.packageName, mapping) }
+        )
+    }
+    // 分页状态：当前页 + 跟手位移（相对当前页的横移，吸附后归零）。
+    // 用显式 State 对象持有，手势闭包读最新值不吃陈旧快照（463 教训）。
+    val dockPageState = remember { mutableIntStateOf(0) }
+    val pagerWidthPxState = remember { mutableFloatStateOf(0f) }
+    val pagerDragDelta = remember { Animatable(0f) }
+    val pagerScope = rememberCoroutineScope()
+    val pagerJobRef = remember { mutableStateOf<Job?>(null) }
+    // 分页档位只认 D1/D2：进 D3/隐藏时保持退出前档位算页数，
+    // 当前页不因档位外状态被钳掉（升档/降档当前页保持同理）。
+    var lastPagingTier by remember { mutableStateOf(DockState.D1) }
+    SideEffect {
+        if (state == DockState.D1 || state == DockState.D2) lastPagingTier = state
+    }
+    val pagingTier =
+        if (state == DockState.D1 || state == DockState.D2) state else lastPagingTier
+    val pageCount = dockPageCount(aiApps.size, dockPageCapacity(pagingTier == DockState.D2))
+    val pageCountState = rememberUpdatedState(pageCount)
+    // 页数变少（升档容量变大/AI 应用被移出）时当前页落回最后一页。
+    LaunchedEffect(pageCount) {
+        if (dockPageState.intValue > pageCount - 1) {
+            dockPageState.intValue = (pageCount - 1).coerceAtLeast(0)
+        }
+    }
+    // Home 意图复位：关掉「为什么」底 sheet，程序坞回到智能页。
+    LaunchedEffect(homeResetSignal) {
+        if (homeResetSignal != 0L) {
+            showWhySheet = false
+            pagerJobRef.value?.cancel()
+            dockPageState.intValue = 0
+            pagerDragDelta.snapTo(0f)
+        }
+    }
+    // AI 页首次存在时一次左右探暗示可滑（内容左移约 24dp 露下一页边
+    // 再回，只做一次、不写文字提示；用户一拖就取消，标记先落盘防重播）。
+    LaunchedEffect(aiApps.isNotEmpty(), state, catalog) {
+        if (aiApps.isEmpty() || catalog == null) return@LaunchedEffect
+        if (state != DockState.D1 && state != DockState.D2) return@LaunchedEffect
+        if (dockPageState.intValue != 0) return@LaunchedEffect
+        if (UiPrefs.hasShownDockAiPeek(context)) return@LaunchedEffect
+        UiPrefs.setDockAiPeekShown(context)
+        delay(700)
+        if (dockPageState.intValue != 0) return@LaunchedEffect
+        val peekPx = with(density) { 24.dp.toPx() }
+        val job = pagerScope.launch {
+            pagerDragDelta.animateTo(
+                -peekPx,
+                spring(dampingRatio = 1f, stiffness = 300f)
+            )
+            delay(180)
+            pagerDragDelta.animateTo(
+                0f,
+                spring(dampingRatio = 1f, stiffness = 300f)
+            )
+        }
+        pagerJobRef.value = job
+    }
 
     // 422（Bob 2026-11-04）：idea 灯泡按洞察出现——常规时隐藏，仅当
     // 智能尾巴出现“新面孔＋有数据理由”时才出现。tail 取 Dock 渲染的
@@ -621,6 +700,8 @@ fun PullUpDock(
                 val dockPanelHeight = if (state == DockState.D2) 184.dp else 136.dp
                 // 普通 28dp 圆角（clip 与玻璃共用同一形状，不再有肩线轮廓）。
                 val dockShape = RoundedCornerShape(28.dp)
+                // AI 页暖 tint 色（组合期取，draw 阶段只读快照）
+                val aiTintColor = AILauncherColors.current.AccentSoft
                 Box(
                     modifier = Modifier
                         .let {
@@ -699,6 +780,21 @@ fun PullUpDock(
                         )
                         // 图标中心涟漪（内容之上、细白圈、不盖字形）。
                         .drawWithContent {
+                            // AI 页身份（2026-12-16 分页）：玻璃极淡暖金
+                            // tint，整坞微暖；进度随翻页位移插值，智能页
+                            // 为 0。画在玻璃之上、内容之下（draw 阶段读
+                            // 位移，不触发重组）。
+                            val aiTintProgress = dockAiProgress(
+                                -dockPageState.intValue * pagerWidthPxState.floatValue +
+                                    pagerDragDelta.value,
+                                pagerWidthPxState.floatValue
+                            )
+                            if (aiTintProgress > 0f) {
+                                drawRect(
+                                    color = aiTintColor
+                                        .copy(alpha = 0.5f * aiTintProgress)
+                                )
+                            }
                             drawContent()
                             val c = rippleCenter
                             val p = rippleAnim.value
@@ -722,14 +818,49 @@ fun PullUpDock(
                             var accumY = 0f
                             var fired = false
                             var inSysGestureZone = false
+                            // 轴向锁定（2026-12-16 分页）：先判方向再认领——
+                            // 横向归分页跟手，纵向归升档/降档，斜滑不打架；
+                            // 图标点按/长按在位移过 slop 前不被吃掉（拖动
+                            // 认领后点击自然取消，与原纵向拖动同口径）。
+                            var axis = 0 // 0 未定 / 1 纵向 / 2 横向
+                            var startDelta = 0f
+                            val axisSlopPx = 12.dp.toPx()
+                            // 横甩速度采样（最近 120ms 的位移/时间）
+                            val samples = mutableListOf<Pair<Long, Float>>()
+                            fun settlePaging(totalDragX: Float, velocityX: Float) {
+                                val width = pagerWidthPxState.floatValue
+                                val page = dockPageState.intValue
+                                val target = dockPageTarget(
+                                    page, totalDragX, velocityX,
+                                    width, pageCountState.value
+                                )
+                                pagerJobRef.value?.cancel()
+                                pagerJobRef.value = pagerScope.launch {
+                                    if (width > 0f) {
+                                        pagerDragDelta.animateTo(
+                                            -(target - page) * width,
+                                            spring(dampingRatio = 1f, stiffness = 450f),
+                                            initialVelocity = velocityX
+                                        )
+                                    }
+                                    dockPageState.intValue = target
+                                    pagerDragDelta.snapTo(0f)
+                                }
+                            }
                             // 面板手势（2026-11-01，Bob 定；2026-11-03 删 D3 上滑回桌面）：
                             // Dock 内部上下滑换档——上滑：D1→D2、D2→D3；下滑：D2→D1
-                            // （D1 下滑不再隐藏；D3 上滑不再回桌面）；长按与左右滑逻辑全部删除。
+                            // （D1 下滑不再隐藏；D3 上滑不再回桌面）。
+                            // 2026-12-16 分页：左右滑翻页（左滑下一页/右滑上一页），
+                            // 与换档轴向锁定、正交；没有 AI 应用时横滑无动作。
                             detectDragGestures(
                                 onDragStart = { start ->
                                     accumX = 0f
                                     accumY = 0f
                                     fired = false
+                                    axis = 0
+                                    startDelta = pagerDragDelta.value
+                                    samples.clear()
+                                    pagerJobRef.value?.cancel()
                                     // 起点在底部系统手势区内（卡片底部 dockBottomPadPx 之上、
                                     // 屏幕底部 sysGestureBottomPx 之内）→ 本次不消费、不触发，交还系统
                                     val dangerPx = sysGestureBottomPx - dockBottomPadPx
@@ -741,6 +872,37 @@ fun PullUpDock(
                                     change.consume()
                                     accumX += dragAmount.x
                                     accumY += dragAmount.y
+                                    samples.add(change.uptimeMillis to accumX)
+                                    while (samples.size > 1 &&
+                                        change.uptimeMillis - samples.first().first > 120
+                                    ) {
+                                        samples.removeAt(0)
+                                    }
+                                    if (axis == 0) {
+                                        val ax0 = abs(accumX)
+                                        val ay0 = abs(accumY)
+                                        if (maxOf(ax0, ay0) > axisSlopPx) {
+                                            axis = if (ax0 > ay0) 2 else 1
+                                        }
+                                    }
+                                    if (axis == 2) {
+                                        // 横向分页跟手：内容横移，首/末页外
+                                        // 边缘阻力；只动程序坞内容。
+                                        val width = pagerWidthPxState.floatValue
+                                        val pc = pageCountState.value
+                                        val page = dockPageState.intValue
+                                        if (width > 0f && pc > 1) {
+                                            val raw = -page * width + startDelta + accumX
+                                            val resisted =
+                                                dockPagerResistedOffset(raw, width, pc)
+                                            val delta = resisted + page * width
+                                            pagerJobRef.value?.cancel()
+                                            pagerJobRef.value = pagerScope.launch {
+                                                pagerDragDelta.snapTo(delta)
+                                            }
+                                        }
+                                        return@detectDragGestures
+                                    }
                                     if (fired) return@detectDragGestures
                                     val ax = abs(accumX)
                                     val ay = abs(accumY)
@@ -756,7 +918,22 @@ fun PullUpDock(
                                         if (state == DockState.D2) go(DockState.D1)
                                     }
                                 },
-                                // 手势清理后松手无动作（横拖跟手与松手确认已随横拖删除）
+                                onDragEnd = {
+                                    if (axis == 2 && pageCountState.value > 1) {
+                                        val velocityX = if (samples.size >= 2) {
+                                            val (t0, x0) = samples.first()
+                                            val (t1, x1) = samples.last()
+                                            if (t1 > t0) (x1 - x0) * 1000f / (t1 - t0)
+                                            else 0f
+                                        } else 0f
+                                        settlePaging(startDelta + accumX, velocityX)
+                                    }
+                                },
+                                onDragCancel = {
+                                    if (axis == 2 && pageCountState.value > 1) {
+                                        settlePaging(startDelta + accumX, 0f)
+                                    }
+                                }
                             )
                         },
                 ) {
@@ -788,7 +965,34 @@ fun PullUpDock(
                                     .testTag("dock_handle"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                DockHandleBar()
+                                // 分页指示器（2026-12-16）：有 AI 页时把手
+                                // 变两段（多页多段），当前段长、AI 段金色；
+                                // 没有 AI 应用保持原单条把手。AI 页身份
+                                // 标识在把手行右端（极小金星+AI，右缘对齐
+                                // 末图标一带），随翻页进度淡入。
+                                if (pageCount > 1) {
+                                    DockPageIndicator(
+                                        pageCount = pageCount,
+                                        dockPage = dockPageState.intValue,
+                                        pagerWidthPx = pagerWidthPxState.floatValue,
+                                        dragDelta = pagerDragDelta
+                                    )
+                                    val panelDp = with(density) {
+                                        dockPanelWidthPx.toDp().value
+                                    }
+                                    val labelEndPad = if (state == DockState.D2) 24f
+                                        else ((panelDp - 272f) / 2f).coerceAtLeast(16f)
+                                    DockAiPageLabel(
+                                        dockPage = dockPageState.intValue,
+                                        pagerWidthPx = pagerWidthPxState.floatValue,
+                                        dragDelta = pagerDragDelta,
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .padding(end = labelEndPad.dp)
+                                    )
+                                } else {
+                                    DockHandleBar()
+                                }
                             }
                         }
                         // 面板内容区：crossfade + scale，卡片高度用快弹簧跟随
@@ -822,28 +1026,87 @@ fun PullUpDock(
                                             .padding(top = 0.dp, bottom = 12.dp)
                                     }
                             ) {
-                            if (s == DockState.D2) {
-                                DockGrid10(
-                                    apps = top10,
-                                    onLaunch = ::launchApp,
-                                    menuApp = popupApp,
-                                    onLongPress = { popupApp = it },
-                                    onDismissMenu = { popupApp = null },
-                                    isLandscape = isLandscapeDock,
-                                    verticalGap = landscapeVerticalGap,
-                                    onIconPositioned = { pkg, center -> dockIconCenters[pkg] = center }
-                                )
-                            } else {
-                                DockRow4(
-                                    apps = top4,
-                                    onLaunch = ::launchApp,
-                                    menuApp = popupApp,
-                                    onLongPress = { popupApp = it },
-                                    onDismissMenu = { popupApp = null },
-                                    isLandscape = isLandscapeDock,
-                                    verticalGap = landscapeVerticalGap,
-                                    onIconPositioned = { pkg, center -> dockIconCenters[pkg] = center }
-                                )
+                            // 分页内容（2026-12-16）：各页横排、整排横移
+                            // 跟手，玻璃 clip 裁掉邻页；升档/降档仍走
+                            // 外层 AnimatedContent，当前页保持。没有 AI
+                            // 应用时只有智能页一页，形态与分页前一致。
+                            val capacity = dockPageCapacity(s == DockState.D2)
+                            val smartApps = if (s == DockState.D2) top10 else top4
+                            val pages = remember(smartApps, aiApps, capacity) {
+                                listOf(smartApps) + aiApps.chunked(capacity)
+                            }
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .let {
+                                        if (isLandscapeDock) it.fillMaxSize()
+                                        else it.fillMaxWidth()
+                                    }
+                                    .onSizeChanged {
+                                        pagerWidthPxState.floatValue =
+                                            it.width.toFloat()
+                                    }
+                            ) {
+                                val pageWidth = maxWidth
+                                Row(
+                                    modifier = Modifier
+                                        .offset {
+                                            IntOffset(
+                                                (-dockPageState.intValue *
+                                                    pagerWidthPxState.floatValue +
+                                                    pagerDragDelta.value).roundToInt(),
+                                                0
+                                            )
+                                        }
+                                        .let {
+                                            if (isLandscapeDock) it.fillMaxSize()
+                                            else it
+                                        }
+                                ) {
+                                    pages.forEach { pageApps ->
+                                        Box(
+                                            modifier = Modifier
+                                                .width(pageWidth)
+                                                .let {
+                                                    if (isLandscapeDock) {
+                                                        it.fillMaxSize()
+                                                    } else it
+                                                },
+                                            // AI 页应用不满一页时竖向居中，
+                                            // 不贴顶留空底（智能页满页无影响）
+                                            contentAlignment = if (isLandscapeDock) {
+                                                Alignment.TopStart
+                                            } else Alignment.Center
+                                        ) {
+                                            if (s == DockState.D2) {
+                                                DockGrid10(
+                                                    apps = pageApps,
+                                                    onLaunch = ::launchApp,
+                                                    menuApp = popupApp,
+                                                    onLongPress = { popupApp = it },
+                                                    onDismissMenu = { popupApp = null },
+                                                    isLandscape = isLandscapeDock,
+                                                    verticalGap = landscapeVerticalGap,
+                                                    onIconPositioned = { pkg, center ->
+                                                        dockIconCenters[pkg] = center
+                                                    }
+                                                )
+                                            } else {
+                                                DockRow4(
+                                                    apps = pageApps,
+                                                    onLaunch = ::launchApp,
+                                                    menuApp = popupApp,
+                                                    onLongPress = { popupApp = it },
+                                                    onDismissMenu = { popupApp = null },
+                                                    isLandscape = isLandscapeDock,
+                                                    verticalGap = landscapeVerticalGap,
+                                                    onIconPositioned = { pkg, center ->
+                                                        dockIconCenters[pkg] = center
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             }
                         }
@@ -861,12 +1124,27 @@ fun PullUpDock(
                     // 横屏竖列把手：叠在顶部 20dp 内边距里（不占布局高，
                     // 图标从 20dp 起排不被压）；纯视觉，拖拽仍走玻璃盒手势。
                     if (isLandscapeDock) {
-                        DockHandleBar(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 8.dp)
-                                .testTag("dock_handle")
-                        )
+                        // 横屏指示器同竖屏形态同语义（列顶把手带居中）；
+                        // 列宽放不下 AI 字标识，靠金段+暖 tint 认页。
+                        if (pageCount > 1) {
+                            DockPageIndicator(
+                                pageCount = pageCount,
+                                dockPage = dockPageState.intValue,
+                                pagerWidthPx = pagerWidthPxState.floatValue,
+                                dragDelta = pagerDragDelta,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 8.dp)
+                                    .testTag("dock_handle")
+                            )
+                        } else {
+                            DockHandleBar(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 8.dp)
+                                    .testTag("dock_handle")
+                            )
+                        }
                     }
                     if (insightVisible) {
                         Box(
@@ -1327,6 +1605,96 @@ private fun DockHandleBar(modifier: Modifier = Modifier) {
             .clip(RoundedCornerShape(2.dp))
             .background(AILauncherColors.current.Hint.copy(alpha = 0.5f))
     )
+}
+
+/**
+ * 分页指示器（Bob 2026-12-16 拍板）：把手位置换两段（多页多段），
+ * 与原把手同位置同量级（高 4dp，当前段 18dp 长、其余 8dp 短）；
+ * 智能段深色、AI 段金色，翻到 AI 页金段点亮变长。拖动过半先切段
+ * （[dockDisplayPage] 与内容位置同源），段宽/颜色临界阻尼过渡，
+ * 只动指示器本身。
+ */
+@Composable
+private fun DockPageIndicator(
+    pageCount: Int,
+    dockPage: Int,
+    pagerWidthPx: Float,
+    dragDelta: Animatable<Float, AnimationVector1D>,
+    modifier: Modifier = Modifier
+) {
+    val displayPage = dockDisplayPage(
+        -dockPage * pagerWidthPx + dragDelta.value,
+        pagerWidthPx,
+        pageCount
+    )
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        dockIndicatorSegments(pageCount, displayPage).forEach { seg ->
+            val segWidth by animateDpAsState(
+                targetValue = if (seg.isCurrent) 18.dp else 8.dp,
+                animationSpec = spring(dampingRatio = 1f, stiffness = 600f),
+                label = "dockIndicatorSegWidth"
+            )
+            val targetColor = when {
+                seg.isAi && seg.isCurrent -> AILauncherColors.current.Accent
+                seg.isAi -> AILauncherColors.current.Accent.copy(alpha = 0.55f)
+                seg.isCurrent -> AILauncherColors.current.Title.copy(alpha = 0.45f)
+                else -> AILauncherColors.current.Hint.copy(alpha = 0.35f)
+            }
+            val segColor by animateColorAsState(
+                targetValue = targetColor,
+                animationSpec = tween(MotionTokens.Short),
+                label = "dockIndicatorSegColor"
+            )
+            Box(
+                modifier = Modifier
+                    .width(segWidth)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(segColor)
+            )
+        }
+    }
+}
+
+/**
+ * AI 页身份标识（竖屏）：把手行右端极小金星 +「AI」，随翻页进度
+ * 淡入淡出；与金段点亮、玻璃暖 tint 三重暗示认页，不加标题栏。
+ * 横屏列宽放不下，不放（靠金段 + tint）。
+ */
+@Composable
+private fun DockAiPageLabel(
+    dockPage: Int,
+    pagerWidthPx: Float,
+    dragDelta: Animatable<Float, AnimationVector1D>,
+    modifier: Modifier = Modifier
+) {
+    val progress = dockAiProgress(
+        -dockPage * pagerWidthPx + dragDelta.value,
+        pagerWidthPx
+    )
+    Row(
+        modifier = modifier.alpha(progress),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.AutoAwesome,
+            contentDescription = null,
+            tint = AILauncherColors.current.Accent,
+            modifier = Modifier.size(12.dp)
+        )
+        Spacer(modifier = Modifier.width(2.dp))
+        Text(
+            text = "AI",
+            fontSize = AILauncherType.Caption.fontSize,
+            fontWeight = FontWeight.SemiBold,
+            color = AILauncherColors.current.Accent,
+            maxLines = 1
+        )
+    }
 }
 
 /** 第一档：4 个常用大图标（56dp），只留图标，卡内严格垂直居中。

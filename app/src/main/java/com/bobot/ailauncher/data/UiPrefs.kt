@@ -171,4 +171,17 @@ object UiPrefs {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_INSIGHT_SEEN_TAIL, tail.joinToString(",")).apply()
     }
+
+    // 程序坞 AI 页首次左右探暗示（Bob 2026-12-16）：只做一次，不写文字提示
+    private const val KEY_DOCK_AI_PEEK_SHOWN = "dock_ai_peek_shown"
+
+    fun hasShownDockAiPeek(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_DOCK_AI_PEEK_SHOWN, false)
+    }
+
+    fun setDockAiPeekShown(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_DOCK_AI_PEEK_SHOWN, true).apply()
+    }
 }
