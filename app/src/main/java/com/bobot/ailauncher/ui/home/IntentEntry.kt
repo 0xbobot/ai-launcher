@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -225,6 +226,8 @@ fun IntentCapsuleField(
     // 正常提交（现状不变）。关键字只在空输入未聚焦时出现，故此时无 composing。
     val canSubmit = !planning && !composing &&
         (value.text.isNotBlank() || currentKeywordText != null)
+    // 胶囊圆角一处定义：阴影/裁剪/两变体背景四处共用，改圆角只改这里。
+    val capsuleShape = RoundedCornerShape(28.dp)
     Row(
         modifier = modifier
             // F 批：几何网锚点（整胶囊 bounds——layout_check 的坐沿/包含
@@ -242,9 +245,9 @@ fun IntentCapsuleField(
             // 恢复 8dp 阴影（原型白 pill 同款），首页变体一字不动。
             .then(
                 if (solidBackground) Modifier
-                else Modifier.shadow(8.dp, RoundedCornerShape(28.dp), spotColor = AILauncherColors.current.Title.copy(alpha = 0.08f))
+                else Modifier.shadow(8.dp, capsuleShape, spotColor = AILauncherColors.current.Title.copy(alpha = 0.08f))
             )
-            .clip(RoundedCornerShape(28.dp))
+            .clip(capsuleShape)
             .then(
                 if (fusedBackground) {
                     // 应用中心变体（Bob 2026-11-03 原型样式，取代 409 融合）：
@@ -252,7 +255,7 @@ fun IntentCapsuleField(
                     // pill 与底色的明度差；只改表面，交互不动
                     Modifier.background(
                         AILauncherColors.current.Card,
-                        RoundedCornerShape(28.dp)
+                        capsuleShape
                     )
                 } else if (solidBackground) {
                     // 首页变体（2026-10-27 设计精致化 P1-3：弱化玻璃套玻璃）：
@@ -266,7 +269,7 @@ fun IntentCapsuleField(
                     // 0.50 之上一档），胶囊正文 Title 在新平底上复测 7.54:1。
                     Modifier.background(
                         AILauncherColors.current.Card.copy(alpha = 0.55f),
-                        RoundedCornerShape(28.dp)
+                        capsuleShape
                     )
                 } else {
                     Modifier.background(AILauncherColors.current.Card.copy(alpha = 0.88f))
@@ -365,23 +368,10 @@ fun IntentCapsuleField(
                                 },
                                 label = "keywordRotate"
                             ) { keyword ->
-                                Text(
-                                    text = keyword,
-                                    fontSize = AILauncherType.Body.fontSize,
-                                    color = placeholderColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                CapsulePlaceholderText(keyword, placeholderColor)
                             }
                         } else {
-                            Text(
-                                text = placeholder,
-                                fontSize = AILauncherType.Body.fontSize,
-                                color = placeholderColor,
-                                // R3-A：大字体下占位文案单行省略，不溢出胶囊
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            CapsulePlaceholderText(placeholder, placeholderColor)
                         }
                     }
                     innerTextField()
@@ -475,6 +465,18 @@ fun IntentCapsuleField(
             }
         }
     }
+}
+
+// 胶囊占位文案（滚动关键字与静态占位共用）：单行省略，大字体下不溢出胶囊（R3-A）。
+@Composable
+private fun CapsulePlaceholderText(text: String, color: Color) {
+    Text(
+        text = text,
+        fontSize = AILauncherType.Body.fontSize,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 /**
