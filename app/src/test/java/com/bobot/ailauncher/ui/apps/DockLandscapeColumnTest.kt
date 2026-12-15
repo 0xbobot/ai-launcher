@@ -7,7 +7,7 @@ import org.junit.Test
 
 /**
  * 横屏程序坞右侧竖列几何单测（Bob 2026-12-13 确认方案）：
- * D1 88×312、D2 136×318、左区预留按 D2 算死 176、卡片本体封顶 600；
+ * D1 88×312、D2 136×318、左区预留按 D2 算死 176、卡片本体封顶 480；
  * 小屏横屏先压图标间距、图标不缩。竖屏几何不在本文件（原样不动）。
  */
 class DockLandscapeColumnTest {
@@ -35,10 +35,11 @@ class DockLandscapeColumnTest {
             LandscapeDockD2PanelWidth.value + 24f + 16f,
             0.001f
         )
-        // Bob 设备横屏约 911dp：左区封顶 664，卡片槽 648、卡片本体 600。
+        // Bob 设备横屏约 911dp：左区封顶 664，卡片槽 528、卡片本体 480
+        // （2026-12-15 窄矮卡，Bob 真机判横屏卡太大后选定）。
         assertEquals(664f, landscapeCoverLeftWidthDp(911f), 0.001f)
-        assertEquals(648f, landscapeCardSlotWidthDp(911f), 0.001f)
-        assertEquals(600f, landscapeCardSlotWidthDp(911f) - 2 * 24f, 0.001f)
+        assertEquals(528f, landscapeCardSlotWidthDp(911f), 0.001f)
+        assertEquals(480f, landscapeCardSlotWidthDp(911f) - 2 * 24f, 0.001f)
         // 窄横屏：左区 = 容器 − 176，不封顶、不为负。
         assertEquals(464f, landscapeCoverLeftWidthDp(640f), 0.001f)
         assertEquals(464f, landscapeCardSlotWidthDp(640f), 0.001f)

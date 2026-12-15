@@ -153,7 +153,9 @@ enum class DockState { Hidden, D1, D2, D3 }
  * D2 136×318dp（2×46 + 12 列距 + 左右各 16；5×46 + 4×12 行距 + 上下各 20）。
  * 左区预留按 D2 算死 176dp（136 面板 + 24 间隙 + 16 end 边距，cutout 另加），
  * D1/D2 切换时左区不跳；hero 内容封顶 600dp（容器 664 = 600 + 左右各 32），
- * 卡片本体封顶 600dp（槽位 648 = 600 + 两侧各 24 SmartCardStackSideMargin）。
+ * 卡片本体封顶 480dp（槽位 528 = 480 + 两侧各 24 SmartCardStackSideMargin；
+ * 2026-12-15 Bob 真机判横屏卡太大，选定窄矮卡 480×160，宽在此封顶、
+ * 高在 SmartCardLandscapeHeight）。
  */
 internal val LandscapeDockD1PanelWidth = 88.dp
 internal val LandscapeDockD2PanelWidth = 136.dp
@@ -161,7 +163,7 @@ internal const val LandscapeDockD1PanelHeightDp = 312f
 internal const val LandscapeDockD2PanelHeightDp = 318f
 internal const val LandscapeDockReserveDp = 176f
 internal const val LandscapeCoverContentMaxWidthDp = 664f
-internal const val LandscapeCardSlotMaxWidthDp = 648f
+internal const val LandscapeCardSlotMaxWidthDp = 528f
 
 /** 横屏竖列顶边：与 hero 内容顶对齐（根顶距 max(16, 状态栏) + hero 顶距 12）。 */
 internal fun landscapeDockTopDp(statusBarTopDp: Float): Float =
@@ -192,7 +194,7 @@ internal fun landscapeCoverLeftWidthDp(containerWidthDp: Float): Float =
     minOf(containerWidthDp - LandscapeDockReserveDp, LandscapeCoverContentMaxWidthDp)
         .coerceAtLeast(0f)
 
-/** 横屏卡片槽宽：左区内再封顶 648dp，卡片本体 = 648 − 2×24 = 600dp。 */
+/** 横屏卡片槽宽：左区内再封顶 528dp，卡片本体 = 528 − 2×24 = 480dp。 */
 internal fun landscapeCardSlotWidthDp(containerWidthDp: Float): Float =
     minOf(landscapeCoverLeftWidthDp(containerWidthDp), LandscapeCardSlotMaxWidthDp)
 

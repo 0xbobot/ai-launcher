@@ -322,8 +322,9 @@ fun PetZone(
         // 预留按 D2 算死 176dp（136 面板 + 24 间隙 + 16 end 边距；本容器已
         // 吃 displayCutout 两侧 inset，cutout 不重复扣），D1/D2 切换左区
         // 宽度不跳，左区内容永不与竖列相交（矩阵横屏腿几何断言常驻回归）。
-        // hero/意图槽内容封顶 600dp（容器 664），卡片槽封顶 648dp
-        // （卡片本体 600 + 两侧各 24 边距）。竖屏全宽，构图不变。
+        // hero/意图槽内容封顶 600dp（容器 664），卡片槽封顶 528dp
+        // （卡片本体 480 + 两侧各 24 边距，2026-12-15 窄矮卡）。
+        // 竖屏全宽，构图不变。
         val coverLeftWidth = landscapeCoverLeftWidthDp(maxWidth.value).dp
         val cardSlotWidth = landscapeCardSlotWidthDp(maxWidth.value).dp
         // 简报罩纱简史（已退役，勿复活）：101 衬底 → 102 挂 Column

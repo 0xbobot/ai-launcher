@@ -419,7 +419,12 @@ fun HomeScreen(
                                 if (bounds.isEmpty) null
                                 else CardBandPx(bounds.top, bounds.bottom, bounds.right)
                         }
-                    ) { SmartCardStackHost(onQuietHeroChange = { quietHero = it }) }
+                    ) {
+                        SmartCardStackHost(
+                            isLandscape = isLandscapeHome,
+                            onQuietHeroChange = { quietHero = it }
+                        )
+                    }
                 },
             )
             }

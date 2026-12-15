@@ -5,11 +5,13 @@ import com.bobot.ailauncher.ui.glass.BackdropKind
 import com.bobot.ailauncher.ui.smartcard.SmartCardActionRowMinHeight
 import com.bobot.ailauncher.ui.smartcard.SmartCardContentPadding
 import com.bobot.ailauncher.ui.smartcard.SmartCardHeight
+import com.bobot.ailauncher.ui.smartcard.SmartCardLandscapeHeight
 import com.bobot.ailauncher.ui.smartcard.SmartCardRowGap
 import com.bobot.ailauncher.ui.smartcard.SmartCardStackTopGap
 import com.bobot.ailauncher.ui.smartcard.SmartCardSubtitleEndInset
 import com.bobot.ailauncher.ui.smartcard.SmartCardTitleRowHeight
 import com.bobot.ailauncher.ui.smartcard.smartCardFactAreaHeight
+import com.bobot.ailauncher.ui.smartcard.smartCardHeight
 import com.bobot.ailauncher.ui.smartcard.smartCardTintAlpha
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,6 +54,24 @@ class SmartCardRedesignTest {
         // 3 行下限 72dp，80dp 是 3.3 行。
         assertEquals(80.dp, smartCardFactAreaHeight())
         assertTrue(smartCardFactAreaHeight() >= 72.dp)
+    }
+
+    // ---------- 横屏窄矮卡（2026-12-15 Bob 选定 B 版 480×160） ----------
+
+    @Test
+    fun landscapeCardHeight_is160dp() {
+        assertEquals(160.dp, SmartCardLandscapeHeight)
+        assertEquals(0, SmartCardLandscapeHeight.value.toInt() % 8)
+        assertEquals(160.dp, smartCardHeight(isLandscape = true))
+        assertEquals(192.dp, smartCardHeight(isLandscape = false))
+    }
+
+    @Test
+    fun landscapeFactArea_isTwoLines() {
+        // 横屏算式：160（卡高）－28（内边距）－20（标题行）－48（按钮行）
+        // －16（行距）＝48dp；Body 24sp 行高，正好 2 行下限，超了卡内滚动。
+        assertEquals(48.dp, smartCardFactAreaHeight(SmartCardLandscapeHeight))
+        assertTrue(smartCardFactAreaHeight(SmartCardLandscapeHeight) >= 48.dp)
     }
 
     @Test

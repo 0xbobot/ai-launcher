@@ -183,6 +183,9 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun SmartCardStackHost(
+    // 横屏窄矮卡（2026-12-15 Bob 选定 B 版）：横屏卡高 160、竖屏 192；
+    // 标志由 HomeScreen 的 isLandscapeHome 传入（与 PetZone 横屏分区同源）。
+    isLandscape: Boolean = false,
     // Stageshow 桌面优化 3.1（Bob 2026-11-21 定）：hero 安静／完整上报——
     // 叠层里有一览卡时安静，没有时完整。
     // 2026-11-24（轮播跳动根因修）：只报列表派生的安静与否，不报轮播
@@ -470,6 +473,7 @@ fun SmartCardStackHost(
         if (homeReady) {
             SmartCardStack(
                 cards = displayCards,
+                isLandscape = isLandscape,
                 prepById = prepById,
                 onTopCardChanged = { card, segmentStartMs ->
                     if (card?.id != exposureCard?.id) {
@@ -650,6 +654,7 @@ fun SmartCardStackHost(
     if (homeReady) {
         SmartCardStack(
             cards = displayed,
+            isLandscape = isLandscape,
             connectedFeedbacks = connectedFeedbacks,
             onAction = { card ->
                 val key = (card.action as? SmartCardAction.Connect)?.connectorKey
@@ -759,7 +764,8 @@ fun SmartCardStackHost(
  * 每张卡两个响应：我知道了（消失、不再出现）与右按钮（卡片定义的下一步意图）。
  * onClose 非空时（引导卡片模式）× 在顶卡表头右上角、卡片内部：点一下
  * 整叠消失，不再出现；仍在叠层自己的槽位里，不另开浮层。
- * 摞高就是卡高（固定 192dp，SmartCardHeight）：单卡槽位不再量摞高，
+ * 摞高就是卡高（竖屏固定 192dp、横屏 160dp，smartCardHeight）：
+ * 单卡槽位不再量摞高，
  * SubcomposeLayout 的松约束量法随叠层一并退役（内容换卡时按钮被裁
  * 的自反馈死循环已不存在——每次只画一张卡，卡高固定）。
  */
@@ -785,12 +791,26 @@ val SmartCardStackSideMargin = 24.dp
 val SmartCardStackTopGap = 8.dp
 
 /**
- * 卡片固定高度（重设计 §2.6）：192dp，不随正文长短变；所有卡一样高，
+ * 卡片固定高度（重设计 §2.6）：竖屏 192dp，不随正文长短变；所有卡一样高，
  * 摞起来齐整。8dp 网格（192 % 8 == 0）。487 是 168dp；Bob 2026-11-11
  * 09:47 真机 verdict“卡太小了”（有小标的卡事实区只剩约 32dp、约 1.3
- * 行），第十六批抬到 192dp。
+ * 行），第十六批抬到 192dp。横屏例外见 SmartCardLandscapeHeight。
  */
 val SmartCardHeight = 192.dp
+
+/**
+ * 横屏卡高（2026-12-15 Bob 真机判横屏卡太大，三版对比选定 B 窄矮卡
+ * 480×160）：192dp 在横屏（高约 411dp）占近一半、正文一行时中间大片
+ * 空白。160dp 时卡内结构与竖屏完全一致（内边距/标题/按钮/行距不变），
+ * 正文区 = 160－112 = 48dp 正好 2 行，超了卡内滚动。横屏所有卡同高，
+ * 贴身分页/轮换切换不跳。卡宽封顶 480 在 PullUpDock 的
+ * LandscapeCardSlotMaxWidthDp（槽 528）。
+ */
+val SmartCardLandscapeHeight = 160.dp
+
+/** 卡高按横竖屏取（纯函数，单测锁死）：横屏 160、竖屏 192。 */
+fun smartCardHeight(isLandscape: Boolean): Dp =
+    if (isLandscape) SmartCardLandscapeHeight else SmartCardHeight
 
 /** 卡片内容内边距（重设计 §2.5）：14dp；正文区算式与布局同源（见下）。 */
 val SmartCardContentPadding = 14.dp
@@ -830,15 +850,16 @@ fun shouldShowAppSubscript(card: SmartCard, hideActionRow: Boolean): Boolean =
 /**
  * 正文区可用高度（纯算式，单测锁死）——卡高固定时，正文区＝卡高－上下
  * 内边距－标题行－按钮行－行距（标题行与事实区之间、事实区与按钮行
- * 之间两段）。实卡口径：192－28－20－48－16＝80dp（Body 15sp／24sp
- * 行高，3.3 行）≥72dp（3 行下限）；超了在卡内滚动，不是截断。
+ * 之间两段）。竖屏口径：192－28－20－48－16＝80dp（Body 15sp／24sp
+ * 行高，3.3 行）≥72dp（3 行下限）；横屏 160－112＝48dp（正好 2 行，
+ * 横屏下限）。超了在卡内滚动，不是截断。
  * 布局上正文区就是 weight(1f) 撑满这段（不另加 min/max 钳制——min
  * 会顶穿引导卡的 48dp × 表头、max 会把按钮顶离底边留白），算式与
  * 布局同源（内边距／标题行／按钮行／行距都是布局里用的同一组常量）。
  * 引导卡表头是 48dp ×，算式不套引导卡（引导卡事实短，2 行多就够）。
  */
-fun smartCardFactAreaHeight(): Dp =
-    SmartCardHeight - SmartCardContentPadding * 2 - SmartCardTitleRowHeight -
+fun smartCardFactAreaHeight(cardHeight: Dp = SmartCardHeight): Dp =
+    cardHeight - SmartCardContentPadding * 2 - SmartCardTitleRowHeight -
         SmartCardActionRowMinHeight - SmartCardRowGap * 2
 
 // Stageshow 桌面优化 3.2（Bob 2026-11-21 定）：呼吸边整条拿掉——光晕常量
@@ -889,6 +910,8 @@ fun SmartCardStack(
     // 线①顶卡曝光上报：settled 顶卡变化时报 (卡, 本段开始时刻)；
     // 拖动/滑动/不在前台时报 (null, 时刻)。只上报，不改轮播语义。
     onTopCardChanged: (SmartCard?, Long) -> Unit = { _, _ -> },
+    // 横屏窄矮卡：卡高取 smartCardHeight(isLandscape)，其余行为不变。
+    isLandscape: Boolean = false,
 ) {
     if (cards.isEmpty()) return
     // 轮播下标：当前卡在轮播里的位置。摘卡后列表缩短，下标可能越界——
@@ -1188,6 +1211,7 @@ fun SmartCardStack(
                     onBodyClick = null,
                     hideActionRow = enterCard.id in connectedIds,
                     celebration = connectedFeedbacks[enterCard.id],
+                    cardHeight = smartCardHeight(isLandscape),
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
@@ -1210,6 +1234,7 @@ fun SmartCardStack(
                 onBodyClick = { onBodyClick(card) },
                 hideActionRow = card.id in connectedIds,
                 celebration = connectedFeedbacks[card.id],
+                cardHeight = smartCardHeight(isLandscape),
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
@@ -1594,8 +1619,9 @@ internal fun carouselWaitMs(intervalMs: Long, resumeAtMillis: Long, nowMillis: L
  * - 边缘呼吸：顶卡 3dp 渐变描边（暖金→柔玫→冷青，4 秒一圈，透明度 0.8↔1
  *   呼吸；减动效时静止）。第二十六批加粗加亮（Bob 2026-11-14：太淡感受不到）。
  * - 正文：Body 15sp Medium；不截断（maxLines=3＋Ellipsis 已删），全文在
- *   卡内滚动；卡高固定 192dp（第十六批由 168dp 抬高），正文区至少 3 行高
- *   （80dp，3.3 行，见 smartCardFactAreaHeight）。衬底全档 0.90（第五十八批：
+ *   卡内滚动；卡高竖屏固定 192dp（第十六批由 168dp 抬高）、横屏 160dp
+ *   （2026-12-15 窄矮卡），正文区竖屏 80dp（3.3 行）/横屏 48dp（2 行），
+ *   见 smartCardFactAreaHeight。衬底全档 0.90（第五十八批：
  *   模糊实测约零、教堂靠衬底藏，见 smartCardTintAlpha）。
  * - 内边距 14dp；圆角 20dp、两侧收边 24dp、按钮、金色庆祝不动；应用小标
  *   不再独占一行，搬到标题行右上角（§2.8）。
@@ -1619,6 +1645,8 @@ private fun SmartCardView(
     // Check，不用 emoji；尺寸走 8dp 网格（40dp 圆、8dp 间距）；减动效时
     // 直接落到终态，不播动画。文案仍按 Bob 的两条写。
     celebration: ConnectedFeedback? = null,
+    // 卡高：竖屏 192 / 横屏 160（smartCardHeight），卡内结构不变。
+    cardHeight: Dp = SmartCardHeight,
 ) {
     val shape = RoundedCornerShape(20.dp)
     // 庆祝动效：整卡从 0.94 轻弹到 1（带回弹的弹簧），对勾从 0 弹入到 1。
@@ -1697,7 +1725,7 @@ private fun SmartCardView(
                 color = tint,
                 shape = shape
             )
-            .height(SmartCardHeight)
+            .height(cardHeight)
             .padding(SmartCardContentPadding),
         verticalArrangement = Arrangement.spacedBy(SmartCardRowGap)
     ) {
@@ -1787,7 +1815,8 @@ private fun SmartCardView(
             }
         }
         // 正文区（重设计 §2.6，第十六批）：事实＋准备清单＋已建提醒一起在
-        // 卡内滚动；至少 3 行高（80dp，3.3 行，见 smartCardFactAreaHeight），
+        // 卡内滚动；正文区竖屏 80dp（3.3 行）/横屏 48dp（2 行），
+        // 见 smartCardFactAreaHeight，
         // 来源行／按钮行固定不动（小标已搬到标题行，不再占一行）。全文都在，
         // 不是截断——maxLines=3＋Ellipsis 已删；长文底部直接裁切（第四十三批
         // 删了 factFade 渐隐，见上）。
