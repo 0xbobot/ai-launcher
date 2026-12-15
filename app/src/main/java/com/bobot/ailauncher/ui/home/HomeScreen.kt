@@ -224,12 +224,15 @@ fun HomeScreen(
     // watcher 保留（异步重绑落地窗口用）。
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        ensureListenerBound(context)
-        LauncherNotificationService.requestBadgeRecompute()
+        // 进组合与回前台同一套复核，一处定义。
+        fun recheckListenerAndBadges() {
+            ensureListenerBound(context)
+            LauncherNotificationService.requestBadgeRecompute()
+        }
+        recheckListenerAndBadges()
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                ensureListenerBound(context)
-                LauncherNotificationService.requestBadgeRecompute()
+                recheckListenerAndBadges()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
