@@ -125,8 +125,6 @@ fun HomeScreen(
     // 捕获，D3 时传 null）——盲操手势仲裁用：Dock 是前景 UI 不是主页背景，
     // 其区内起始的手势不转发盲操（Dock 横滑已随 370 删除，扇形不再认 Dock 区）。
     dockBoundsInRoot: androidx.compose.ui.geometry.Rect? = null,
-    // R2 UI：意图入口"去设置"导航（无 Key 时引导去配大模型 Key）
-    onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
