@@ -168,7 +168,7 @@ fun AppPopupMenu(
         DropdownMenuItem(
             text = {
                 Text(
-                    text = if (inAiPage) "移出 AI 页" else "加入 AI 页",
+                    text = aiPageToggleText(inAiPage),
                     fontSize = AILauncherType.Callout.fontSize,
                     color = AILauncherColors.current.Title,
                     maxLines = 1,
@@ -176,14 +176,7 @@ fun AppPopupMenu(
                 )
             },
             leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = AILauncherColors.current.Accent,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .semantics { invisibleToUser() }
-                )
+                AiPageToggleIcon()
             },
             onClick = {
                 toggleAiApp(context, app, inAiPage)
@@ -310,17 +303,10 @@ fun AppShortcutInline(
                 }
                 .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
-            Icon(
-                imageVector = Icons.Outlined.AutoAwesome,
-                contentDescription = null,
-                tint = AILauncherColors.current.Accent,
-                modifier = Modifier
-                    .size(22.dp)
-                    .semantics { invisibleToUser() }
-            )
+            AiPageToggleIcon()
             Spacer(modifier = Modifier.width(16.dp))
             Text(
-                text = if (inAiPage) "移出 AI 页" else "加入 AI 页",
+                text = aiPageToggleText(inAiPage),
                 fontSize = AILauncherType.Callout.fontSize,
                 color = AILauncherColors.current.Title
             )
@@ -397,3 +383,20 @@ private fun toggleAiApp(
         else "已加入 AI 页，左滑程序坞就能看到"
     )
 }
+
+/** AI 页增删行图标：程序坞长按菜单与应用中心内联菜单共用同一颗金星。 */
+@Composable
+private fun AiPageToggleIcon() {
+    Icon(
+        imageVector = Icons.Outlined.AutoAwesome,
+        contentDescription = null,
+        tint = AILauncherColors.current.Accent,
+        modifier = Modifier
+            .size(22.dp)
+            .semantics { invisibleToUser() }
+    )
+}
+
+/** AI 页增删行文案：两处菜单共用一处措辞。 */
+private fun aiPageToggleText(inAiPage: Boolean): String =
+    if (inAiPage) "移出 AI 页" else "加入 AI 页"
