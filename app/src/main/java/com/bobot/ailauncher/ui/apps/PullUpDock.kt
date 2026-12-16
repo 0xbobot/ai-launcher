@@ -72,7 +72,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -129,7 +128,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -972,7 +970,7 @@ fun PullUpDock(
                         // 的对齐走）；纯视觉指示，不加点击、不加手势——从把手起拖
                         // 仍走玻璃盒的 pointerInput 换档（纯视觉子项不挡触摸）。
                         // 高度预算：把手带定高 DOCK_HANDLE_BAND_HEIGHT_DP
-                        // （16dp），指示器与 AI 标识在带内居中，内容再高
+                        // （16dp），指示器在带内居中，内容再高
                         // 也不许撑高布局——改前把手盒随 AI 标识行高长到
                         // 约 31dp，面板上部被加高、图标组下推、上下不对称
                         // （Bob 2026-12-16 真机截图）。配平口径见
@@ -987,28 +985,15 @@ fun PullUpDock(
                             ) {
                                 // 分页指示器（2026-12-16）：有 AI 页时把手
                                 // 变两段（多页多段），当前段长、AI 段金色；
-                                // 没有 AI 应用保持原单条把手。AI 页身份
-                                // 标识在把手行右端（极小金星+AI，右缘对齐
-                                // 末图标一带），随翻页进度淡入。
+                                // 没有 AI 应用保持原单条把手。右上 AI
+                                // 标识已拿掉（Bob 2026-12-17），光晕成为
+                                // AI 页身份；把手带定高不变、对称不退化。
                                 if (pageCount > 1) {
                                     DockPageIndicator(
                                         pageCount = pageCount,
                                         dockPage = dockPageState.intValue,
                                         pagerWidthPx = pagerWidthPxState.floatValue,
                                         dragDelta = pagerDragDelta
-                                    )
-                                    val panelDp = with(density) {
-                                        dockPanelWidthPx.toDp().value
-                                    }
-                                    val labelEndPad = if (state == DockState.D2) 24f
-                                        else ((panelDp - 272f) / 2f).coerceAtLeast(16f)
-                                    DockAiPageLabel(
-                                        dockPage = dockPageState.intValue,
-                                        pagerWidthPx = pagerWidthPxState.floatValue,
-                                        dragDelta = pagerDragDelta,
-                                        modifier = Modifier
-                                            .align(Alignment.CenterEnd)
-                                            .padding(end = labelEndPad.dp)
                                     )
                                 } else {
                                     DockHandleBar()
@@ -1104,14 +1089,17 @@ fun PullUpDock(
                                             // 光晕，画进分页内容层——翻页
                                             // 跟手横移、玻璃 clip 裁切，
                                             // 智能页零光晕；横屏竖列同锚
-                                            // 列底右下。静态不呼吸；暖
-                                            // tint/金段/AI 小标识保留。
+                                            // 列底内侧。圆心在面板内、
+                                            // 圆形衰减完整可见（同款感
+                                            // 修正，见 AiOrbGlow）。静态
+                                            // 不呼吸；暖 tint/金段保留，
+                                            // 右上 AI 标识已拿掉。
                                             .let {
                                                 if (pageIndex > 0) {
                                                     it.aiOrbGlow(
                                                         color = aiGlowColor,
                                                         centerFraction =
-                                                            Offset(1f, 1f),
+                                                            AI_ORB_GLOW_DOCK_CENTER_FRACTION,
                                                         radiusFactor =
                                                             AI_ORB_GLOW_DOCK_RADIUS_FACTOR
                                                     )
@@ -1752,43 +1740,6 @@ private fun DockPageIndicator(
                     .background(segColor)
             )
         }
-    }
-}
-
-/**
- * AI 页身份标识（竖屏）：把手行右端极小金星 +「AI」，随翻页进度
- * 淡入淡出；与金段点亮、玻璃暖 tint 三重暗示认页，不加标题栏。
- * 横屏列宽放不下，不放（靠金段 + tint）。
- */
-@Composable
-private fun DockAiPageLabel(
-    dockPage: Int,
-    pagerWidthPx: Float,
-    dragDelta: Animatable<Float, AnimationVector1D>,
-    modifier: Modifier = Modifier
-) {
-    val progress = dockAiProgress(
-        dockPagerOffsetPx(dockPage, pagerWidthPx, dragDelta.value),
-        pagerWidthPx
-    )
-    Row(
-        modifier = modifier.alpha(progress),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.AutoAwesome,
-            contentDescription = null,
-            tint = AILauncherColors.current.Accent,
-            modifier = Modifier.size(12.dp)
-        )
-        Spacer(modifier = Modifier.width(2.dp))
-        Text(
-            text = "AI",
-            fontSize = AILauncherType.Caption.fontSize,
-            fontWeight = FontWeight.SemiBold,
-            color = AILauncherColors.current.Accent,
-            maxLines = 1
-        )
     }
 }
 

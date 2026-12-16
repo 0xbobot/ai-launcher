@@ -295,12 +295,13 @@ private fun AppMenuBottomActions(
                 .fillMaxHeight()
                 // 按钮背景同款光球（Bob 2026-12-16 选定 ②呼吸
                 // 光球）：不换书签图标，左半背景做与程序坞 AI 页
-                // 同款金色径向光晕，锚左下、柔光铺满左半向右
-                // 羽化，不侵入「卸载」半；标记动作与目的地页靠
-                // 同一团光关联。共用组件，程序坞/应用中心同口径。
+                // 同款金色径向光晕。圆心在左半中心、圆形衰减在
+                // 左半内可见，向右羽化不侵入「卸载」半（同款感
+                // 修正，见 AiOrbGlow）；标记动作与目的地页靠同一
+                // 团光关联。共用组件，程序坞/应用中心同口径。
                 .aiOrbGlow(
                     color = AILauncherColors.current.Accent,
-                    centerFraction = androidx.compose.ui.geometry.Offset(0f, 1f),
+                    centerFraction = AI_ORB_GLOW_MENU_CENTER_FRACTION,
                     radiusFactor = AI_ORB_GLOW_MENU_RADIUS_FACTOR
                 )
                 .semantics { contentDescription = aiPageToggleDescription(inAiPage) }
