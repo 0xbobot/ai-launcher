@@ -786,8 +786,11 @@ fun PullUpDock(
                             // 为 0。画在玻璃之上、内容之下（draw 阶段读
                             // 位移，不触发重组）。
                             val aiTintProgress = dockAiProgress(
-                                -dockPageState.intValue * pagerWidthPxState.floatValue +
-                                    pagerDragDelta.value,
+                                dockPagerOffsetPx(
+                                    dockPageState.intValue,
+                                    pagerWidthPxState.floatValue,
+                                    pagerDragDelta.value
+                                ),
                                 pagerWidthPxState.floatValue
                             )
                             if (aiTintProgress > 0f) {
@@ -1612,6 +1615,14 @@ private fun DockHandleBar(modifier: Modifier = Modifier) {
 }
 
 /**
+ * 分页内容当前偏移（px）：当前页基线 + 跟手/吸附位移。
+ * 暖 tint、指示器显示页、AI 标识进度三处共用同一偏移，
+ * 保证三者与内容位置同源、不各算各的。
+ */
+private fun dockPagerOffsetPx(dockPage: Int, pagerWidthPx: Float, dragDelta: Float): Float =
+    -dockPage * pagerWidthPx + dragDelta
+
+/**
  * 分页指示器（Bob 2026-12-16 拍板）：把手位置换两段（多页多段），
  * 与原把手同位置同量级（高 4dp，当前段 18dp 长、其余 8dp 短）；
  * 智能段深色、AI 段金色，翻到 AI 页金段点亮变长。拖动过半先切段
@@ -1627,7 +1638,7 @@ private fun DockPageIndicator(
     modifier: Modifier = Modifier
 ) {
     val displayPage = dockDisplayPage(
-        -dockPage * pagerWidthPx + dragDelta.value,
+        dockPagerOffsetPx(dockPage, pagerWidthPx, dragDelta.value),
         pagerWidthPx,
         pageCount
     )
@@ -1677,7 +1688,7 @@ private fun DockAiPageLabel(
     modifier: Modifier = Modifier
 ) {
     val progress = dockAiProgress(
-        -dockPage * pagerWidthPx + dragDelta.value,
+        dockPagerOffsetPx(dockPage, pagerWidthPx, dragDelta.value),
         pagerWidthPx
     )
     Row(
