@@ -402,6 +402,14 @@ fun PullUpDock(
     // 分页状态：当前页 + 跟手位移（相对当前页的横移，吸附后归零）。
     // 用显式 State 对象持有，手势闭包读最新值不吃陈旧快照（463 教训）。
     val dockPageState = remember { mutableIntStateOf(0) }
+    // 长按菜单唯一目标（包名+页号+档位，见 DockPopupTarget）：同一
+    // 应用在智能页与 AI 页各有一个图标实例，只记应用会两处同时
+    // 展开菜单叠出两个（Bob 2026-12-16 真机截图）。
+    var popupTarget by remember { mutableStateOf<DockPopupTarget?>(null) }
+    // 翻页/换档即关菜单：不残留、不串页（锚点随页移走，留着只会错位）。
+    LaunchedEffect(state, dockPageState.intValue) {
+        popupTarget = null
+    }
     val pagerWidthPxState = remember { mutableFloatStateOf(0f) }
     val pagerDragDelta = remember { Animatable(0f) }
     val pagerScope = rememberCoroutineScope()
@@ -426,6 +434,7 @@ fun PullUpDock(
     LaunchedEffect(homeResetSignal) {
         if (homeResetSignal != 0L) {
             showWhySheet = false
+            popupTarget = null
             pagerJobRef.value?.cancel()
             dockPageState.intValue = 0
             pagerDragDelta.snapTo(0f)
@@ -539,9 +548,6 @@ fun PullUpDock(
             IslandToasts.show("「${app.label}」现在打不开，稍后再试试吧")
         }
     }
-
-    // v0.39.0：Dock 长按 → 真弹窗快捷菜单（锚定在图标上）
-    var popupApp by remember { mutableStateOf<AppInfo?>(null) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // v0.68.73（Bob）：横屏时 Dock 收拢，不横贯全屏
@@ -1095,6 +1101,40 @@ fun PullUpDock(
                                             Alignment.TopStart
                                         } else Alignment.Center
                                     ) {
+                                            // 长按菜单只给目标所在的那一页/那一档：
+                                            // 同一应用在智能页与 AI 页各有一个图标
+                                            // 实例，菜单状态带页号+档位（见
+                                            // DockPopupTarget），其余实例 menuApp
+                                            // 为 null，不会叠出第二个菜单。
+                                            val pageMenuApp = popupTarget
+                                                ?.takeIf {
+                                                    dockPopupMatches(
+                                                        it, pageIndex,
+                                                        s == DockState.D2
+                                                    )
+                                                }
+                                                ?.let { target ->
+                                                    pageApps.firstOrNull {
+                                                        it.packageName ==
+                                                            target.packageName
+                                                    }
+                                                }
+                                            val onPageLongPress: (AppInfo) -> Unit =
+                                                { app ->
+                                                    // 只认当前页当前档的长按：
+                                                    // 邻页/过渡期旧档内容不抢菜单。
+                                                    if (s == state &&
+                                                        pageIndex ==
+                                                        dockPageState.intValue
+                                                    ) {
+                                                        popupTarget =
+                                                            DockPopupTarget(
+                                                                app.packageName,
+                                                                pageIndex,
+                                                                s == DockState.D2
+                                                            )
+                                                    }
+                                                }
                                             // AI 页均衡居中（2026-12-16 Bob 拍板：
                                             // 只均衡居中、图标不放大）；智能页原样
                                             if (s == DockState.D2) {
@@ -1102,9 +1142,11 @@ fun PullUpDock(
                                                     apps = pageApps,
                                                     balanced = pageIndex > 0,
                                                     onLaunch = ::launchApp,
-                                                    menuApp = popupApp,
-                                                    onLongPress = { popupApp = it },
-                                                    onDismissMenu = { popupApp = null },
+                                                    menuApp = pageMenuApp,
+                                                    onLongPress = onPageLongPress,
+                                                    onDismissMenu = {
+                                                        popupTarget = null
+                                                    },
                                                     isLandscape = isLandscapeDock,
                                                     verticalGap = landscapeVerticalGap,
                                                     onIconPositioned = { pkg, center ->
@@ -1116,9 +1158,11 @@ fun PullUpDock(
                                                     apps = pageApps,
                                                     balanced = pageIndex > 0,
                                                     onLaunch = ::launchApp,
-                                                    menuApp = popupApp,
-                                                    onLongPress = { popupApp = it },
-                                                    onDismissMenu = { popupApp = null },
+                                                    menuApp = pageMenuApp,
+                                                    onLongPress = onPageLongPress,
+                                                    onDismissMenu = {
+                                                        popupTarget = null
+                                                    },
                                                     isLandscape = isLandscapeDock,
                                                     verticalGap = landscapeVerticalGap,
                                                     onIconPositioned = { pkg, center ->

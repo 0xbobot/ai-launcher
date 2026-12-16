@@ -4,11 +4,14 @@ package com.bobot.ailauncher.ui.apps
 
 import android.content.Intent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,13 +20,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
@@ -74,7 +79,10 @@ fun AppPopupMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        modifier = modifier.widthIn(min = 208.dp, max = 300.dp),
+        // 最小宽 256：底部一行两半等宽，左半「移出 AI 页」在字体
+        // 放大 1.3 时图标 22 + 间距 8 + 文字约 78 + 两侧内边距 16
+        // ≈ 124，半宽 128 才不截断（旧 208 只够整行排法）。
+        modifier = modifier.widthIn(min = 256.dp, max = 300.dp),
         shape = RoundedCornerShape(20.dp),
         containerColor = AILauncherColors.current.Card,
         tonalElevation = 0.dp,
@@ -159,73 +167,21 @@ fun AppPopupMenu(
                 contentPadding = MenuDefaults.DropdownMenuItemContentPadding
             )
         }
-        // AI 页增删（2026-12-16 程序坞分页）：在 AI 页的移出、不在的加入，
-        // 程序坞与应用中心长按同一套。
+        // 底部一行（Bob 2026-12-16 提议）：「加入/移出 AI 页」与
+        // 「卸载」并排，左金/灰书签、右红色卸载，中间细分隔线，
+        // 两半等宽可点；与应用中心内联菜单共用同一组件。
         val inAiPage = rememberIsAiApp(app.packageName)
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 16.dp),
             color = AILauncherColors.current.Divider
         )
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = aiPageToggleText(inAiPage),
-                    fontSize = AILauncherType.Callout.fontSize,
-                    color = AILauncherColors.current.Title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingIcon = {
-                AiPageToggleIcon()
-            },
-            onClick = {
-                toggleAiApp(context, app, inAiPage)
-                onDismiss()
-            },
-            colors = MenuDefaults.itemColors(textColor = AILauncherColors.current.Title),
-            contentPadding = MenuDefaults.DropdownMenuItemContentPadding
-        )
-        // v0.41.11（Bob 选方案1）：卸载从左滑移到长按菜单；ⓘ 已在标题行
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            color = AILauncherColors.current.Divider
-        )
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = "卸载",
-                    fontSize = AILauncherType.Callout.fontSize,
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.Delete,
-                    // 体检批D ⑨：装饰（菜单项文字「卸载」已表达）标装饰语义
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .semantics { invisibleToUser() }
-                )
-            },
-            onClick = {
-                try {
-                    val intent = Intent(
-                        Intent.ACTION_DELETE,
-                        android.net.Uri.parse("package:${app.packageName}")
-                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                    context.startActivity(intent)
-                } catch (_: Exception) {
-                    IslandToasts.show("这个应用卸不掉，稍后再试试吧")
-                }
-                onDismiss()
-            },
-            colors = MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error),
-            contentPadding = MenuDefaults.DropdownMenuItemContentPadding
+        AppMenuBottomActions(
+            app = app,
+            inAiPage = inAiPage,
+            onDismiss = onDismiss,
+            // DropdownMenu 内容按固有宽测量，给定宽 256 保证两半
+            // 等宽各 128，不被 weight 撑到菜单上限 300。
+            modifier = Modifier.width(256.dp)
         )
     }
 }
@@ -288,52 +244,80 @@ fun AppShortcutInline(
                 )
             }
         }
-        // AI 页增删（2026-12-16 程序坞分页）：与程序坞长按菜单同一套。
+        // 底部一行（Bob 2026-12-16 提议）：与程序坞长按菜单共用
+        // 同一组件——「加入/移出 AI 页」与「卸载」并排两半等宽。
         val inAiPage = rememberIsAiApp(app.packageName)
         androidx.compose.material3.HorizontalDivider(
             modifier = Modifier.padding(horizontal = 24.dp),
             color = AILauncherColors.current.Divider
         )
+        AppMenuBottomActions(
+            app = app,
+            inAiPage = inAiPage,
+            onDismiss = onDismiss
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+/**
+ * 菜单底部一行（Bob 2026-12-16 提议）：左「加入/移出 AI 页」、
+ * 右「卸载」，中间细分隔线，两半等宽、触控高 52dp。程序坞长按
+ * 菜单与应用中心内联菜单（竖屏/横屏全部入口）共用这一份，
+ * 不许一处一行、一处旧两行。行为不变：加入/移出走原切换+toast，
+ * 卸载走系统卸载确认。
+ */
+@Composable
+private fun AppMenuBottomActions(
+    app: AppInfo,
+    inAiPage: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .fillMaxWidth()
+                .weight(1f)
+                .fillMaxHeight()
                 .clickable {
                     toggleAiApp(context, app, inAiPage)
                     onDismiss()
                 }
-                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            AiPageToggleIcon()
-            Spacer(modifier = Modifier.width(16.dp))
+            AiPageToggleIcon(inAiPage)
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = aiPageToggleText(inAiPage),
                 fontSize = AILauncherType.Callout.fontSize,
-                color = AILauncherColors.current.Title
+                color = AILauncherColors.current.Title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        // 卸载
-        androidx.compose.material3.HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp),
+        VerticalDivider(
+            modifier = Modifier.height(24.dp),
             color = AILauncherColors.current.Divider
         )
         Row(
-            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .fillMaxWidth()
+                .weight(1f)
+                .fillMaxHeight()
                 .clickable {
-                    try {
-                        val intent = Intent(
-                            Intent.ACTION_DELETE,
-                            android.net.Uri.parse("package:${app.packageName}")
-                        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                        context.startActivity(intent)
-                    } catch (_: Exception) {
-                        IslandToasts.show("这个应用卸不掉，稍后再试试吧")
-                    }
+                    uninstallApp(context, app)
                     onDismiss()
                 }
-                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Outlined.Delete,
@@ -344,14 +328,28 @@ fun AppShortcutInline(
                     .size(22.dp)
                     .semantics { invisibleToUser() }
             )
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "卸载",
                 fontSize = AILauncherType.Callout.fontSize,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+/** 卸载：走系统卸载确认页（原流程不变），打不开给一句人话。 */
+private fun uninstallApp(context: android.content.Context, app: AppInfo) {
+    try {
+        val intent = Intent(
+            Intent.ACTION_DELETE,
+            android.net.Uri.parse("package:${app.packageName}")
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        IslandToasts.show("这个应用卸不掉，稍后再试试吧")
     }
 }
 
@@ -391,13 +389,22 @@ private fun toggleAiApp(
     )
 }
 
-/** AI 页增删行图标：程序坞长按菜单与应用中心内联菜单共用同一颗金星。 */
+/**
+ * AI 页增删图标（Bob 2026-12-16：「移除的图标也换换」）：弃金色
+ * 闪光（✨式、去 AI 味口径不用），改书签加/书签减一对线性图标
+ * ——收藏语义与「加入/移出一个页」对仗，加号/减号一眼分清方向。
+ * 加入态金色（AI 页身份强调）、移出态中性灰；尺寸 22dp 与同行
+ * 卸载图标对齐。BookmarkAdd/BookmarkRemove 在 material-icons-
+ * extended（BOM 2024.10.01）内，CI 编译核实。
+ */
 @Composable
-private fun AiPageToggleIcon() {
+private fun AiPageToggleIcon(inAiPage: Boolean) {
     Icon(
-        imageVector = Icons.Outlined.AutoAwesome,
+        imageVector = if (inAiPage) Icons.Outlined.BookmarkRemove
+            else Icons.Outlined.BookmarkAdd,
         contentDescription = null,
-        tint = AILauncherColors.current.Accent,
+        tint = if (inAiPage) AILauncherColors.current.Hint
+            else AILauncherColors.current.Accent,
         modifier = Modifier
             .size(22.dp)
             .semantics { invisibleToUser() }

@@ -194,3 +194,26 @@ fun dockBalancedRowSizes(count: Int, maxCols: Int): List<Int> {
     val extra = count % rows
     return List(rows) { i -> if (i < extra) base + 1 else base }
 }
+
+/**
+ * 程序坞长按菜单的唯一目标（Bob 2026-12-16 真机截图：AI 页长按
+ * 豆包同时弹出两个菜单）。
+ *
+ * 根因：同一应用可同时在智能页与 AI 页（不去重），分页各页绝对
+ * 偏移叠放、同时组合；旧状态只记应用，每个图标实例都渲染一份
+ * 菜单且都判 expanded，锚点不同便叠出两个。档位 AnimatedContent
+ * 过渡期 D1/D2 两份内容同理。
+ *
+ * 修法：状态带出现位置——包名 + 页号 + 档位，全程序坞只有一个
+ * 目标，只有与目标完全一致的那一个图标实例展开菜单；翻页/换档
+ * 时渲染层清掉目标，不残留、不串页。
+ */
+data class DockPopupTarget(
+    val packageName: String,
+    val pageIndex: Int,
+    val isD2: Boolean,
+)
+
+/** 某个图标实例是否就是长按菜单目标（页号与档位都对上才展开）。 */
+fun dockPopupMatches(target: DockPopupTarget?, pageIndex: Int, isD2: Boolean): Boolean =
+    target != null && target.pageIndex == pageIndex && target.isD2 == isD2

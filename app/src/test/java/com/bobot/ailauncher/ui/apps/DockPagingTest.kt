@@ -284,4 +284,26 @@ class DockPagingTest {
         assertEquals(312f, pad + (4 * 56f + 3 * 16f) + pad, 0.001f)
         assertEquals(318f, pad + (5 * 46f + 4 * 12f) + pad, 0.001f)
     }
+
+    // ---------- 长按菜单唯一目标（Bob 2026-12-16：双菜单叠出） ----------
+
+    @Test
+    fun `popupTarget - only the exact page and tier occurrence expands`() {
+        // 豆包同时在智能页（0）与 AI 页（1）：在 AI 页 D2 长按，
+        // 只有 AI 页 D2 那个实例展开，智能页同包名实例不展开
+        val target = DockPopupTarget("com.larus.nova", pageIndex = 1, isD2 = true)
+        assertTrue(dockPopupMatches(target, pageIndex = 1, isD2 = true))
+        assertFalse(dockPopupMatches(target, pageIndex = 0, isD2 = true))
+        // 续页同理不串
+        assertFalse(dockPopupMatches(target, pageIndex = 2, isD2 = true))
+        // 档位过渡期旧档内容（D1）同页也不展开
+        assertFalse(dockPopupMatches(target, pageIndex = 1, isD2 = false))
+        // 无目标（翻页/换档已清）处处不展开
+        assertFalse(dockPopupMatches(null, pageIndex = 1, isD2 = true))
+        // 智能页 D1 长按：只有智能页 D1 展开
+        val smart = DockPopupTarget("com.larus.nova", pageIndex = 0, isD2 = false)
+        assertTrue(dockPopupMatches(smart, pageIndex = 0, isD2 = false))
+        assertFalse(dockPopupMatches(smart, pageIndex = 1, isD2 = false))
+        assertFalse(dockPopupMatches(smart, pageIndex = 0, isD2 = true))
+    }
 }
