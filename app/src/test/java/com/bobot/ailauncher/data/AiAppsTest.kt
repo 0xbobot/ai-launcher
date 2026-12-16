@@ -16,6 +16,7 @@ class AiAppsTest {
         assertTrue(isAiApp("com.larus.nova", emptyMap())) // 豆包
         assertTrue(isAiApp("com.deepseek.chat", emptyMap())) // DeepSeek
         assertTrue(isAiApp("com.openai.chatgpt", emptyMap())) // ChatGPT
+        assertTrue(isAiApp("com.facebook.aura", emptyMap())) // Muse
         assertTrue(isAiApp("com.baidu.newapp", emptyMap())) // 文心
         assertFalse(isAiApp("com.tencent.mm", emptyMap())) // 微信不在名单
         assertFalse(isAiApp("com.example.unknown", emptyMap()))

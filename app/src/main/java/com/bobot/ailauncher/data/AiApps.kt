@@ -18,6 +18,7 @@ val AI_APP_PACKAGES: Set<String> = setOf(
     "com.openai.chatgpt", // ChatGPT
     "com.anthropic.claude", // Claude
     "com.google.android.apps.bard", // Gemini
+    "com.facebook.aura", // Muse
     "com.larus.nova", // 豆包
     "com.deepseek.chat", // DeepSeek
     "com.moonshot.kimichat", // Kimi
