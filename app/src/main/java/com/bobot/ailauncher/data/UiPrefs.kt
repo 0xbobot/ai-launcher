@@ -16,6 +16,10 @@ data class CardBandPx(val top: Float, val bottom: Float, val right: Float)
 /** 界面偏好：存 SharedPreferences "ui_prefs" */
 object UiPrefs {
     private const val PREFS = "ui_prefs"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     private const val KEY_DOCK_ROWS = "dock_rows"
     private const val KEY_DOCK_VISIBLE = "dock_visible"
     private const val KEY_DOCK_PINNED = "dock_pinned"
@@ -77,23 +81,23 @@ object UiPrefs {
 
     /** 首页 Dock 记住的行数（1=D1 一行，2=D2 两行），默认 1 */
     fun getDockRows(context: Context): Int {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs(context)
             .getInt(KEY_DOCK_ROWS, 1).coerceIn(1, 2)
     }
 
     fun setDockRows(context: Context, rows: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs(context)
             .edit().putInt(KEY_DOCK_ROWS, rows.coerceIn(1, 2)).apply()
     }
 
     /** Dock 是否显示（2026-10-27 手势清理起隐藏手势入口已删除，恢复走首页上滑叫回） */
     fun getDockVisible(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs(context)
             .getBoolean(KEY_DOCK_VISIBLE, true)
     }
 
     fun setDockVisible(context: Context, visible: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs(context)
             .edit().putBoolean(KEY_DOCK_VISIBLE, visible).apply()
     }
 
@@ -107,7 +111,7 @@ object UiPrefs {
      * Dock 渲染时置顶排最前（按此顺序），后面再跟智能排序补齐。
      */
     fun getDockPinned(context: Context): List<String> {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs(context)
             .getString(KEY_DOCK_PINNED, "").orEmpty()
             .split("\n")
             .map { it.trim() }
@@ -116,19 +120,19 @@ object UiPrefs {
     }
 
     fun setDockPinned(context: Context, pkgs: List<String>) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs(context)
             .edit().putString(KEY_DOCK_PINNED, pkgs.filter { it.isNotBlank() }.distinct().joinToString("\n")).apply()
         bumpDock()
     }
 
     /** 应用行滑动操作是否已用过（文案审计第 2 批）：滑开浮层或点过 ★／眼睛／peek 图标即 true，首进 peek 图标随之撤下 */
     fun hasUsedRowActions(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs(context)
             .getBoolean(KEY_ROW_ACTIONS_USED, false)
     }
 
     fun setRowActionsUsed(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs(context)
             .edit().putBoolean(KEY_ROW_ACTIONS_USED, true).apply()
         rowActionsUsedTick.value++
     }
@@ -138,37 +142,37 @@ object UiPrefs {
 
     /** 上次取消折叠时的 N（-1 表从未取消）；N 再多 10 个时安静重现 */
     fun getFoldLastDeclinedN(context: Context): Int {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs(context)
             .getInt(KEY_FOLD_LAST_DECLINED_N, -1)
     }
 
     fun setFoldLastDeclinedN(context: Context, n: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs(context)
             .edit().putInt(KEY_FOLD_LAST_DECLINED_N, n).apply()
         foldTick.value++
     }
 
     /** 折叠组展开态，默认折叠（false） */
     fun getFoldExpanded(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs(context)
             .getBoolean(KEY_FOLD_EXPANDED, false)
     }
 
     fun setFoldExpanded(context: Context, expanded: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs(context)
             .edit().putBoolean(KEY_FOLD_EXPANDED, expanded).apply()
         foldTick.value++
     }
 
     /** idea 灯泡看过的智能尾巴（逗号拼包名）；null 表从未建立基线（首次运行静默建基线） */
     fun getInsightSeenTail(context: Context): List<String>? {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs(context)
             .getString(KEY_INSIGHT_SEEN_TAIL, null) ?: return null
         return if (raw.isEmpty()) emptyList() else raw.split(",")
     }
 
     fun setInsightSeenTail(context: Context, tail: List<String>) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs(context)
             .edit().putString(KEY_INSIGHT_SEEN_TAIL, tail.joinToString(",")).apply()
     }
 
@@ -176,12 +180,12 @@ object UiPrefs {
     private const val KEY_DOCK_AI_PEEK_SHOWN = "dock_ai_peek_shown"
 
     fun hasShownDockAiPeek(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs(context)
             .getBoolean(KEY_DOCK_AI_PEEK_SHOWN, false)
     }
 
     fun setDockAiPeekShown(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs(context)
             .edit().putBoolean(KEY_DOCK_AI_PEEK_SHOWN, true).apply()
     }
 }
