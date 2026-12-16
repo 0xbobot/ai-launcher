@@ -158,4 +158,32 @@ class DockPagingTest {
         assertEquals(0f, dockAiProgress(offsetPx = 50f, w), 0.001f)
         assertEquals(0f, dockAiProgress(offsetPx = -200f, pageWidthPx = 0f), 0.001f)
     }
+
+    // ---------- 页偏移与内容区定高（619 真机 bug 修复） ----------
+
+    @Test
+    fun `pageContentOffset - current page at zero neighbours a page away`() {
+        val w = 400f
+        // 智能页当前：AI 页在 +页宽（玻璃 clip 外），翻过去后 AI 页归零可见
+        assertEquals(0f, dockPageContentOffsetPx(0, currentPage = 0, w, 0f), 0.001f)
+        assertEquals(w, dockPageContentOffsetPx(1, currentPage = 0, w, 0f), 0.001f)
+        assertEquals(0f, dockPageContentOffsetPx(1, currentPage = 1, w, 0f), 0.001f)
+        assertEquals(-w, dockPageContentOffsetPx(0, currentPage = 1, w, 0f), 0.001f)
+        // 续页同理：第三页当前时归零
+        assertEquals(0f, dockPageContentOffsetPx(2, currentPage = 2, w, 0f), 0.001f)
+        // 跟手位移叠加到每一页
+        assertEquals(-120f, dockPageContentOffsetPx(0, currentPage = 0, w, -120f), 0.001f)
+        assertEquals(280f, dockPageContentOffsetPx(1, currentPage = 0, w, -120f), 0.001f)
+    }
+
+    @Test
+    fun `pagerContentHeight - full icon rows never squashed`() {
+        // D1：56 图标 + 上下内边距 32；D2：46×2 + 行距 8 + 上下内边距 32
+        assertEquals(88f, dockPagerContentHeightDp(isD2 = false), 0.001f)
+        assertEquals(132f, dockPagerContentHeightDp(isD2 = true), 0.001f)
+        // 与档位定高对账：把手块 20 + 内容区 + 内容底内边距 12
+        // + 玻璃底边距 16 不超过档位高 136/184（D2 留 4dp 余量）
+        assertEquals(136f, 20f + dockPagerContentHeightDp(false) + 12f + 16f, 0.001f)
+        assertEquals(180f, 20f + dockPagerContentHeightDp(true) + 12f + 16f, 0.001f)
+    }
 }

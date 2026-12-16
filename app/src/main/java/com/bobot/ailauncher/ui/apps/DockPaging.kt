@@ -115,3 +115,28 @@ fun dockAiProgress(offsetPx: Float, pageWidthPx: Float): Float {
     if (pageWidthPx <= 0f) return 0f
     return (-offsetPx / pageWidthPx).coerceIn(0f, 1f)
 }
+
+/**
+ * 单页内容横移（纯函数）：第 [pageIndex] 页相对面板左缘的偏移——
+ * 当前页在 0、下一页在 +页宽、上一页在 −页宽，跟手位移叠加。
+ * 渲染层各页绝对偏移叠放（不用 Row 横排）：Row 子项按剩余宽度
+ * 测量，第一页占满页宽后其余页宽度被钳到 0，AI 页整页空白
+ * （619 真机 bug，Bob 录屏实证）。
+ */
+fun dockPageContentOffsetPx(
+    pageIndex: Int,
+    currentPage: Int,
+    pageWidthPx: Float,
+    dragDeltaPx: Float,
+): Float = (pageIndex - currentPage) * pageWidthPx + dragDeltaPx
+
+/**
+ * 竖屏分页内容区定高（dp，纯函数）：D1 图标行 56 + 上下内边距 32
+ * = 88；D2 网格两行 46×2 + 行距 8 + 上下内边距 32 = 132。
+ * 定高而非随内容测量：档位 AnimatedContent 尺寸动画期间内容按
+ * 动画高测量，高度预算短一截时图标行按剩余高度逐行钳制——
+ * D2 第二行、D1 图标被纵向压扁（619 真机 bug）。定高后每行
+ * 拿到完整高度预算，面板形变只裁切不压扁。横屏竖列高度走
+ * 面板形变动画，不用此值。
+ */
+fun dockPagerContentHeightDp(isD2: Boolean): Float = if (isD2) 132f else 88f

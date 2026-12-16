@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemGestures
@@ -1026,57 +1027,61 @@ fun PullUpDock(
                                             .padding(top = 0.dp, bottom = 12.dp)
                                     }
                             ) {
-                            // 分页内容（2026-12-16）：各页横排、整排横移
-                            // 跟手，玻璃 clip 裁掉邻页；升档/降档仍走
-                            // 外层 AnimatedContent，当前页保持。没有 AI
+                            // 分页内容（2026-12-16）：各页绝对偏移叠放、
+                            // 整页横移跟手，玻璃 clip 裁掉邻页；升档/降档
+                            // 仍走外层 AnimatedContent，当前页保持。没有 AI
                             // 应用时只有智能页一页，形态与分页前一致。
+                            // 不用 Row 横排各页（619 真机 bug）：Row 子项
+                            // 按剩余宽度测量，第一页占满页宽后 AI 页宽度
+                            // 被钳到 0，整页空白。竖屏内容区定高
+                            // （dockPagerContentHeightDp）：档位尺寸动画
+                            // 期间高度预算短一截时图标行逐行钳制压扁，
+                            // 定高后形变只裁切不压扁。
                             val capacity = dockPageCapacity(s == DockState.D2)
                             val smartApps = if (s == DockState.D2) top10 else top4
                             val pages = remember(smartApps, aiApps, capacity) {
                                 listOf(smartApps) + aiApps.chunked(capacity)
                             }
+                            val pagerHeightDp =
+                                dockPagerContentHeightDp(s == DockState.D2)
                             BoxWithConstraints(
                                 modifier = Modifier
                                     .let {
                                         if (isLandscapeDock) it.fillMaxSize()
                                         else it.fillMaxWidth()
+                                            .requiredHeight(pagerHeightDp.dp)
                                     }
                                     .onSizeChanged {
                                         pagerWidthPxState.floatValue =
                                             it.width.toFloat()
                                     }
                             ) {
-                                val pageWidth = maxWidth
-                                Row(
-                                    modifier = Modifier
-                                        .offset {
-                                            IntOffset(
-                                                (-dockPageState.intValue *
-                                                    pagerWidthPxState.floatValue +
-                                                    pagerDragDelta.value).roundToInt(),
-                                                0
-                                            )
-                                        }
-                                        .let {
-                                            if (isLandscapeDock) it.fillMaxSize()
-                                            else it
-                                        }
-                                ) {
-                                    pages.forEach { pageApps ->
-                                        Box(
-                                            modifier = Modifier
-                                                .width(pageWidth)
-                                                .let {
-                                                    if (isLandscapeDock) {
-                                                        it.fillMaxSize()
-                                                    } else it
-                                                },
-                                            // AI 页应用不满一页时竖向居中，
-                                            // 不贴顶留空底（智能页满页无影响）
-                                            contentAlignment = if (isLandscapeDock) {
-                                                Alignment.TopStart
-                                            } else Alignment.Center
-                                        ) {
+                                pages.forEachIndexed { pageIndex, pageApps ->
+                                    Box(
+                                        modifier = Modifier
+                                            .offset {
+                                                IntOffset(
+                                                    dockPageContentOffsetPx(
+                                                        pageIndex,
+                                                        dockPageState.intValue,
+                                                        pagerWidthPxState.floatValue,
+                                                        pagerDragDelta.value
+                                                    ).roundToInt(),
+                                                    0
+                                                )
+                                            }
+                                            .let {
+                                                if (isLandscapeDock) {
+                                                    it.fillMaxSize()
+                                                } else it.fillMaxWidth()
+                                                    .requiredHeight(pagerHeightDp.dp)
+                                            },
+                                        // AI 页应用不满一页时竖向居中，
+                                        // 不贴顶留空底（智能页满页无影响）
+                                        contentAlignment = if (isLandscapeDock) {
+                                            Alignment.TopStart
+                                        } else Alignment.Center
+                                    ) {
                                             if (s == DockState.D2) {
                                                 DockGrid10(
                                                     apps = pageApps,
@@ -1107,7 +1112,6 @@ fun PullUpDock(
                                         }
                                     }
                                 }
-                            }
                             }
                         }
                     } // 内层 Column（装原玻璃 Column 的全部子项）
