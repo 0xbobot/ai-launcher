@@ -38,6 +38,19 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- AI 页助手意图自动识别（Bob 2026-12-16）：查声明助手意图的
+         第三方应用。现有 QUERY_ALL_PACKAGES 已全量可见，此声明是
+         包可见性的最小口径——将来 Play 版去掉 QUERY_ALL_PACKAGES 时
+         助手意图查询仍成立。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.ASSIST" />
+        </intent>
+        <intent>
+            <action android:name="android.service.voice.VoiceInteractionService" />
+        </intent>
+    </queries>
+
     <application
         android:name=".LauncherApp"
         android:allowBackup="false"

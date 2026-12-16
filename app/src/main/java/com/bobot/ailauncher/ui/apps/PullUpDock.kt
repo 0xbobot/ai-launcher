@@ -101,6 +101,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.bobot.ailauncher.data.AppInfo
 import com.bobot.ailauncher.data.CustomCategories
+import com.bobot.ailauncher.data.AiAssistPackages
 import com.bobot.ailauncher.data.isAiApp
 import com.bobot.ailauncher.data.AppUsageTracker
 import com.bobot.ailauncher.data.BadgeProbe
@@ -390,9 +391,12 @@ fun PullUpDock(
     val aiMappingTick by CustomCategories.mappingTick.collectAsState()
     val aiApps = remember(allApps, aiMappingTick, usageTick) {
         val mapping = CustomCategories.getMapping(context)
+        // 助手意图自动识别（Bob 2026-12-16）：名单外声明助手意图的
+        // 应用也进 AI 页；查询按装卸代次缓存，失败回落纯名单。
+        val assistPackages = AiAssistPackages.get(context)
         AppUsageTracker.rankByDockScore(
             context,
-            allApps.filter { isAiApp(it.packageName, mapping) }
+            allApps.filter { isAiApp(it.packageName, mapping, assistPackages) }
         )
     }
     // 分页状态：当前页 + 跟手位移（相对当前页的横移，吸附后归零）。

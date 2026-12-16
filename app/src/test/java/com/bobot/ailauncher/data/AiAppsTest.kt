@@ -46,6 +46,45 @@ class AiAppsTest {
     }
 
     @Test
+    fun `isAiApp - assist intent hit joins without list membership`() {
+        // 名单外但声明助手意图（如 OEM 系统助手/新 AI 应用）自动进 AI 页
+        val assist = setOf("com.example.assistant", "com.oem.voicehelper")
+        assertTrue(isAiApp("com.example.assistant", emptyMap(), assist))
+        assertTrue(isAiApp("com.oem.voicehelper", emptyMap(), assist))
+        assertFalse(isAiApp("com.tencent.mm", emptyMap(), assist))
+        // 意图集为空（查询失败回落）时退回纯名单
+        assertTrue(isAiApp("com.larus.nova", emptyMap(), emptySet()))
+        assertFalse(isAiApp("com.example.assistant", emptyMap(), emptySet()))
+    }
+
+    @Test
+    fun `isAiApp - manual removal wins over assist intent`() {
+        val assist = setOf("com.example.assistant")
+        val mapping = mapOf("com.example.assistant" to AI_MAPPING_OUT)
+        assertFalse(isAiApp("com.example.assistant", mapping, assist))
+    }
+
+    @Test
+    fun `isAiApp - manual addition wins without any hit`() {
+        val mapping = mapOf("com.example.myai" to AI_MAPPING_IN)
+        assertTrue(isAiApp("com.example.myai", mapping, emptySet()))
+    }
+
+    @Test
+    fun `mergeAssistPackages - union of both routes, own package excluded`() {
+        val merged = mergeAssistPackages(
+            activityPackages = listOf("com.example.assistant", "com.bobot.ailauncher", ""),
+            servicePackages = listOf("com.oem.voicehelper", "com.example.assistant"),
+            ownPackage = "com.bobot.ailauncher"
+        )
+        assertEquals(setOf("com.example.assistant", "com.oem.voicehelper"), merged)
+        // 两路都空（查不到）回落空集
+        assertTrue(
+            mergeAssistPackages(emptyList(), emptyList(), "com.bobot.ailauncher").isEmpty()
+        )
+    }
+
+    @Test
     fun `package list - no duplicates and mapping values distinct`() {
         assertEquals(AI_APP_PACKAGES.size, AI_APP_PACKAGES.toSet().size)
         assertTrue(AI_APP_PACKAGES.isNotEmpty())
