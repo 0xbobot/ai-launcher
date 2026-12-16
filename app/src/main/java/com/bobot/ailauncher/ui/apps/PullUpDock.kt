@@ -958,14 +958,17 @@ fun PullUpDock(
                         // 水平居中（显式居中，不随本 Column 横屏 Center／竖屏 Start
                         // 的对齐走）；纯视觉指示，不加点击、不加手势——从把手起拖
                         // 仍走玻璃盒的 pointerInput 换档（纯视觉子项不挡触摸）。
-                        // 高度预算：把手块 20dp（上 8 + 条 4 + 下 8），从内容 Column
-                        // 的上下内边距 32dp 里吸收（顶部归零、底部剩 12dp）；应用行
-                        // 下移 4dp，档位定高 136/184dp 不变。
+                        // 高度预算：把手带定高 DOCK_HANDLE_BAND_HEIGHT_DP
+                        // （16dp），指示器与 AI 标识在带内居中，内容再高
+                        // 也不许撑高布局——改前把手盒随 AI 标识行高长到
+                        // 约 31dp，面板上部被加高、图标组下推、上下不对称
+                        // （Bob 2026-12-16 真机截图）。配平口径见
+                        // DockPaging 的上下构成注释，档位定高 136/184 不变。
                         if (!isLandscapeDock) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 8.dp, bottom = 8.dp)
+                                    .height(DOCK_HANDLE_BAND_HEIGHT_DP.dp)
                                     .testTag("dock_handle"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1019,15 +1022,18 @@ fun PullUpDock(
                             label = "dockContent"
                         ) { s ->
                             // v0.68.58（Bob）：内容无背景——背景只在按压时显示（外层控制）
-                            // 拖拽把手批：上下内边距 32dp 收成 12dp（顶部 0 + 底部 12），
-                            // 吸掉把手块的 20dp（上 8 + 条 4 + 下 8）；应用行下移 4dp，
-                            // 档位定高 136/184dp 不变。把手与内容之间 8dp（把手块的下间隙）。
+                            // 底部内边距 DOCK_CONTENT_BOTTOM_PAD_DP（16dp）
+                            // 与把手带定高 16dp 配平：图标组距玻璃顶/底
+                            // 同为 32dp 对称，玻璃总高不涨（见 DockPaging）。
                             Column(
                                 modifier = Modifier
                                     .let {
                                         if (isLandscapeDock) it.fillMaxSize()
                                         else it.fillMaxWidth()
-                                            .padding(top = 0.dp, bottom = 12.dp)
+                                            .padding(
+                                                top = 0.dp,
+                                                bottom = DOCK_CONTENT_BOTTOM_PAD_DP.dp
+                                            )
                                     }
                             ) {
                             // 分页内容（2026-12-16）：各页绝对偏移叠放、
@@ -1739,7 +1745,7 @@ private fun DockRow4(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 20.dp),
+                .padding(horizontal = 16.dp, vertical = DOCK_LANDSCAPE_VERTICAL_PAD_DP.dp),
             verticalArrangement = if (balanced) {
                 Arrangement.spacedBy(verticalGap, Alignment.CenterVertically)
             } else Arrangement.spacedBy(verticalGap),
@@ -1764,7 +1770,7 @@ private fun DockRow4(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .padding(horizontal = 24.dp, vertical = DOCK_ICON_GROUP_VERTICAL_PAD_DP.dp)
     ) {
         val iconSize = 56.dp
         val gap = 16.dp
@@ -1824,7 +1830,8 @@ private fun DockGrid10(
             .let { if (isLandscape) it.fillMaxSize() else it.fillMaxWidth() }
             .padding(
                 horizontal = 16.dp,
-                vertical = if (isLandscape) 20.dp else 16.dp
+                vertical = if (isLandscape) DOCK_LANDSCAPE_VERTICAL_PAD_DP.dp
+                    else DOCK_ICON_GROUP_VERTICAL_PAD_DP.dp
             ),
         // 横屏均衡时整组垂直居中；竖屏整组居中由外层定高区
         // contentAlignment=Center 保证（单行不满时同理）

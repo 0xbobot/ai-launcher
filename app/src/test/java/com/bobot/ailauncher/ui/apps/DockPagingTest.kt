@@ -245,4 +245,43 @@ class DockPagingTest {
             assertTrue(rows.max() - rows.min() <= 1)
         }
     }
+
+    // ---------- 程序坞上下对称（Bob 2026-12-16：上面像加高了，不要加高） ----------
+
+    @Test
+    fun `symmetry - portrait icon group margins equal both tiers`() {
+        // 图标组距玻璃顶/底同为 32dp，差 ≤1dp；两档同一口径
+        val (top, bottom) = dockPortraitIconGroupMarginsDp()
+        assertEquals(32f, top, 0.001f)
+        assertEquals(32f, bottom, 0.001f)
+        assertTrue(kotlin.math.abs(top - bottom) <= 1f)
+        // 把手带定高锁死：AI 标识行高不许再撑高布局
+        assertEquals(16f, DOCK_HANDLE_BAND_HEIGHT_DP, 0.001f)
+        assertEquals(
+            DOCK_HANDLE_BAND_HEIGHT_DP, DOCK_CONTENT_BOTTOM_PAD_DP, 0.001f
+        )
+    }
+
+    @Test
+    fun `symmetry - glass height within tier height, no growth`() {
+        // 玻璃高 + 玻璃外底边距 16 不超过档位定高（D1 136 / D2 184）
+        assertEquals(120f, dockGlassHeightDp(isD2 = false), 0.001f)
+        assertEquals(164f, dockGlassHeightDp(isD2 = true), 0.001f)
+        assertTrue(dockGlassHeightDp(isD2 = false) + 16f <= 136f)
+        assertTrue(dockGlassHeightDp(isD2 = true) + 16f <= 184f)
+        // 图标组高 + 上下边距 = 玻璃高（D1 行 56 / D2 网格 100）
+        val (top, bottom) = dockPortraitIconGroupMarginsDp()
+        assertEquals(dockGlassHeightDp(isD2 = false), top + 56f + bottom, 0.001f)
+        assertEquals(dockGlassHeightDp(isD2 = true), top + 100f + bottom, 0.001f)
+    }
+
+    @Test
+    fun `symmetry - landscape vertical padding equal top and bottom`() {
+        // 横屏竖列上下内边距同为 20dp，指示器叠在上边距里不占高；
+        // 满列内容 + 上下边距 = 面板高（D1 312 / D2 318）
+        val pad = DOCK_LANDSCAPE_VERTICAL_PAD_DP
+        assertEquals(20f, pad, 0.001f)
+        assertEquals(312f, pad + (4 * 56f + 3 * 16f) + pad, 0.001f)
+        assertEquals(318f, pad + (5 * 46f + 4 * 12f) + pad, 0.001f)
+    }
 }

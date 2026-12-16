@@ -142,6 +142,41 @@ fun dockPageContentOffsetPx(
 fun dockPagerContentHeightDp(isD2: Boolean): Float = if (isD2) 132f else 88f
 
 /**
+ * 竖屏程序坞上下构成（dp，Bob 2026-12-16 真机截图：Dock 内部
+ * 上下空间不对称、上面像加高了，要求不要加高）。
+ *
+ * 改前量测：把手带预算 20（上 8 + 条 4 + 下 8），但有 AI 页时
+ * 把手行里还有「✦AI」标识（图标 12 + 文字行高约 15），把手盒
+ * 随内容长高到约 31，面板总高被撑过档位定高、图标组被整体
+ * 下推——组顶距玻璃顶约 47、组底距玻璃底 28，上面明显加高。
+ * 即使按预算 20 算也是组顶 36 / 组底 28，差 8 不对称。
+ *
+ * 改后：把手带定高 [DOCK_HANDLE_BAND_HEIGHT_DP]（指示器与 AI
+ * 标识在带内居中叠放，内容再高也不许撑高布局），内容区底部
+ * 内边距配平到 [DOCK_CONTENT_BOTTOM_PAD_DP]。图标组上下边距
+ * 同为 32（把手带 16 + 组内上边距 16 / 组内下边距 16 +
+ * 底部内边距 16），玻璃总高与改前预算一致（D1 120 / D2 164，
+ * 加玻璃外底边距 16 后 136 / 180，不超过档位定高 136 / 184），
+ * 程序坞总高不涨。横屏竖列上下内边距本就各
+ * [DOCK_LANDSCAPE_VERTICAL_PAD_DP] 对称，指示器叠在上边距里
+ * 不占布局高，一字不改数值、只收口到常量锁对账。
+ */
+const val DOCK_HANDLE_BAND_HEIGHT_DP = 16f
+const val DOCK_CONTENT_BOTTOM_PAD_DP = 16f
+const val DOCK_ICON_GROUP_VERTICAL_PAD_DP = 16f
+const val DOCK_LANDSCAPE_VERTICAL_PAD_DP = 20f
+
+/** 竖屏图标组距玻璃顶/底的边距（dp）：两档同为 32 / 32 对称。 */
+fun dockPortraitIconGroupMarginsDp(): Pair<Float, Float> =
+    (DOCK_HANDLE_BAND_HEIGHT_DP + DOCK_ICON_GROUP_VERTICAL_PAD_DP) to
+        (DOCK_ICON_GROUP_VERTICAL_PAD_DP + DOCK_CONTENT_BOTTOM_PAD_DP)
+
+/** 竖屏玻璃面板高（dp）：把手带 + 分页内容区定高 + 底部内边距。 */
+fun dockGlassHeightDp(isD2: Boolean): Float =
+    DOCK_HANDLE_BAND_HEIGHT_DP + dockPagerContentHeightDp(isD2) +
+        DOCK_CONTENT_BOTTOM_PAD_DP
+
+/**
  * AI 页均衡分行（纯函数，Bob 2026-12-16 拍板：只均衡居中，
  * 图标不放大）：[count] 个应用按每行至多 [maxCols] 个分行，
  * 行数 = ceil(count / maxCols)，各行个数尽量均分（差至多 1，
