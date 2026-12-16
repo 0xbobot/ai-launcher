@@ -713,6 +713,9 @@ fun PullUpDock(
                 val dockShape = RoundedCornerShape(28.dp)
                 // AI 页暖 tint 色（组合期取，draw 阶段只读快照）
                 val aiTintColor = AILauncherColors.current.AccentSoft
+                // AI 页光球色（Bob 2026-12-16 选定 ②呼吸光球）：
+                // 主题金 Accent，与菜单标记项按钮背景同款光晕。
+                val aiGlowColor = AILauncherColors.current.Accent
                 Box(
                     modifier = Modifier
                         .let {
@@ -1094,6 +1097,25 @@ fun PullUpDock(
                                                     it.fillMaxSize()
                                                 } else it.fillMaxWidth()
                                                     .requiredHeight(pagerHeightDp.dp)
+                                            }
+                                            // AI 页光球（Bob 2026-12-16
+                                            // 选定 ②呼吸光球）：仅 AI 页
+                                            // （含续页）右下极柔金色径向
+                                            // 光晕，画进分页内容层——翻页
+                                            // 跟手横移、玻璃 clip 裁切，
+                                            // 智能页零光晕；横屏竖列同锚
+                                            // 列底右下。静态不呼吸；暖
+                                            // tint/金段/AI 小标识保留。
+                                            .let {
+                                                if (pageIndex > 0) {
+                                                    it.aiOrbGlow(
+                                                        color = aiGlowColor,
+                                                        centerFraction =
+                                                            Offset(1f, 1f),
+                                                        radiusFactor =
+                                                            AI_ORB_GLOW_DOCK_RADIUS_FACTOR
+                                                    )
+                                                } else it
                                             },
                                         // AI 页应用不满一页时竖向居中，
                                         // 不贴顶留空底（智能页满页无影响）

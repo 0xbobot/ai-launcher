@@ -267,7 +267,8 @@ fun AppShortcutInline(
  * 菜单底部一行（Bob 2026-12-16 提议）：左「AI 应用」标记、
  * 右「卸载」，中间细分隔线，两半等宽、触控高 52dp。左项
  * 标签恒定不随状态变字，标记状态靠书签图标表达（已标记
- * 金色实心、未标记灰色加号）；用户文案不提「AI 页」——
+ * 金色实心、未标记灰色加号），左半背景同程序坞 AI 页的
+ * 金色光球光晕（见 AiOrbGlow）；用户文案不提「AI 页」——
  * 用户不需要懂那是什么，标记了左滑程序坞自然能看到。
  * 程序坞长按
  * 菜单与应用中心内联菜单（竖屏/横屏全部入口）共用这一份，
@@ -292,6 +293,16 @@ private fun AppMenuBottomActions(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                // 按钮背景同款光球（Bob 2026-12-16 选定 ②呼吸
+                // 光球）：不换书签图标，左半背景做与程序坞 AI 页
+                // 同款金色径向光晕，锚左下、柔光铺满左半向右
+                // 羽化，不侵入「卸载」半；标记动作与目的地页靠
+                // 同一团光关联。共用组件，程序坞/应用中心同口径。
+                .aiOrbGlow(
+                    color = AILauncherColors.current.Accent,
+                    centerFraction = androidx.compose.ui.geometry.Offset(0f, 1f),
+                    radiusFactor = AI_ORB_GLOW_MENU_RADIUS_FACTOR
+                )
                 .semantics { contentDescription = aiPageToggleDescription(inAiPage) }
                 .clickable {
                     toggleAiApp(context, app, inAiPage)
