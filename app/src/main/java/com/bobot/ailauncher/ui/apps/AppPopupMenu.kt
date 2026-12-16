@@ -27,8 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
 import com.bobot.ailauncher.data.AI_MAPPING_IN
@@ -79,10 +80,12 @@ fun AppPopupMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        // 最小宽 256：底部一行两半等宽，左半「移出 AI 页」在字体
-        // 放大 1.3 时图标 22 + 间距 8 + 文字约 78 + 两侧内边距 16
-        // ≈ 124，半宽 128 才不截断（旧 208 只够整行排法）。
-        modifier = modifier.widthIn(min = 256.dp, max = 300.dp),
+        // 最小宽 216（627 曾抬到 256，Bob 真机嫌太宽不精致）：
+        // 底部左项标签恒定「AI 应用」四字，每半内容在字体放大
+        // 1.3 时图标 22 + 间距 8 + 文字约 59 + 两侧内边距 16
+        // ≈ 105，半宽 108 刚好装下不截断；标题行/快捷方式行
+        // 更宽时由它们定宽，底部行不再撑宽菜单。
+        modifier = modifier.widthIn(min = 216.dp, max = 300.dp),
         shape = RoundedCornerShape(20.dp),
         containerColor = AILauncherColors.current.Card,
         tonalElevation = 0.dp,
@@ -167,8 +170,8 @@ fun AppPopupMenu(
                 contentPadding = MenuDefaults.DropdownMenuItemContentPadding
             )
         }
-        // 底部一行（Bob 2026-12-16 提议）：「加入/移出 AI 页」与
-        // 「卸载」并排，左金/灰书签、右红色卸载，中间细分隔线，
+        // 底部一行（Bob 2026-12-16 提议）：「AI 应用」标记与
+        // 「卸载」并排，左书签、右红色卸载，中间细分隔线，
         // 两半等宽可点；与应用中心内联菜单共用同一组件。
         val inAiPage = rememberIsAiApp(app.packageName)
         HorizontalDivider(
@@ -179,9 +182,9 @@ fun AppPopupMenu(
             app = app,
             inAiPage = inAiPage,
             onDismiss = onDismiss,
-            // DropdownMenu 内容按固有宽测量，给定宽 256 保证两半
-            // 等宽各 128，不被 weight 撑到菜单上限 300。
-            modifier = Modifier.width(256.dp)
+            // DropdownMenu 内容按固有宽测量，给定宽 216 保证两半
+            // 等宽各 108，不被 weight 撑到菜单上限 300。
+            modifier = Modifier.width(216.dp)
         )
     }
 }
@@ -245,7 +248,7 @@ fun AppShortcutInline(
             }
         }
         // 底部一行（Bob 2026-12-16 提议）：与程序坞长按菜单共用
-        // 同一组件——「加入/移出 AI 页」与「卸载」并排两半等宽。
+        // 同一组件——「AI 应用」标记与「卸载」并排两半等宽。
         val inAiPage = rememberIsAiApp(app.packageName)
         androidx.compose.material3.HorizontalDivider(
             modifier = Modifier.padding(horizontal = 24.dp),
@@ -261,10 +264,14 @@ fun AppShortcutInline(
 }
 
 /**
- * 菜单底部一行（Bob 2026-12-16 提议）：左「加入/移出 AI 页」、
- * 右「卸载」，中间细分隔线，两半等宽、触控高 52dp。程序坞长按
+ * 菜单底部一行（Bob 2026-12-16 提议）：左「AI 应用」标记、
+ * 右「卸载」，中间细分隔线，两半等宽、触控高 52dp。左项
+ * 标签恒定不随状态变字，标记状态靠书签图标表达（已标记
+ * 金色实心、未标记灰色加号）；用户文案不提「AI 页」——
+ * 用户不需要懂那是什么，标记了左滑程序坞自然能看到。
+ * 程序坞长按
  * 菜单与应用中心内联菜单（竖屏/横屏全部入口）共用这一份，
- * 不许一处一行、一处旧两行。行为不变：加入/移出走原切换+toast，
+ * 不许一处一行、一处旧两行。行为不变：标记切换走原逻辑+toast，
  * 卸载走系统卸载确认。
  */
 @Composable
@@ -285,6 +292,7 @@ private fun AppMenuBottomActions(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .semantics { contentDescription = aiPageToggleDescription(inAiPage) }
                 .clickable {
                     toggleAiApp(context, app, inAiPage)
                     onDismiss()
@@ -384,33 +392,39 @@ private fun toggleAiApp(
         if (currentlyIn) AI_MAPPING_OUT else AI_MAPPING_IN
     )
     IslandToasts.show(
-        if (currentlyIn) "已移出 AI 页"
-        else "已加入 AI 页，左滑程序坞就能看到"
+        if (currentlyIn) "已取消标记"
+        else "已标记为 AI 应用，左滑程序坞就能看到"
     )
 }
 
 /**
- * AI 页增删图标（Bob 2026-12-16：「移除的图标也换换」）：弃金色
- * 闪光（✨式、去 AI 味口径不用），改书签加/书签减一对线性图标
- * ——收藏语义与「加入/移出一个页」对仗，加号/减号一眼分清方向。
- * 加入态金色（AI 页身份强调）、移出态中性灰；尺寸 22dp 与同行
- * 卸载图标对齐。BookmarkAdd/BookmarkRemove 在 material-icons-
- * extended（BOM 2024.10.01）内，CI 编译核实。
+ * AI 应用标记图标（Bob 2026-12-16 两轮定稿）：弃金色闪光
+ * （✨式、去 AI 味口径不用）；标签恒定「AI 应用」，状态靠
+ * 图标——已标记金色实心书签，未标记灰色书签加号，点按切换。
+ * 尺寸 22dp 与同行卸载图标对齐。Bookmark/BookmarkAdd 在
+ * material-icons-extended（BOM 2024.10.01）内，CI 编译核实。
  */
 @Composable
 private fun AiPageToggleIcon(inAiPage: Boolean) {
     Icon(
-        imageVector = if (inAiPage) Icons.Outlined.BookmarkRemove
+        imageVector = if (inAiPage) Icons.Filled.Bookmark
             else Icons.Outlined.BookmarkAdd,
         contentDescription = null,
-        tint = if (inAiPage) AILauncherColors.current.Hint
-            else AILauncherColors.current.Accent,
+        tint = if (inAiPage) AILauncherColors.current.Accent
+            else AILauncherColors.current.Hint,
         modifier = Modifier
             .size(22.dp)
             .semantics { invisibleToUser() }
     )
 }
 
-/** AI 页增删行文案：两处菜单共用一处措辞。 */
-private fun aiPageToggleText(inAiPage: Boolean): String =
-    if (inAiPage) "移出 AI 页" else "加入 AI 页"
+/**
+ * AI 应用标记行文案：标签恒定名词「AI 应用」，不随状态变字
+ * （Bob 2026-12-16：「不要叫 AI 页，用户也不知道是什么」——
+ * 概念是标记为 AI 应用，状态靠书签图标表达）。
+ */
+private fun aiPageToggleText(inAiPage: Boolean): String = "AI 应用"
+
+/** 无障碍描述：说清点按动作与当前状态，同去「AI 页」口径。 */
+private fun aiPageToggleDescription(inAiPage: Boolean): String =
+    if (inAiPage) "取消 AI 应用标记" else "标记为 AI 应用"
