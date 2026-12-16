@@ -186,4 +186,63 @@ class DockPagingTest {
         assertEquals(136f, 20f + dockPagerContentHeightDp(false) + 12f + 16f, 0.001f)
         assertEquals(180f, 20f + dockPagerContentHeightDp(true) + 12f + 16f, 0.001f)
     }
+
+    // ---------- AI 页均衡分行（只均衡居中、图标不放大） ----------
+
+    @Test
+    fun `balancedRows - portrait D2 five cols full table`() {
+        // n≤5 单行；6 起两行均分，消灭 5+1 孤悬（Bob 真机截图）
+        val expected = mapOf(
+            1 to listOf(1),
+            2 to listOf(2),
+            3 to listOf(3),
+            4 to listOf(4),
+            5 to listOf(5),
+            6 to listOf(3, 3),
+            7 to listOf(4, 3),
+            8 to listOf(4, 4),
+            9 to listOf(5, 4),
+            10 to listOf(5, 5),
+        )
+        expected.forEach { (n, rows) ->
+            assertEquals("n=$n", rows, dockBalancedRowSizes(n, maxCols = 5))
+        }
+    }
+
+    @Test
+    fun `balancedRows - landscape D2 two cols full table`() {
+        // 行数 ceil(n/2)，整组垂直居中由渲染层保证
+        val expected = mapOf(
+            1 to listOf(1),
+            2 to listOf(2),
+            3 to listOf(2, 1),
+            4 to listOf(2, 2),
+            5 to listOf(2, 2, 1),
+            6 to listOf(2, 2, 2),
+            7 to listOf(2, 2, 2, 1),
+            8 to listOf(2, 2, 2, 2),
+            9 to listOf(2, 2, 2, 2, 1),
+            10 to listOf(2, 2, 2, 2, 2),
+        )
+        expected.forEach { (n, rows) ->
+            assertEquals("n=$n", rows, dockBalancedRowSizes(n, maxCols = 2))
+        }
+    }
+
+    @Test
+    fun `balancedRows - D1 single row or column and edge cases`() {
+        // 竖屏 D1 每页至多 4 单行；横屏 D1 单列
+        assertEquals(listOf(3), dockBalancedRowSizes(3, maxCols = 4))
+        assertEquals(listOf(4), dockBalancedRowSizes(4, maxCols = 4))
+        assertEquals(listOf(1, 1, 1), dockBalancedRowSizes(3, maxCols = 1))
+        // 空页/异常列数不崩
+        assertEquals(emptyList<Int>(), dockBalancedRowSizes(0, maxCols = 5))
+        assertEquals(listOf(6), dockBalancedRowSizes(6, maxCols = 0))
+        // 每行个数之和恒等于 n、行间差至多 1
+        for (n in 1..10) {
+            val rows = dockBalancedRowSizes(n, maxCols = 5)
+            assertEquals(n, rows.sum())
+            assertTrue(rows.max() - rows.min() <= 1)
+        }
+    }
 }

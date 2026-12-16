@@ -140,3 +140,22 @@ fun dockPageContentOffsetPx(
  * 面板形变动画，不用此值。
  */
 fun dockPagerContentHeightDp(isD2: Boolean): Float = if (isD2) 132f else 88f
+
+/**
+ * AI 页均衡分行（纯函数，Bob 2026-12-16 拍板：只均衡居中，
+ * 图标不放大）：[count] 个应用按每行至多 [maxCols] 个分行，
+ * 行数 = ceil(count / maxCols)，各行个数尽量均分（差至多 1，
+ * 多的一行在上），消灭 5+1 式孤悬末行。竖屏 D2 maxCols=5
+ * （6→3+3、7→4+3、9→5+4），横屏竖列 D2 maxCols=2
+ * （6→2+2+2 三行），D1 竖屏 maxCols=4 单行、横屏 maxCols=1
+ * 单列。渲染层整组居中，图标尺寸恒定与智能页一致。
+ * 返回每行个数；count≤0 返回空表。
+ */
+fun dockBalancedRowSizes(count: Int, maxCols: Int): List<Int> {
+    if (count <= 0) return emptyList()
+    if (maxCols <= 0) return listOf(count)
+    val rows = (count + maxCols - 1) / maxCols
+    val base = count / rows
+    val extra = count % rows
+    return List(rows) { i -> if (i < extra) base + 1 else base }
+}

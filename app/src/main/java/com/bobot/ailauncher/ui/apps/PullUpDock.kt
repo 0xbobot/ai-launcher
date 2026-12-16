@@ -1085,9 +1085,12 @@ fun PullUpDock(
                                             Alignment.TopStart
                                         } else Alignment.Center
                                     ) {
+                                            // AI 页均衡居中（2026-12-16 Bob 拍板：
+                                            // 只均衡居中、图标不放大）；智能页原样
                                             if (s == DockState.D2) {
                                                 DockGrid10(
                                                     apps = pageApps,
+                                                    balanced = pageIndex > 0,
                                                     onLaunch = ::launchApp,
                                                     menuApp = popupApp,
                                                     onLongPress = { popupApp = it },
@@ -1101,6 +1104,7 @@ fun PullUpDock(
                                             } else {
                                                 DockRow4(
                                                     apps = pageApps,
+                                                    balanced = pageIndex > 0,
                                                     onLaunch = ::launchApp,
                                                     menuApp = popupApp,
                                                     onLongPress = { popupApp = it },
@@ -1718,6 +1722,8 @@ private fun DockAiPageLabel(
 @Composable
 private fun DockRow4(
     apps: List<AppInfo>,
+    // AI 页均衡居中：横屏单列整组垂直居中（竖屏单行本就居中）
+    balanced: Boolean = false,
     onLaunch: (AppInfo) -> Unit,
     menuApp: AppInfo?,
     onLongPress: (AppInfo) -> Unit,
@@ -1734,7 +1740,9 @@ private fun DockRow4(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(verticalGap),
+            verticalArrangement = if (balanced) {
+                Arrangement.spacedBy(verticalGap, Alignment.CenterVertically)
+            } else Arrangement.spacedBy(verticalGap),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             apps.forEach { app ->
@@ -1787,6 +1795,9 @@ private fun DockRow4(
 @Composable
 private fun DockGrid10(
     apps: List<AppInfo>,
+    // AI 页均衡居中（Bob 2026-12-16：只均衡居中、图标不放大）：
+    // 均衡分行消灭孤悬末行，整组居中；智能页 false 原样
+    balanced: Boolean = false,
     onLaunch: (AppInfo) -> Unit,
     menuApp: AppInfo?,
     onLongPress: (AppInfo) -> Unit,
@@ -1800,6 +1811,14 @@ private fun DockGrid10(
     // 横屏（Bob 2026-12-13）：2 列 × 5 行竖列，列距 12、左右内边距各 16、
     // 上下各 20；竖屏仍 5 列 × 2 行、间距 8，一字不动。
     val cols = if (isLandscape) 2 else 5
+    // 均衡分行：行数 ceil(n/cols)、各行均分（6→3+3、7→4+3）；
+    // 非均衡（智能页）固定列数顺序切行，一字不动
+    val rows = if (balanced) {
+        var start = 0
+        dockBalancedRowSizes(apps.size, cols).map { size ->
+            apps.subList(start, start + size).also { start += size }
+        }
+    } else apps.chunked(cols)
     Column(
         modifier = Modifier
             .let { if (isLandscape) it.fillMaxSize() else it.fillMaxWidth() }
@@ -1807,11 +1826,15 @@ private fun DockGrid10(
                 horizontal = 16.dp,
                 vertical = if (isLandscape) 20.dp else 16.dp
             ),
-        verticalArrangement = Arrangement.spacedBy(
+        // 横屏均衡时整组垂直居中；竖屏整组居中由外层定高区
+        // contentAlignment=Center 保证（单行不满时同理）
+        verticalArrangement = if (isLandscape && balanced) {
+            Arrangement.spacedBy(verticalGap, Alignment.CenterVertically)
+        } else Arrangement.spacedBy(
             if (isLandscape) verticalGap else 8.dp
         )
     ) {
-        apps.chunked(cols).forEach { row ->
+        rows.forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(
@@ -1819,6 +1842,11 @@ private fun DockGrid10(
                     Alignment.CenterHorizontally
                 )
             ) {
+                // 竖屏均衡行不足满列时两侧补等重占位：单元格宽与
+                // 满列行完全一致（列距/图标位置与智能页同 pitch），
+                // 整行居中而不是被 weight 拉散
+                val missing = if (balanced && !isLandscape) cols - row.size else 0
+                if (missing > 0) Spacer(Modifier.weight(missing / 2f))
                 row.forEach { app ->
                     // v0.68.77（Bob）：横屏不用 weight，否则被撑开散掉
                     Box(
@@ -1838,6 +1866,7 @@ private fun DockGrid10(
                         )
                     }
                 }
+                if (missing > 0) Spacer(Modifier.weight(missing / 2f))
             }
         }
     }
