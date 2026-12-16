@@ -44,6 +44,7 @@ import com.bobot.ailauncher.data.AI_MAPPING_IN
 import com.bobot.ailauncher.data.AI_MAPPING_OUT
 import com.bobot.ailauncher.data.AppInfo
 import com.bobot.ailauncher.data.CustomCategories
+import com.bobot.ailauncher.data.AiAssistPackages
 import com.bobot.ailauncher.data.isAiApp
 import com.bobot.ailauncher.ui.components.AppIconImage
 import com.bobot.ailauncher.ui.theme.AILauncherColors
@@ -364,7 +365,13 @@ private fun rememberIsAiApp(packageName: String): Boolean {
     val context = LocalContext.current
     val mappingTick by CustomCategories.mappingTick.collectAsState()
     return remember(packageName, mappingTick) {
-        isAiApp(packageName, CustomCategories.getMapping(context))
+        // 与程序坞 AI 页同一判定（含助手意图自动识别），否则意图命中
+        // 的应用菜单会误显「加入 AI 页」、切换方向写反。
+        isAiApp(
+            packageName,
+            CustomCategories.getMapping(context),
+            AiAssistPackages.get(context)
+        )
     }
 }
 

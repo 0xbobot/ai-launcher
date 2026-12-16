@@ -1,12 +1,24 @@
 package com.bobot.ailauncher.data
 
+import android.content.Context
+import android.content.Intent
+import android.service.voice.VoiceInteractionService
+
 /**
  * AI 应用识别（Bob 2026-12-16 拍板：程序坞左滑翻到 AI 应用页，把手变指示器）。
  *
- * 内置包名名单匹配已装应用，装了自动进 AI 页，卸载自动消失，新装自动加入。
- * 只认包名，不做名称关键词匹配（名字带「AI」的工具类应用太多，误报伤信任；
- * 名单没覆盖的靠长按手动加入兜底）。名单随版本增补；包名已于 2026-12-16
- * 按应用商店/Google Play 包名页逐个核实（见 ai-apps-panel-proposal.md §4）。
+ * 两路自动识别，任一命中即进 AI 页：
+ * 1. 内置包名名单匹配已装应用，装了自动进、卸载自动消失。
+ * 2. 本机助手意图声明（Bob 2026-12-16 追加）：应用向系统声明自己是
+ *    助手（ACTION_ASSIST 处理者 / VoiceInteractionService 服务）即自动
+ *    识别，名单没覆盖的新 AI 应用不用等发版补名单。误报面：OEM 系统
+ *    助手（小爱/小艺等）会命中——它们本身就是 AI 助手，可接受；
+ *    个别纯语音入口应用若误入，用户长按移出即可，不设黑名单。
+ *
+ * 不做名称关键词匹配（名字带「AI」的工具类应用太多，误报伤信任；
+ * 两路都没覆盖的靠长按手动加入兜底）。名单随版本增补；包名已于
+ * 2026-12-16 按应用商店/Google Play 包名页逐个核实
+ * （见 ai-apps-panel-proposal.md §4）。
  *
  * 增删例外走 [CustomCategories] mapping：手动加入记 [AI_MAPPING_IN]、
  * 手动移出记 [AI_MAPPING_OUT]。关键约束：不往 custom groups 里加 "ai"
@@ -49,14 +61,72 @@ const val AI_MAPPING_IN = "ai"
 const val AI_MAPPING_OUT = "not-ai"
 
 /**
- * 应用是否在 AI 页（纯函数）：手动例外优先于名单——
- * 移出记 [AI_MAPPING_OUT] 名单命中也不进，加入记 [AI_MAPPING_IN]
- * 不在名单也进；其余 mapping 值（能力页分组等）不影响 AI 归属，
- * 按名单判定。
+ * 应用是否在 AI 页（纯函数）：手动例外最高优先——移出记
+ * [AI_MAPPING_OUT] 名单/意图命中也不进，加入记 [AI_MAPPING_IN]
+ * 两路都没命中也进；其余 mapping 值（能力页分组等）不影响 AI
+ * 归属，按名单 OR 助手意图判定。[assistPackages] 是本机助手意图
+ * 声明的应用包名集（[AiAssistPackages.get]，已排除本应用）。
  */
-fun isAiApp(packageName: String, mapping: Map<String, String>): Boolean =
+fun isAiApp(
+    packageName: String,
+    mapping: Map<String, String>,
+    assistPackages: Set<String> = emptySet()
+): Boolean =
     when (mapping[packageName]) {
         AI_MAPPING_OUT -> false
         AI_MAPPING_IN -> true
-        else -> packageName in AI_APP_PACKAGES
+        else -> packageName in AI_APP_PACKAGES || packageName in assistPackages
     }
+
+/**
+ * 助手意图两路查询结果合并（纯函数，供单测）：ACTION_ASSIST 处理者
+ * 与 VoiceInteractionService 服务所属应用取并集，排除本应用自己
+ * （桌面若声明助手意图也不能进自己的 AI 页），空包名丢弃。
+ */
+internal fun mergeAssistPackages(
+    activityPackages: Collection<String>,
+    servicePackages: Collection<String>,
+    ownPackage: String
+): Set<String> =
+    (activityPackages + servicePackages)
+        .filter { it.isNotBlank() && it != ownPackage }
+        .toSet()
+
+/**
+ * 本机助手意图声明的应用包名集。按 [InstalledApps.epoch] 缓存：
+ * 装卸应用代次变化才重查，组合期反复读不重复查 PackageManager。
+ * 查询失败/异常静默回落空集（纯名单识别），不崩、不阻塞首页。
+ */
+object AiAssistPackages {
+
+    @Volatile
+    private var cachedEpoch = -1
+
+    @Volatile
+    private var cached: Set<String> = emptySet()
+
+    fun get(context: Context): Set<String> {
+        InstalledApps.ensureRegistered(context)
+        val epoch = InstalledApps.epoch.value
+        if (epoch == cachedEpoch) return cached
+        val result = runCatching { query(context.applicationContext) }
+            .getOrDefault(emptySet())
+        cached = result
+        cachedEpoch = epoch
+        return result
+    }
+
+    private fun query(context: Context): Set<String> {
+        val pm = context.packageManager
+        // 路一：声明处理 ACTION_ASSIST 的应用（助手入口 Activity）。
+        val activityPackages = pm
+            .queryIntentActivities(Intent(Intent.ACTION_ASSIST), 0)
+            .mapNotNull { it.activityInfo?.packageName }
+        // 路二：声明 VoiceInteractionService 的服务所属应用
+        // （系统级语音助手服务，如 OEM 助手与 Gemini 的语音交互服务）。
+        val servicePackages = pm
+            .queryIntentServices(Intent(VoiceInteractionService.SERVICE_INTERFACE), 0)
+            .mapNotNull { it.serviceInfo?.packageName }
+        return mergeAssistPackages(activityPackages, servicePackages, context.packageName)
+    }
+}
