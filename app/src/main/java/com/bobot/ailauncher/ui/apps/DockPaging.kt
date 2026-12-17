@@ -217,3 +217,34 @@ data class DockPopupTarget(
 /** 某个图标实例是否就是长按菜单目标（页号与档位都对上才展开）。 */
 fun dockPopupMatches(target: DockPopupTarget?, pageIndex: Int, isD2: Boolean): Boolean =
     target != null && target.pageIndex == pageIndex && target.isD2 == isD2
+
+/**
+ * 灯泡页两个 tab（Bob 2026-12-17 定版）：顺序与程序坞空间顺序
+ * 一致——左「常用应用」（智能页）、右「AI 应用」（左滑到达），
+ * 段滑动方向与翻页方向一致。
+ */
+enum class BulbSheetTab { COMMON, AI }
+
+/** 灯泡点击来源：智能页洞察灯泡 / AI 应用页点亮灯泡。 */
+enum class BulbSheetSource { INSIGHT, AI_PAGE }
+
+/**
+ * 来源默认 tab（纯函数）：洞察灯泡进停左段「常用应用」，AI 页
+ * 灯泡进停右段「AI 应用」；每次进入按来源定，不记上次切换。
+ * AI tab 不存在时（出现条件不成立）一律停常用应用。
+ */
+fun bulbSheetInitialTab(source: BulbSheetSource, aiTabVisible: Boolean): BulbSheetTab =
+    if (source == BulbSheetSource.AI_PAGE && aiTabVisible) BulbSheetTab.AI
+    else BulbSheetTab.COMMON
+
+/**
+ * 洞察 seenTail 消费判定（纯函数）：只在洞察内容真正被看到时
+ * 消费——当前停在「常用应用」且有未读洞察。只看 AI 说明不
+ * 消费，红点留着；切到常用应用那一刻才消费。
+ */
+fun bulbSheetShouldConsumeInsight(tab: BulbSheetTab, insightUnread: Boolean): Boolean =
+    tab == BulbSheetTab.COMMON && insightUnread
+
+/** tab 上洞察红点（纯函数）：有未读洞察且当前不在常用应用。 */
+fun bulbSheetInsightDotVisible(tab: BulbSheetTab, insightUnread: Boolean): Boolean =
+    tab != BulbSheetTab.COMMON && insightUnread

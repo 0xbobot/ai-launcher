@@ -80,6 +80,22 @@ fun isAiApp(
     }
 
 /**
+ * AI 应用页出现条件（Bob 2026-12-17 定版，纯函数）：AI 应用总数
+ * 大于其中已固定在程序坞上的数量才出现 AI 应用页 + 灯泡页
+ * 「AI 应用」tab + AI 说明。全部 AI 应用已固定（左滑一页是
+ * 重复）、或一个 AI 应用都没有时不出现；自动认出/标记使总数
+ * 超过固定数才出现，取消标记/固定变化使条件不再成立时消失。
+ * [pinnedAiCount] 只数 AI 应用里已固定的（固定位里的非 AI
+ * 应用不参与比较）。
+ */
+fun aiPageVisible(aiCount: Int, pinnedAiCount: Int): Boolean =
+    aiCount > pinnedAiCount
+
+/** 同上，包名集口径：固定数 = AI 应用与固定位交集大小。 */
+fun aiPageVisible(aiPackages: Collection<String>, pinnedPackages: Collection<String>): Boolean =
+    aiPageVisible(aiPackages.size, aiPackages.count { it in pinnedPackages })
+
+/**
  * 助手意图两路查询结果合并（纯函数，供单测）：ACTION_ASSIST 处理者
  * 与 VoiceInteractionService 服务所属应用取并集，排除本应用自己
  * （桌面若声明助手意图也不能进自己的 AI 页），空包名丢弃。

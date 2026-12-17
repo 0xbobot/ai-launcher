@@ -27,8 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
@@ -171,7 +171,7 @@ fun AppPopupMenu(
             )
         }
         // 底部一行（Bob 2026-12-16 提议）：「AI 应用」标记与
-        // 「卸载」并排，左书签、右红色卸载，中间细分隔线，
+        // 「卸载」并排，左灯泡、右红色卸载，中间细分隔线，
         // 两半等宽可点；与应用中心内联菜单共用同一组件。
         val inAiPage = rememberIsAiApp(app.packageName)
         HorizontalDivider(
@@ -266,9 +266,9 @@ fun AppShortcutInline(
 /**
  * 菜单底部一行（Bob 2026-12-16 提议）：左「AI 应用」标记、
  * 右「卸载」，中间细分隔线，两半等宽、触控高 52dp。左项
- * 标签恒定不随状态变字，标记状态靠书签图标表达（已标记
- * 金色实心、未标记灰色加号），左半背景同程序坞 AI 页的
- * 金色光球光晕（见 AiOrbGlow）；用户文案不提「AI 页」——
+ * 标签恒定不随状态变字，标记状态靠灯泡图标表达（已标记
+ * 金色点亮、未标记灰色描边，与程序坞 AI 应用页底部点亮的
+ * 灯泡同形）；用户文案不提「AI 页」——
  * 用户不需要懂那是什么，标记了左滑程序坞自然能看到。
  * 程序坞长按
  * 菜单与应用中心内联菜单（竖屏/横屏全部入口）共用这一份，
@@ -293,17 +293,6 @@ private fun AppMenuBottomActions(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                // 按钮背景同款光球（Bob 2026-12-16 选定 ②呼吸
-                // 光球）：不换书签图标，左半背景做与程序坞 AI 页
-                // 同款金色径向光晕。圆心在左半中心、圆形衰减在
-                // 左半内可见，向右羽化不侵入「卸载」半（同款感
-                // 修正，见 AiOrbGlow）；标记动作与目的地页靠同一
-                // 团光关联。共用组件，程序坞/应用中心同口径。
-                .aiOrbGlow(
-                    color = AILauncherColors.current.Accent,
-                    centerFraction = AI_ORB_GLOW_MENU_CENTER_FRACTION,
-                    radiusFactor = AI_ORB_GLOW_MENU_RADIUS_FACTOR
-                )
                 .semantics { contentDescription = aiPageToggleDescription(inAiPage) }
                 .clickable {
                     toggleAiApp(context, app, inAiPage)
@@ -409,18 +398,20 @@ private fun toggleAiApp(
     )
 }
 
+/** 菜单灯泡是否点亮（纯函数）：已标记点亮、未标记描边。 */
+fun aiMarkBulbLit(inAiPage: Boolean): Boolean = inAiPage
+
 /**
- * AI 应用标记图标（Bob 2026-12-16 两轮定稿）：弃金色闪光
- * （✨式、去 AI 味口径不用）；标签恒定「AI 应用」，状态靠
- * 图标——已标记金色实心书签，未标记灰色书签加号，点按切换。
- * 尺寸 22dp 与同行卸载图标对齐。Bookmark/BookmarkAdd 在
- * material-icons-extended（BOM 2024.10.01）内，CI 编译核实。
+ * AI 应用标记图标（Bob 2026-12-17 定版）：与程序坞 AI 应用页
+ * 底部点亮的灯泡同形——已标记金色点亮，未标记灰色描边，
+ * 点按切换；标签恒定「AI 应用」。尺寸 22dp 与同行卸载图标
+ * 对齐。Lightbulb 在 material-icons-extended 内，CI 核实。
  */
 @Composable
 private fun AiPageToggleIcon(inAiPage: Boolean) {
     Icon(
-        imageVector = if (inAiPage) Icons.Filled.Bookmark
-            else Icons.Outlined.BookmarkAdd,
+        imageVector = if (aiMarkBulbLit(inAiPage)) Icons.Filled.Lightbulb
+            else Icons.Outlined.Lightbulb,
         contentDescription = null,
         tint = if (inAiPage) AILauncherColors.current.Accent
             else AILauncherColors.current.Hint,
@@ -433,7 +424,7 @@ private fun AiPageToggleIcon(inAiPage: Boolean) {
 /**
  * AI 应用标记行文案：标签恒定名词「AI 应用」，不随状态变字
  * （Bob 2026-12-16：「不要叫 AI 页，用户也不知道是什么」——
- * 概念是标记为 AI 应用，状态靠书签图标表达）。
+ * 概念是标记为 AI 应用，状态靠灯泡图标表达）。
  */
 private fun aiPageToggleText(inAiPage: Boolean): String = "AI 应用"
 

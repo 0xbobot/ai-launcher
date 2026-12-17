@@ -306,4 +306,51 @@ class DockPagingTest {
         assertFalse(dockPopupMatches(smart, pageIndex = 1, isD2 = false))
         assertFalse(dockPopupMatches(smart, pageIndex = 0, isD2 = true))
     }
+
+    // ---------- 灯泡页 tab 来源与红点消费（Bob 2026-12-17） ----------
+
+    @Test
+    fun `bulbSheet - initial tab follows entry source`() {
+        assertEquals(
+            BulbSheetTab.COMMON,
+            bulbSheetInitialTab(BulbSheetSource.INSIGHT, aiTabVisible = true)
+        )
+        assertEquals(
+            BulbSheetTab.AI,
+            bulbSheetInitialTab(BulbSheetSource.AI_PAGE, aiTabVisible = true)
+        )
+        // AI tab 不存在时一律停常用应用
+        assertEquals(
+            BulbSheetTab.COMMON,
+            bulbSheetInitialTab(BulbSheetSource.AI_PAGE, aiTabVisible = false)
+        )
+        assertEquals(
+            BulbSheetTab.COMMON,
+            bulbSheetInitialTab(BulbSheetSource.INSIGHT, aiTabVisible = false)
+        )
+    }
+
+    @Test
+    fun `bulbSheet - insight consumed only when common tab seen`() {
+        // 只看 AI 说明不消费
+        assertFalse(bulbSheetShouldConsumeInsight(BulbSheetTab.AI, insightUnread = true))
+        // 切到常用应用才消费
+        assertTrue(bulbSheetShouldConsumeInsight(BulbSheetTab.COMMON, insightUnread = true))
+        // 无未读不重复消费
+        assertFalse(bulbSheetShouldConsumeInsight(BulbSheetTab.COMMON, insightUnread = false))
+        assertFalse(bulbSheetShouldConsumeInsight(BulbSheetTab.AI, insightUnread = false))
+    }
+
+    @Test
+    fun `bulbSheet - red dot on common segment until consumed`() {
+        assertTrue(bulbSheetInsightDotVisible(BulbSheetTab.AI, insightUnread = true))
+        assertFalse(bulbSheetInsightDotVisible(BulbSheetTab.COMMON, insightUnread = true))
+        assertFalse(bulbSheetInsightDotVisible(BulbSheetTab.AI, insightUnread = false))
+    }
+
+    @Test
+    fun `menu bulb - lit only when marked`() {
+        assertTrue(aiMarkBulbLit(inAiPage = true))
+        assertFalse(aiMarkBulbLit(inAiPage = false))
+    }
 }

@@ -94,4 +94,45 @@ class AiAppsTest {
         assertTrue(AI_MAPPING_IN.isNotBlank())
         assertTrue(AI_MAPPING_OUT.isNotBlank())
     }
+
+    // ---------- AI 页出现条件（Bob 2026-12-17 定版） ----------
+
+    @Test
+    fun `aiPageVisible - no AI apps never shows`() {
+        assertFalse(aiPageVisible(aiCount = 0, pinnedAiCount = 0))
+        assertFalse(aiPageVisible(emptyList(), listOf("com.tencent.mm")))
+    }
+
+    @Test
+    fun `aiPageVisible - all AI apps pinned hides the page`() {
+        assertFalse(aiPageVisible(aiCount = 3, pinnedAiCount = 3))
+        assertFalse(
+            aiPageVisible(
+                listOf("com.larus.nova", "com.deepseek.chat"),
+                listOf("com.larus.nova", "com.deepseek.chat", "com.tencent.mm")
+            )
+        )
+    }
+
+    @Test
+    fun `aiPageVisible - more AI apps than pinned shows the page`() {
+        // 部分固定：还有没固定在程序坞上的 AI 应用
+        assertTrue(aiPageVisible(aiCount = 3, pinnedAiCount = 1))
+        // 一个都没固定
+        assertTrue(aiPageVisible(aiCount = 1, pinnedAiCount = 0))
+        // 固定位里的非 AI 应用不参与比较
+        assertTrue(
+            aiPageVisible(
+                listOf("com.larus.nova"),
+                listOf("com.tencent.mm", "com.tencent.mobileqq")
+            )
+        )
+    }
+
+    @Test
+    fun `aiPageVisible - unmarking down to pinned count hides again`() {
+        // 2 个 AI、1 个已固定：页在；取消标记剩 1 个且已固定：页消失
+        assertTrue(aiPageVisible(aiCount = 2, pinnedAiCount = 1))
+        assertFalse(aiPageVisible(aiCount = 1, pinnedAiCount = 1))
+    }
 }
