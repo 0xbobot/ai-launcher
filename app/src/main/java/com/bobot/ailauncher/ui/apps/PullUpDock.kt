@@ -115,6 +115,7 @@ import com.bobot.ailauncher.data.CustomCategories
 import com.bobot.ailauncher.data.AiAssistPackages
 import com.bobot.ailauncher.data.AI_MAPPING_IN
 import com.bobot.ailauncher.data.AI_MAPPING_OUT
+import com.bobot.ailauncher.data.aiAppSourceLabel
 import com.bobot.ailauncher.data.aiPageVisible
 import com.bobot.ailauncher.data.isAiApp
 import com.bobot.ailauncher.data.AppUsageTracker
@@ -1332,6 +1333,8 @@ fun PullUpDock(
             val sheetAiApps = remember { aiApps }
             val sheetAiTabVisible = remember { aiPageShown }
             val sheetMapping = remember { CustomCategories.getMapping(context) }
+            // 来源三档要分名单/助手意图，助手集同样打开时快照。
+            val sheetAssistPackages = remember { AiAssistPackages.get(context) }
             val sheetInsightTail = remember { insightTail }
             var selectedTab by remember {
                 mutableStateOf(
@@ -1472,16 +1475,14 @@ fun PullUpDock(
                                             modifier = Modifier.size(40.dp)
                                         )
                                     }
-                                    BulbSheetSubtitle(
-                                        "程序坞按你打开的习惯排，\n固定下来的不会被换掉。"
-                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
                                     if (hasLlmKey) {
                                         suggestionStatus?.let { status ->
                                             Text(
                                                 text = status,
                                                 fontSize = AILauncherType.Callout.fontSize,
                                                 color = AILauncherColors.current.Title,
-                                                modifier = Modifier.padding(top = 8.dp)
+                                                modifier = Modifier.padding(bottom = 8.dp)
                                             )
                                         }
                                     }
@@ -1542,12 +1543,9 @@ fun PullUpDock(
                                     )
                                 }
                             } else {
-                                val manualCount = sheetAiApps.count {
-                                    sheetMapping[it.packageName] == AI_MAPPING_IN
-                                }
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     BulbSheetHeader(
-                                        title = "灯泡亮着，就是\n到了 AI 应用那页",
+                                        title = "灯泡亮着，到了\nAI 应用那一页",
                                         buttonText = "去应用中心\n标记应用",
                                         buttonEnabled = true,
                                         onButtonClick = {
@@ -1561,16 +1559,7 @@ fun PullUpDock(
                                             iconSize = 40.dp
                                         )
                                     }
-                                    BulbSheetSubtitle(
-                                        if (manualCount > 0) {
-                                            "左滑翻到这一页，右滑就回去了，\n" +
-                                                "这 ${sheetAiApps.size} 个都在那儿，" +
-                                                "${manualCount} 个是你标记的。"
-                                        } else {
-                                            "左滑翻到这一页，右滑就回去了，\n" +
-                                                "这 ${sheetAiApps.size} 个都在那儿。"
-                                        }
-                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
@@ -1579,10 +1568,11 @@ fun PullUpDock(
                                         sheetAiApps.forEach { app ->
                                             AiSheetAppRow(
                                                 app = app,
-                                                sourceText = if (
-                                                    sheetMapping[app.packageName] ==
-                                                    AI_MAPPING_IN
-                                                ) "你标记的" else "自动认出来的",
+                                                sourceText = aiAppSourceLabel(
+                                                    app.packageName,
+                                                    sheetMapping,
+                                                    sheetAssistPackages
+                                                ).orEmpty(),
                                                 cancelled = app.packageName in cancelledAi,
                                                 onLaunch = {
                                                     showWhySheet = false
@@ -1766,12 +1756,15 @@ private fun BulbSheetTabs(
  * 右侧同尺寸两行胶囊按钮 120×64 描边浅底；按钮文案为 null
  * 时按钮位留空保对仗（常用页无大模型 Key）。
  *
- * 尺寸按 411dp 宽算（Bob 2026-12-17 真机标题被省略号遮住）：
- * 内容宽 411−24×2=363，图形 40+间距 12×2+按钮 120 后标题
- * 区剩 179dp。标题最长行「到了 AI 应用那页」17sp 约 132dp、
- * 字体 1.3 约 171dp，都放得下；按钮最长行 5 字 14sp、
- * 字体 1.3 约 91dp，120−内边距 16=104 放得下。更窄屏或
- * 更大字体时标题自然折行长高，不许省略号遮字。
+ * 尺寸按 411dp 宽算（Bob 2026-12-17 真机标题先被省略号遮住、
+ * 后折成三行「页」孤字）：内容宽 411−24×2=363，图形 40+
+ * 间距 12×2+按钮 120 后标题区剩 179dp。标题精炼到每行
+ * ≤7 字（AI 页「灯泡亮着，到了 / AI 应用那一页」、常用页
+ * 「为什么是这几个 / 应用在程序坞上」），17sp 最长行约
+ * 119dp、字体 1.3 约 155dp，两行放得下；按钮最长行 5 字
+ * 14sp、字体 1.3 约 91dp，120−内边距 16=104 放得下。
+ * 标题下方不再设副文说明段（与底部说明重叠，Bob 定删），
+ * 标题行后 16dp 直接接列表，两页同位。
  */
 @Composable
 private fun BulbSheetHeader(
@@ -1830,21 +1823,6 @@ private fun BulbSheetHeader(
             Spacer(modifier = Modifier.width(120.dp).height(64.dp))
         }
     }
-}
-
-/** 灯泡页副文（两页对仗）：两行 14sp，同位同规格。 */
-@Composable
-private fun BulbSheetSubtitle(text: String) {
-    Text(
-        text = text,
-        fontSize = AILauncherType.Callout.fontSize,
-        lineHeight = AILauncherType.Callout.lineHeight,
-        color = AILauncherColors.current.Body,
-        maxLines = 2,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 16.dp)
-    )
 }
 
 /** 灯泡页底部说明（两页对仗）：分隔线 + 两行 14sp 同位。 */

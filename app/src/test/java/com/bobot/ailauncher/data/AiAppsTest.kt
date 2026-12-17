@@ -72,6 +72,52 @@ class AiAppsTest {
     }
 
     @Test
+    fun `aiAppSourceLabel - three sources with manual first`() {
+        val assist = setOf("com.example.assistant", "com.larus.nova")
+        // 名单命中（与意图双命中也归智能识别）
+        assertEquals(
+            "智能识别",
+            aiAppSourceLabel("com.larus.nova", emptyMap(), assist)
+        )
+        assertEquals(
+            "智能识别",
+            aiAppSourceLabel("com.deepseek.chat", emptyMap(), assist)
+        )
+        // 仅助手意图声明命中（名单外）
+        assertEquals(
+            "声明为助手",
+            aiAppSourceLabel("com.example.assistant", emptyMap(), assist)
+        )
+        // 手动标记最高优先：名单/意图都命中也显示你标记的
+        assertEquals(
+            "你标记的",
+            aiAppSourceLabel(
+                "com.larus.nova",
+                mapOf("com.larus.nova" to AI_MAPPING_IN),
+                assist
+            )
+        )
+        assertEquals(
+            "你标记的",
+            aiAppSourceLabel(
+                "com.example.myai",
+                mapOf("com.example.myai" to AI_MAPPING_IN),
+                assist
+            )
+        )
+        // 非 AI 应用无来源文案
+        assertEquals(null, aiAppSourceLabel("com.tencent.mm", emptyMap(), assist))
+        assertEquals(
+            null,
+            aiAppSourceLabel(
+                "com.larus.nova",
+                mapOf("com.larus.nova" to AI_MAPPING_OUT),
+                assist
+            )
+        )
+    }
+
+    @Test
     fun `mergeAssistPackages - union of both routes, own package excluded`() {
         val merged = mergeAssistPackages(
             activityPackages = listOf("com.example.assistant", "com.bobot.ailauncher", ""),

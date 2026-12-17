@@ -80,6 +80,27 @@ fun isAiApp(
     }
 
 /**
+ * AI 应用来源文案（Bob 2026-12-17 定版三档，纯函数）：手动标记
+ * 最高优先「你标记的」；内置名单命中「智能识别」；仅助手意图
+ * 声明命中（名单外）「声明为助手」。名单与意图都命中归智能
+ * 识别（名单是人工核实过的识别，意图只是应用自声明）。非 AI
+ * 应用（手动移出/两路都没命中）返回 null，列表里不该出现。
+ * 三档 4/4/5 字，长度接近、精炼清晰。
+ */
+fun aiAppSourceLabel(
+    packageName: String,
+    mapping: Map<String, String>,
+    assistPackages: Set<String> = emptySet()
+): String? =
+    when {
+        mapping[packageName] == AI_MAPPING_IN -> "你标记的"
+        mapping[packageName] == AI_MAPPING_OUT -> null
+        packageName in AI_APP_PACKAGES -> "智能识别"
+        packageName in assistPackages -> "声明为助手"
+        else -> null
+    }
+
+/**
  * AI 应用页出现条件（Bob 2026-12-17 定版，纯函数）：AI 应用总数
  * 大于其中已固定在程序坞上的数量才出现 AI 应用页 + 灯泡页
  * 「AI 应用」tab + AI 说明。全部 AI 应用已固定（左滑一页是
