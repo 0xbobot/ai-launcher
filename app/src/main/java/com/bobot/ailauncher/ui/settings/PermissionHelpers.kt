@@ -112,16 +112,6 @@ fun OnGrantedTransition(granted: Boolean, onGranted: () -> Unit) {
 private const val PERMISSION_PREFS = "permission_prefs"
 private const val KEY_CALENDAR_ASKED = "calendar_asked"
 
-/** 日历授权框以前是否弹过（永久拒绝判定用：没弹过时 rationale 恒为 false） */
-private fun wasCalendarAsked(context: Context): Boolean =
-    context.getSharedPreferences(PERMISSION_PREFS, Context.MODE_PRIVATE)
-        .getBoolean(KEY_CALENDAR_ASKED, false)
-
-private fun markCalendarAsked(context: Context) {
-    context.getSharedPreferences(PERMISSION_PREFS, Context.MODE_PRIVATE)
-        .edit().putBoolean(KEY_CALENDAR_ASKED, true).apply()
-}
-
 /**
  * 日历“去开启”操作：平时弹运行时授权框；用户此前已拒绝且勾过“不再询问”
  * 时授权框已弹不出，改跳应用详情设置页（否则点按无任何反应、用户无路可开）。
@@ -142,11 +132,11 @@ fun rememberCalendarPermissionOpener(
         if (activity != null &&
             !ActivityCompat.shouldShowRequestPermissionRationale(
                 activity, Manifest.permission.READ_CALENDAR
-            ) && wasCalendarAsked(context)
+            ) && wasAsked(context, KEY_CALENDAR_ASKED)
         ) {
             openAppDetailsSettings(context)
         } else {
-            markCalendarAsked(context)
+            markAsked(context, KEY_CALENDAR_ASKED)
             launcher.launch(Manifest.permission.READ_CALENDAR)
         }
     }
@@ -155,6 +145,7 @@ fun rememberCalendarPermissionOpener(
 private const val KEY_SMS_ASKED = "sms_asked"
 private const val KEY_WRITE_CALENDAR_ASKED = "write_calendar_asked"
 
+/** 授权框以前是否弹过（永久拒绝判定用：没弹过时 rationale 恒为 false） */
 private fun wasAsked(context: Context, key: String): Boolean =
     context.getSharedPreferences(PERMISSION_PREFS, Context.MODE_PRIVATE)
         .getBoolean(key, false)
