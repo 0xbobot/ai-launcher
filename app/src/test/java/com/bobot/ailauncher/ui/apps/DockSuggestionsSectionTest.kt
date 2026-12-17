@@ -149,6 +149,53 @@ class DockSuggestionsSectionTest {
         )
     }
 
+    @Test
+    fun `bottom bar overlay height covers gradient band and solid area`() {
+        // 渐变带 56 + 实色区（内边距 16+说明行 40+tab 8/48+下 16）；
+        // 列表底部留白按此预留，最后一行能滚出底栏。
+        assertEquals(184, bulbBottomBarOverlayHeightDp(showTabs = true))
+        assertEquals(128, bulbBottomBarOverlayHeightDp(showTabs = false))
+        assertEquals(56, BULB_BOTTOM_BAR_GRADIENT_BAND_DP)
+    }
+
+    @Test
+    fun `bottom bar hides after accumulated scroll up past threshold`() {
+        // 同向累计未过阈值不收起，累计量保留。
+        assertEquals(
+            false to 30f,
+            bulbBottomBarHiddenAfterScroll(false, 0f, 30f, 100, 48f)
+        )
+        // 累计超过 48 收起并清零。
+        assertEquals(
+            true to 0f,
+            bulbBottomBarHiddenAfterScroll(false, 30f, 30f, 160, 48f)
+        )
+        // 收起后继续上滑保持收起。
+        assertEquals(
+            true to 20f,
+            bulbBottomBarHiddenAfterScroll(true, 0f, 20f, 200, 48f)
+        )
+    }
+
+    @Test
+    fun `bottom bar returns on scroll down or reaching top`() {
+        // 回滑累计超过阈值滑回。
+        assertEquals(
+            false to 0f,
+            bulbBottomBarHiddenAfterScroll(true, -30f, -30f, 100, 48f)
+        )
+        // 回滑未过阈值保持收起，反向先抵消累计。
+        assertEquals(
+            true to -10f,
+            bulbBottomBarHiddenAfterScroll(true, 20f, -30f, 100, 48f)
+        )
+        // 滚到顶部立即滑回，不看累计。
+        assertEquals(
+            false to 0f,
+            bulbBottomBarHiddenAfterScroll(true, 0f, -5f, 0, 48f)
+        )
+    }
+
     // ---------- v6：行第二行与右侧动作 ----------
 
     private fun suggestion(

@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -78,6 +79,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -283,6 +285,48 @@ fun bulbBottomEntryText(
     analyzing -> "正在分析，稍等一下"
     hasSuggestions -> "再分析一次 ›"
     else -> "看看固定哪个 ›"
+}
+
+/**
+ * 一体底栏浮层几何（Bob 2026-12-17 真机纠正：渐变没有透明、
+ * 没有任何意义）：底栏不再占布局流，浮在列表之上，列表全高
+ * 滚动从底栏下方穿过；顶部渐变带全透明渐到实色，列表文字
+ * 滚入渐变带柔和淡出，说明/tab 落在实色区。列表底部留白
+ * 按浮层总高预留，最后一行能完整滚出底栏上方。纯函数单测
+ * 锁死：渐变带 56dp，实色区内边距 16+说明行预算 40
+ * （含入口上下 padding、字体 1.3 余量）+（tab 间距 8+高 48）
+ * +下内边距 16。
+ */
+const val BULB_BOTTOM_BAR_GRADIENT_BAND_DP = 56
+
+fun bulbBottomBarOverlayHeightDp(showTabs: Boolean): Int =
+    BULB_BOTTOM_BAR_GRADIENT_BAND_DP + 16 + 40 +
+        (if (showTabs) 8 + 48 else 0) + 16
+
+/**
+ * 一体底栏随滚动收起判定（Bob 2026-12-17 换方向：往上滑
+ * 列表底栏向下收起，往下回滑或滚到顶部滑回）。滚动位移
+ * 同向累计，累计超过阈值才切换，避免手指抖动反复收放；
+ * 反向滑动先抵消累计。deltaPx>0 为列表内容上移（scroll
+ * value 增大）。返回（是否收起，新的累计位移）。纯函数
+ * 单测锁死，阈值 48dp（调用方换算 px）。
+ */
+const val BULB_BOTTOM_BAR_HIDE_THRESHOLD_DP = 48
+
+fun bulbBottomBarHiddenAfterScroll(
+    currentHidden: Boolean,
+    accumulatedDeltaPx: Float,
+    deltaPx: Float,
+    scrollValuePx: Int,
+    thresholdPx: Float
+): Pair<Boolean, Float> {
+    if (scrollValuePx <= 0) return false to 0f
+    val accumulated = accumulatedDeltaPx + deltaPx
+    return when {
+        !currentHidden && accumulated > thresholdPx -> true to 0f
+        currentHidden && accumulated < -thresholdPx -> false to 0f
+        else -> currentHidden to accumulated
+    }
 }
 
 /** 应用行右侧的建议动作（纯函数）：决定该行右侧放什么。 */
@@ -1380,6 +1424,64 @@ fun PullUpDock(
             // 两内容各自滚动位置，切走切回保留。
             val commonScrollState = rememberScrollState()
             val aiScrollState = rememberScrollState()
+            // 一体底栏随滚动收起（Bob 2026-12-17）：往上滑列表
+            // 底栏向下收起让位，往下回滑或滚到顶部滑回；打开/
+            // 切页默认展开。位移同向累计超 48dp 才切换。
+            var bottomBarHidden by remember { mutableStateOf(false) }
+            var bottomBarScrollAccum by remember {
+                mutableFloatStateOf(0f)
+            }
+            val bottomBarHideThresholdPx = with(density) {
+                BULB_BOTTOM_BAR_HIDE_THRESHOLD_DP.dp.toPx()
+            }
+            fun onSheetListScroll(deltaPx: Float, scrollValuePx: Int) {
+                val (hidden, accum) = bulbBottomBarHiddenAfterScroll(
+                    currentHidden = bottomBarHidden,
+                    accumulatedDeltaPx = bottomBarScrollAccum,
+                    deltaPx = deltaPx,
+                    scrollValuePx = scrollValuePx,
+                    thresholdPx = bottomBarHideThresholdPx
+                )
+                bottomBarHidden = hidden
+                bottomBarScrollAccum = accum
+            }
+            LaunchedEffect(commonScrollState) {
+                var prev = commonScrollState.value
+                snapshotFlow { commonScrollState.value }.collect { value ->
+                    onSheetListScroll((value - prev).toFloat(), value)
+                    prev = value
+                }
+            }
+            LaunchedEffect(aiScrollState) {
+                var prev = aiScrollState.value
+                snapshotFlow { aiScrollState.value }.collect { value ->
+                    onSheetListScroll((value - prev).toFloat(), value)
+                    prev = value
+                }
+            }
+            // 切页底栏滑回展开，不带着收起态进另一页。
+            LaunchedEffect(selectedTab) {
+                bottomBarHidden = false
+                bottomBarScrollAccum = 0f
+            }
+            val bottomBarOffsetDp by animateDpAsState(
+                targetValue = if (bottomBarHidden) {
+                    (bulbBottomBarOverlayHeightDp(sheetAiTabVisible) + 16).dp
+                } else {
+                    0.dp
+                },
+                animationSpec = spring(
+                    dampingRatio = 1f,
+                    stiffness = 450f
+                ),
+                label = "bulbBottomBarOffset"
+            )
+            // 列表底部留白随底栏收起同步缩掉：展开时最后一行
+            // 能滚出底栏，收起时列表占满不留大片空白。
+            val listBottomSpacerDp = (
+                bulbBottomBarOverlayHeightDp(sheetAiTabVisible) + 8 -
+                    bottomBarOffsetDp.value.toInt()
+                ).coerceAtLeast(8)
             // 页内取消标记记录：包名 → 取消前的 mapping 值（撤销恢复）。
             val cancelledAi = remember {
                 mutableStateMapOf<String, String?>()
@@ -1445,7 +1547,7 @@ fun PullUpDock(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
                             .widthIn(max = 600.dp)
                             .fillMaxWidth()
@@ -1456,6 +1558,10 @@ fun PullUpDock(
                         // 简化版（Bob 2026-12-17 选方向一）：顶部一行
                         // 价值标题小字，列表是唯一主角，tab 移到底部
                         // 与说明做成一体底栏（见 BulbSheetBottomBar）。
+                        // 底栏是浮层叠在列表之上（Bob 真机纠正渐变
+                        // 没有透明）：列表全高滚动从底栏下方穿过，
+                        // 滚入顶部渐变带柔和淡出；列表底部留白按
+                        // 浮层总高预留，最后一行能滚出底栏。
                         AnimatedContent(
                             targetState = selectedTab,
                             transitionSpec = {
@@ -1469,7 +1575,7 @@ fun PullUpDock(
                                 )
                             },
                             label = "bulbSheetTab",
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxSize()
                         ) { tab ->
                             if (tab == BulbSheetTab.COMMON) {
                                 Column(modifier = Modifier.fillMaxSize()) {
@@ -1541,6 +1647,13 @@ fun PullUpDock(
                                                 store = suggestionStore
                                             )
                                         }
+                                        // 浮层底栏留白：最后一行能完整
+                                        // 滚出底栏渐变带上方。
+                                        Spacer(
+                                            modifier = Modifier.height(
+                                                listBottomSpacerDp.dp
+                                            )
+                                        )
                                     }
                                 }
                             } else {
@@ -1582,12 +1695,21 @@ fun PullUpDock(
                                                 }
                                             )
                                         }
+                                        // 浮层底栏留白：最后一行能完整
+                                        // 滚出底栏渐变带上方。
+                                        Spacer(
+                                            modifier = Modifier.height(
+                                                listBottomSpacerDp.dp
+                                            )
+                                        )
                                     }
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(16.dp))
                         BulbSheetBottomBar(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .offset(y = bottomBarOffsetDp),
                             selectedTab = selectedTab,
                             showTabs = sheetAiTabVisible,
                             onSelect = { selectedTab = it },
@@ -1693,14 +1815,18 @@ private fun BulbSheetOneLineTitle(text: String) {
  * 小字在上（左说明、右金色入口）、tab 胶囊在下全宽，与
  * 程序坞玻璃同族。tab 左「常用应用」右「AI 应用」与程序坞
  * 顺序一致，白色胶囊选中+墨色字，金色只留入口小字；
- * 不加红点（太抢戏）。容器上缘透明度渐变柔和过渡
- * （Bob 2026-12-17 追加）：顶部渐变带从全透明渐到实色，
- * 说明与 tab 文字都落在实色区保持清晰。切换时指示器滑动、说明
- * 行交叉淡入、容器不动。无 AI tab 时（出现条件不成立）
- * 底栏只剩说明行，容器照旧、骨架优雅。
+ * 不加红点（太抢戏）。底栏是浮层叠在列表之上（Bob
+ * 2026-12-17 真机纠正：渐变在容器内部、列表不穿过，
+ * 没有透明就没有意义）：顶部渐变带全透明渐到实色，
+ * 列表文字滚入渐变带柔和淡出被盖住，说明与 tab 文字
+ * 落在实色区保持清晰；渐变带不挡触摸，列表照常滚动
+ * 点按，实色区吞掉点按不让底下行被误触。切换时指示器
+ * 滑动、说明行交叉淡入、容器不动。无 AI tab 时（出现
+ * 条件不成立）底栏只剩说明行，浮层照旧、骨架优雅。
  */
 @Composable
 private fun BulbSheetBottomBar(
+    modifier: Modifier = Modifier,
     selectedTab: BulbSheetTab,
     showTabs: Boolean,
     onSelect: (BulbSheetTab) -> Unit,
@@ -1710,23 +1836,38 @@ private fun BulbSheetBottomBar(
     onAiEntry: () -> Unit
 ) {
     val barColor = AILauncherColors.current.AccentSoft
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to barColor.copy(alpha = 0f),
-                        0.14f to barColor.copy(alpha = 0.55f),
-                        0.27f to barColor,
-                        1f to barColor
+    Column(modifier = modifier.fillMaxWidth()) {
+        // 渐变带：全透明 → 半透明 → 实色，与下方实色区同色
+        // 无缝衔接；纯视觉不挡触摸，列表从下方穿过淡出。
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(BULB_BOTTOM_BAR_GRADIENT_BAND_DP.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to barColor.copy(alpha = 0f),
+                            0.5f to barColor.copy(alpha = 0.45f),
+                            1f to barColor
+                        )
                     )
                 )
-            )
-            // 顶部多留渐变带高度，说明/tab 落在实色区。
-            .padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 16.dp)
-    ) {
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(
+                    RoundedCornerShape(
+                        bottomStart = 28.dp,
+                        bottomEnd = 28.dp
+                    )
+                )
+                .background(barColor)
+                // 实色区吞掉点按：底下列表行不被误触打开；
+                // 入口/tab 子项点按优先，不受影响。
+                .pointerInput(Unit) { detectTapGestures { } }
+                .padding(16.dp)
+        ) {
         AnimatedContent(
             targetState = selectedTab,
             transitionSpec = {
@@ -1848,6 +1989,7 @@ private fun BulbSheetBottomBar(
                     }
                 }
             }
+        }
         }
     }
 }
