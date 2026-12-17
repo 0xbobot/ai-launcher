@@ -42,7 +42,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -84,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.Role
@@ -272,8 +272,8 @@ fun analysisFailureText(failure: AnalysisFailure): String = when (failure) {
 }
 
 /**
- * 一体底栏常用页金色入口文案（纯函数，JVM 单测锁死）：建议
- * 按钮从标题行降为底栏说明行右端小字；无大模型 Key 时返回
+ * 说明行常用页金色入口文案（纯函数，JVM 单测锁死）：建议
+ * 按钮降为标题下说明行右端小字；无大模型 Key 时返回
  * null、入口不出现只剩说明。分析中不可点（调用方置灰）。
  */
 fun bulbBottomEntryText(
@@ -288,24 +288,21 @@ fun bulbBottomEntryText(
 }
 
 /**
- * 一体底栏浮层几何（Bob 2026-12-17 真机纠正：渐变没有透明、
- * 没有任何意义）：底栏不再占布局流，浮在列表之上，列表全高
- * 滚动从底栏下方穿过；顶部渐变带全透明渐到实色，列表文字
- * 滚入渐变带柔和淡出，说明/tab 落在实色区。列表底部留白
- * 按浮层总高预留，最后一行能完整滚出底栏上方。纯函数单测
- * 锁死：渐变带 56dp，实色区内边距 16+说明行预算 40
- * （含入口上下 padding、字体 1.3 余量）+（tab 间距 8+高 48）
- * +下内边距 16。
+ * 底部 tab 悬浮胶囊几何（Bob 2026-12-17 选 B 只留 tab
+ * 浮动）：说明上移到标题下方，底部只剩 tab 胶囊（高
+ * 64dp、左右留边、全圆角、轻阴影），去渐变带、去一体
+ * 底栏容器——渐变带半盖一行应用太奇怪。列表底部留白按
+ * 胶囊高预留，最后一行能完整滚出胶囊上方，行不半盖；
+ * 无 AI tab 时底部无胶囊、留白为零。纯函数单测锁死。
  */
-const val BULB_BOTTOM_BAR_GRADIENT_BAND_DP = 56
+const val BULB_TAB_CAPSULE_HEIGHT_DP = 64
 
 fun bulbBottomBarOverlayHeightDp(showTabs: Boolean): Int =
-    BULB_BOTTOM_BAR_GRADIENT_BAND_DP + 16 + 40 +
-        (if (showTabs) 8 + 48 else 0) + 16
+    if (showTabs) BULB_TAB_CAPSULE_HEIGHT_DP else 0
 
 /**
- * 一体底栏随滚动收起判定（Bob 2026-12-17 换方向：往上滑
- * 列表底栏向下收起，往下回滑或滚到顶部滑回）。滚动位移
+ * tab 胶囊随滚动收起判定（Bob 2026-12-17 换方向：往上滑
+ * 列表 tab 胶囊向下收起，往下回滑或滚到顶部滑回）。滚动位移
  * 同向累计，累计超过阈值才切换，避免手指抖动反复收放；
  * 反向滑动先抵消累计。deltaPx>0 为列表内容上移（scroll
  * value 增大）。返回（是否收起，新的累计位移）。纯函数
@@ -1424,8 +1421,8 @@ fun PullUpDock(
             // 两内容各自滚动位置，切走切回保留。
             val commonScrollState = rememberScrollState()
             val aiScrollState = rememberScrollState()
-            // 一体底栏随滚动收起（Bob 2026-12-17）：往上滑列表
-            // 底栏向下收起让位，往下回滑或滚到顶部滑回；打开/
+            // tab 胶囊随滚动收起（Bob 2026-12-17）：往上滑列表
+            // 胶囊向下收起让位，往下回滑或滚到顶部滑回；打开/
             // 切页默认展开。位移同向累计超 48dp 才切换。
             var bottomBarHidden by remember { mutableStateOf(false) }
             var bottomBarScrollAccum by remember {
@@ -1459,7 +1456,7 @@ fun PullUpDock(
                     prev = value
                 }
             }
-            // 切页底栏滑回展开，不带着收起态进另一页。
+            // 切页胶囊滑回展开，不带着收起态进另一页。
             LaunchedEffect(selectedTab) {
                 bottomBarHidden = false
                 bottomBarScrollAccum = 0f
@@ -1476,8 +1473,8 @@ fun PullUpDock(
                 ),
                 label = "bulbBottomBarOffset"
             )
-            // 列表底部留白随底栏收起同步缩掉：展开时最后一行
-            // 能滚出底栏，收起时列表占满不留大片空白。
+            // 列表底部留白随胶囊收起同步缩掉：展开时最后一行
+            // 能滚出胶囊上方，收起时列表占满不留大片空白。
             val listBottomSpacerDp = (
                 bulbBottomBarOverlayHeightDp(sheetAiTabVisible) + 8 -
                     bottomBarOffsetDp.value.toInt()
@@ -1555,13 +1552,12 @@ fun PullUpDock(
                             .padding(horizontal = 24.dp)
                             .padding(bottom = 16.dp)
                     ) {
-                        // 简化版（Bob 2026-12-17 选方向一）：顶部一行
-                        // 价值标题小字，列表是唯一主角，tab 移到底部
-                        // 与说明做成一体底栏（见 BulbSheetBottomBar）。
-                        // 底栏是浮层叠在列表之上（Bob 真机纠正渐变
-                        // 没有透明）：列表全高滚动从底栏下方穿过，
-                        // 滚入顶部渐变带柔和淡出；列表底部留白按
-                        // 浮层总高预留，最后一行能滚出底栏。
+                        // 简化版（Bob 2026-12-17 选 B 只留 tab 浮动）：
+                        // 顶部一行价值标题 + 一行说明小字（入口同行），
+                        // 列表是唯一主角；底部只剩 tab 悬浮胶囊
+                        // （见 BulbSheetFloatingTab），去渐变带、去
+                        // 一体底栏容器，行不被半盖。列表底部留白按
+                        // 胶囊高预留，最后一行能滚出胶囊上方。
                         AnimatedContent(
                             targetState = selectedTab,
                             transitionSpec = {
@@ -1580,6 +1576,14 @@ fun PullUpDock(
                             if (tab == BulbSheetTab.COMMON) {
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     BulbSheetOneLineTitle("常用应用在这儿，按习惯排好了")
+                                    BulbSheetNoteLine(
+                                        note = "固定下来的不会被换掉",
+                                        entryText = bulbBottomEntryText(
+                                            hasLlmKey, analyzing, hasSuggestions
+                                        ),
+                                        entryEnabled = !analyzing,
+                                        onEntry = runAnalysis
+                                    )
                                     if (hasLlmKey) {
                                         suggestionStatus?.let { status ->
                                             Text(
@@ -1647,8 +1651,8 @@ fun PullUpDock(
                                                 store = suggestionStore
                                             )
                                         }
-                                        // 浮层底栏留白：最后一行能完整
-                                        // 滚出底栏渐变带上方。
+                                        // 胶囊留白：最后一行能完整
+                                        // 滚出 tab 胶囊上方。
                                         Spacer(
                                             modifier = Modifier.height(
                                                 listBottomSpacerDp.dp
@@ -1659,6 +1663,15 @@ fun PullUpDock(
                             } else {
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     BulbSheetOneLineTitle("AI 应用都在这儿，左滑随手打开")
+                                    BulbSheetNoteLine(
+                                        note = "长按应用点「AI 应用」就能标记",
+                                        entryText = "去应用中心 ›",
+                                        entryEnabled = true,
+                                        onEntry = {
+                                            showWhySheet = false
+                                            onStateChangeState.value(DockState.D3)
+                                        }
+                                    )
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
@@ -1695,8 +1708,8 @@ fun PullUpDock(
                                                 }
                                             )
                                         }
-                                        // 浮层底栏留白：最后一行能完整
-                                        // 滚出底栏渐变带上方。
+                                        // 胶囊留白：最后一行能完整
+                                        // 滚出 tab 胶囊上方。
                                         Spacer(
                                             modifier = Modifier.height(
                                                 listBottomSpacerDp.dp
@@ -1706,23 +1719,15 @@ fun PullUpDock(
                                 }
                             }
                         }
-                        BulbSheetBottomBar(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .offset(y = bottomBarOffsetDp),
-                            selectedTab = selectedTab,
-                            showTabs = sheetAiTabVisible,
-                            onSelect = { selectedTab = it },
-                            commonEntryText = bulbBottomEntryText(
-                                hasLlmKey, analyzing, hasSuggestions
-                            ),
-                            commonEntryEnabled = !analyzing,
-                            onCommonEntry = runAnalysis,
-                            onAiEntry = {
-                                showWhySheet = false
-                                onStateChangeState.value(DockState.D3)
-                            }
-                        )
+                        if (sheetAiTabVisible) {
+                            BulbSheetFloatingTab(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .offset(y = bottomBarOffsetDp),
+                                selectedTab = selectedTab,
+                                onSelect = { selectedTab = it }
+                            )
+                        }
                     }
                 }
             }
@@ -1805,191 +1810,131 @@ private fun BulbSheetOneLineTitle(text: String) {
         color = AILauncherColors.current.Title,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
     )
 }
 
 /**
- * 灯泡页一体底栏（Bob 2026-12-17 选方向一）：底部说明与
- * tab 共用一个暖灰圆角容器（圆角 28、内边距 16），说明
- * 小字在上（左说明、右金色入口）、tab 胶囊在下全宽，与
- * 程序坞玻璃同族。tab 左「常用应用」右「AI 应用」与程序坞
- * 顺序一致，白色胶囊选中+墨色字，金色只留入口小字；
- * 不加红点（太抢戏）。底栏是浮层叠在列表之上（Bob
- * 2026-12-17 真机纠正：渐变在容器内部、列表不穿过，
- * 没有透明就没有意义）：顶部渐变带全透明渐到实色，
- * 列表文字滚入渐变带柔和淡出被盖住，说明与 tab 文字
- * 落在实色区保持清晰；渐变带不挡触摸，列表照常滚动
- * 点按，实色区吞掉点按不让底下行被误触。切换时指示器
- * 滑动、说明行交叉淡入、容器不动。无 AI tab 时（出现
- * 条件不成立）底栏只剩说明行，浮层照旧、骨架优雅。
+ * 灯泡页说明行（Bob 2026-12-17 选 B 只留 tab 浮动）：
+ * 说明从底部上移到标题下方一行小字，左说明、右金色入口；
+ * 两页同位同高，标题区两行小字对仗。入口无 Key 时不
+ * 出现（常用页），只剩说明。
  */
 @Composable
-private fun BulbSheetBottomBar(
+private fun BulbSheetNoteLine(
+    note: String,
+    entryText: String?,
+    entryEnabled: Boolean,
+    onEntry: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = note,
+            fontSize = AILauncherType.Caption.fontSize,
+            color = AILauncherColors.current.Body,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        entryText?.let { entry ->
+            Text(
+                text = entry,
+                fontSize = AILauncherType.Caption.fontSize,
+                fontWeight = FontWeight.SemiBold,
+                color = AILauncherColors.current.Accent,
+                maxLines = 1,
+                modifier = Modifier
+                    .alpha(if (entryEnabled) 1f else 0.45f)
+                    .clickable(enabled = entryEnabled) { onEntry() }
+                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
+            )
+        }
+    }
+}
+
+/**
+ * 灯泡页底部 tab 悬浮胶囊（Bob 2026-12-17 选 B）：底部
+ * 只剩 tab 一颗胶囊——左右留边、全圆角、轻阴影、近白
+ * 暖灰与 sheet 同族靠阴影分层；去渐变带、去一体底栏
+ * 容器，行不被半盖。tab 左「常用应用」右「AI 应用」与
+ * 程序坞顺序一致，选中段暖灰胶囊+墨色字；不加红点
+ * （太抢戏）。上滑列表只收这颗胶囊（判定见
+ * bulbBottomBarHiddenAfterScroll），回滑/到顶滑回。
+ * 无 AI tab 时调用方不组合本胶囊，底部无物。
+ */
+@Composable
+private fun BulbSheetFloatingTab(
     modifier: Modifier = Modifier,
     selectedTab: BulbSheetTab,
-    showTabs: Boolean,
-    onSelect: (BulbSheetTab) -> Unit,
-    commonEntryText: String?,
-    commonEntryEnabled: Boolean,
-    onCommonEntry: () -> Unit,
-    onAiEntry: () -> Unit
+    onSelect: (BulbSheetTab) -> Unit
 ) {
-    val barColor = AILauncherColors.current.AccentSoft
-    Column(modifier = modifier.fillMaxWidth()) {
-        // 渐变带：全透明 → 半透明 → 实色，与下方实色区同色
-        // 无缝衔接；纯视觉不挡触摸，列表从下方穿过淡出。
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp)
+            .height(BULB_TAB_CAPSULE_HEIGHT_DP.dp)
+            .shadow(12.dp, RoundedCornerShape(50))
+            .clip(RoundedCornerShape(50))
+            .background(AILauncherColors.current.Card)
+            .border(1.dp, AILauncherColors.current.Divider, RoundedCornerShape(50))
+            .padding(6.dp)
+            .selectableGroup()
+    ) {
+        val segmentWidth = maxWidth / 2
+        val indicatorOffset by animateDpAsState(
+            targetValue = if (selectedTab == BulbSheetTab.AI) {
+                segmentWidth
+            } else {
+                0.dp
+            },
+            animationSpec = tween(200),
+            label = "bulbSheetTabIndicator"
+        )
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(BULB_BOTTOM_BAR_GRADIENT_BAND_DP.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0f to barColor.copy(alpha = 0f),
-                            0.5f to barColor.copy(alpha = 0.45f),
-                            1f to barColor
-                        )
-                    )
-                )
+                .offset(x = indicatorOffset)
+                .width(segmentWidth)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(50))
+                .background(AILauncherColors.current.AccentSoft)
         )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(
-                    RoundedCornerShape(
-                        bottomStart = 28.dp,
-                        bottomEnd = 28.dp
-                    )
-                )
-                .background(barColor)
-                // 实色区吞掉点按：底下列表行不被误触打开；
-                // 入口/tab 子项点按优先，不受影响。
-                .pointerInput(Unit) { detectTapGestures { } }
-                .padding(16.dp)
-        ) {
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                fadeIn(tween(200)).togetherWith(fadeOut(tween(200)))
-            },
-            label = "bulbSheetBottomNote"
-        ) { tab ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (tab == BulbSheetTab.COMMON) {
-                        "固定下来的不会被换掉"
-                    } else {
-                        "长按应用点「AI 应用」就能标记"
-                    },
-                    fontSize = AILauncherType.Caption.fontSize,
-                    color = AILauncherColors.current.Body,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (tab == BulbSheetTab.COMMON) {
-                    // 大模型建议入口降为底栏金色小字；无 Key 时
-                    // 不出现、只剩说明（原标题行按钮同口径）。
-                    commonEntryText?.let { entry ->
-                        Text(
-                            text = entry,
-                            fontSize = AILauncherType.Caption.fontSize,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AILauncherColors.current.Accent,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .alpha(if (commonEntryEnabled) 1f else 0.45f)
-                                .clickable(enabled = commonEntryEnabled) {
-                                    onCommonEntry()
-                                }
-                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
-                        )
-                    }
-                } else {
-                    Text(
-                        text = "去应用中心 ›",
-                        fontSize = AILauncherType.Caption.fontSize,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AILauncherColors.current.Accent,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clickable { onAiEntry() }
-                            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
-                    )
-                }
-            }
-        }
-        if (showTabs) {
-            Spacer(modifier = Modifier.height(8.dp))
-            // 指示器滑动：白色胶囊在轨道内滑到选中段，段文字
-            // 浮在指示器之上。
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(AILauncherColors.current.Divider)
-                    .padding(4.dp)
-                    .selectableGroup()
-            ) {
-                val segmentWidth = maxWidth / 2
-                val indicatorOffset by animateDpAsState(
-                    targetValue = if (selectedTab == BulbSheetTab.AI) {
-                        segmentWidth
-                    } else {
-                        0.dp
-                    },
-                    animationSpec = tween(200),
-                    label = "bulbSheetTabIndicator"
-                )
+        Row(modifier = Modifier.fillMaxSize()) {
+            listOf(
+                BulbSheetTab.COMMON to "常用应用",
+                BulbSheetTab.AI to "AI 应用"
+            ).forEach { (tab, label) ->
+                val selected = tab == selectedTab
                 Box(
                     modifier = Modifier
-                        .offset(x = indicatorOffset)
-                        .width(segmentWidth)
+                        .weight(1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(50))
-                        .background(AILauncherColors.current.Card)
-                )
-                Row(modifier = Modifier.fillMaxSize()) {
-                    listOf(
-                        BulbSheetTab.COMMON to "常用应用",
-                        BulbSheetTab.AI to "AI 应用"
-                    ).forEach { (tab, label) ->
-                        val selected = tab == selectedTab
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(50))
-                                .selectable(
-                                    selected = selected,
-                                    role = Role.Tab
-                                ) { onSelect(tab) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = AILauncherType.Callout.fontSize,
-                                fontWeight = if (selected) FontWeight.SemiBold
-                                    else FontWeight.Normal,
-                                color = if (selected) {
-                                    AILauncherColors.current.Title
-                                } else {
-                                    AILauncherColors.current.Body
-                                },
-                                maxLines = 1
-                            )
-                        }
-                    }
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab
+                        ) { onSelect(tab) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = AILauncherType.Callout.fontSize,
+                        fontWeight = if (selected) FontWeight.SemiBold
+                            else FontWeight.Normal,
+                        color = if (selected) {
+                            AILauncherColors.current.Title
+                        } else {
+                            AILauncherColors.current.Body
+                        },
+                        maxLines = 1
+                    )
                 }
             }
-        }
         }
     }
 }

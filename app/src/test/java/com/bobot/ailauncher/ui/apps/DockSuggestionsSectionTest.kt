@@ -119,7 +119,7 @@ class DockSuggestionsSectionTest {
         }
     }
 
-    // ---------- 一体底栏入口文案（2026-12-17 简化） ----------
+    // ---------- 说明行入口文案（2026-12-17 简化，说明上移标题下） ----------
 
     @Test
     fun `bottom entry hidden without llm key`() {
@@ -150,12 +150,13 @@ class DockSuggestionsSectionTest {
     }
 
     @Test
-    fun `bottom bar overlay height covers gradient band and solid area`() {
-        // 渐变带 56 + 实色区（内边距 16+说明行 40+tab 8/48+下 16）；
-        // 列表底部留白按此预留，最后一行能滚出底栏。
-        assertEquals(184, bulbBottomBarOverlayHeightDp(showTabs = true))
-        assertEquals(128, bulbBottomBarOverlayHeightDp(showTabs = false))
-        assertEquals(56, BULB_BOTTOM_BAR_GRADIENT_BAND_DP)
+    fun `tab capsule overlay height is capsule only`() {
+        // B 只留 tab 浮动：底部只有 64dp 胶囊，去渐变带、去
+        // 一体底栏；列表底部留白按此预留，最后一行能完整滚出
+        // 胶囊上方。无 AI tab 时底部无胶囊、留白为零。
+        assertEquals(64, bulbBottomBarOverlayHeightDp(showTabs = true))
+        assertEquals(0, bulbBottomBarOverlayHeightDp(showTabs = false))
+        assertEquals(64, BULB_TAB_CAPSULE_HEIGHT_DP)
     }
 
     @Test
