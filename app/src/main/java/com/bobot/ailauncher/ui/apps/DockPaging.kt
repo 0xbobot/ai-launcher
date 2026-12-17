@@ -34,8 +34,12 @@ fun dockPageClamp(page: Int, pageCount: Int): Int =
     page.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
 
 /**
- * 松手落页（纯函数）：快速横甩按速度方向翻一页（左甩速度为负 → 下一页），
- * 慢拖按位移过页宽四分之一翻页，其余回当前页；结果钳在页数内。
+ * 松手落页（纯函数，Bob 2026-12-17 真机录屏：左右滑灵敏度不够、
+ * 有时候滑不过去）：轻扫按速度方向翻一页（左甩速度为负 → 下一
+ * 页），慢拖按位移过门槛翻页——门槛取页宽六分之一与固定
+ * [maxDragThresholdPx]（渲染层传 48dp）的小者，其余回当前页；
+ * 结果钳在页数内。旧口径速度 800px/s、位移页宽四分之一，
+ * D1 四页时多次滑动才翻页/回弹，故双降。
  */
 fun dockPageTarget(
     page: Int,
@@ -43,19 +47,43 @@ fun dockPageTarget(
     velocityX: Float,
     pageWidthPx: Float,
     pageCount: Int,
+    maxDragThresholdPx: Float = Float.MAX_VALUE,
 ): Int {
+    val dragThreshold = if (pageWidthPx > 0f) {
+        minOf(pageWidthPx / 6f, maxDragThresholdPx)
+    } else {
+        Float.MAX_VALUE
+    }
     val target = when {
         velocityX < -DOCK_PAGE_FLING_VELOCITY_PX_S -> page + 1
         velocityX > DOCK_PAGE_FLING_VELOCITY_PX_S -> page - 1
-        pageWidthPx > 0f && dragX < -pageWidthPx * 0.25f -> page + 1
-        pageWidthPx > 0f && dragX > pageWidthPx * 0.25f -> page - 1
+        dragX < -dragThreshold -> page + 1
+        dragX > dragThreshold -> page - 1
         else -> page
     }
     return dockPageClamp(target, pageCount)
 }
 
 /** 横甩翻页速度门槛（px/s）：超过即按甩的方向翻页，不看位移。 */
-const val DOCK_PAGE_FLING_VELOCITY_PX_S = 800f
+const val DOCK_PAGE_FLING_VELOCITY_PX_S = 400f
+
+/**
+ * 轴向锁定（纯函数，2026-12-17 灵敏度修正）：横向更早认领——
+ * 横向位移过 [horizontalSlopPx]（渲染层 8dp）且不弱于纵向即锁
+ * 横向翻页，斜滑不被纵向换档吃掉；纵向仍须过
+ * [verticalSlopPx]（12dp）且占优才锁换档，上下滑与图标点按/
+ * 长按不误伤。返回 0 未定 / 1 纵向 / 2 横向。
+ */
+fun dockAxisLock(
+    absX: Float,
+    absY: Float,
+    horizontalSlopPx: Float,
+    verticalSlopPx: Float,
+): Int = when {
+    absX > horizontalSlopPx && absX >= absY -> 2
+    absY > verticalSlopPx && absY > absX -> 1
+    else -> 0
+}
 
 /**
  * 跟手位移的边缘阻力（纯函数）：内容平移 [rawOffsetPx] 超出

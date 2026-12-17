@@ -64,21 +64,44 @@ class DockPagingTest {
     // ---------- 松手落页 ----------
 
     @Test
-    fun `pageTarget - slow drag past quarter width turns page`() {
+    fun `pageTarget - slow drag past sixth width turns page`() {
         val w = 400f
-        // 左滑过 1/4 → 下一页；右滑过 1/4 → 上一页
-        assertEquals(1, dockPageTarget(0, dragX = -101f, velocityX = 0f, w, pageCount = 3))
-        assertEquals(0, dockPageTarget(1, dragX = 101f, velocityX = 0f, w, pageCount = 3))
-        // 不够 1/4 回当前页
-        assertEquals(0, dockPageTarget(0, dragX = -99f, velocityX = 0f, w, pageCount = 3))
+        // 左滑过 1/6（约 67）→ 下一页；右滑过 1/6 → 上一页
+        assertEquals(1, dockPageTarget(0, dragX = -68f, velocityX = 0f, w, pageCount = 3))
+        assertEquals(0, dockPageTarget(1, dragX = 68f, velocityX = 0f, w, pageCount = 3))
+        // 不够 1/6 回当前页
+        assertEquals(0, dockPageTarget(0, dragX = -60f, velocityX = 0f, w, pageCount = 3))
         assertEquals(1, dockPageTarget(1, dragX = 40f, velocityX = 0f, w, pageCount = 3))
+        // 固定上限取小者：页宽大时 48dp 上限先到（此处传 50px）
+        assertEquals(
+            1,
+            dockPageTarget(0, dragX = -51f, velocityX = 0f, 900f, 3, maxDragThresholdPx = 50f)
+        )
+        assertEquals(
+            0,
+            dockPageTarget(0, dragX = -49f, velocityX = 0f, 900f, 3, maxDragThresholdPx = 50f)
+        )
     }
 
     @Test
-    fun `pageTarget - fling turns page regardless of displacement`() {
+    fun `pageTarget - light fling turns page regardless of displacement`() {
         val w = 400f
-        assertEquals(1, dockPageTarget(0, dragX = -10f, velocityX = -900f, w, pageCount = 3))
-        assertEquals(0, dockPageTarget(1, dragX = 10f, velocityX = 900f, w, pageCount = 3))
+        // 400px/s 门槛：轻扫即翻，不够门槛回当前页
+        assertEquals(1, dockPageTarget(0, dragX = -10f, velocityX = -450f, w, pageCount = 3))
+        assertEquals(0, dockPageTarget(1, dragX = 10f, velocityX = 450f, w, pageCount = 3))
+        assertEquals(0, dockPageTarget(0, dragX = -10f, velocityX = -350f, w, pageCount = 3))
+    }
+
+    @Test
+    fun `axisLock - horizontal claims earlier than vertical`() {
+        // 横向过 8 且不弱于纵向 → 横向（斜滑不被换档吃掉）
+        assertEquals(2, dockAxisLock(absX = 9f, absY = 9f, 8f, 12f))
+        assertEquals(2, dockAxisLock(absX = 20f, absY = 15f, 8f, 12f))
+        // 纵向须过 12 且占优 → 纵向；纵向占优但未过门槛未定
+        assertEquals(1, dockAxisLock(absX = 5f, absY = 13f, 8f, 12f))
+        assertEquals(0, dockAxisLock(absX = 5f, absY = 11f, 8f, 12f))
+        // 小位移未定（点按/长按不误伤）
+        assertEquals(0, dockAxisLock(absX = 7f, absY = 7f, 8f, 12f))
     }
 
     @Test

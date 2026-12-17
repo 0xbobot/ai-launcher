@@ -869,6 +869,8 @@ fun PullUpDock(
                             var axis = 0 // 0 未定 / 1 纵向 / 2 横向
                             var startDelta = 0f
                             val axisSlopPx = 12.dp.toPx()
+                            val horizontalAxisSlopPx = 8.dp.toPx()
+                            val pageDragThresholdPx = 48.dp.toPx()
                             // 横甩速度采样（最近 120ms 的位移/时间）
                             val samples = mutableListOf<Pair<Long, Float>>()
                             fun settlePaging(totalDragX: Float, velocityX: Float) {
@@ -876,14 +878,15 @@ fun PullUpDock(
                                 val page = dockPageState.intValue
                                 val target = dockPageTarget(
                                     page, totalDragX, velocityX,
-                                    width, pageCountState.value
+                                    width, pageCountState.value,
+                                    maxDragThresholdPx = pageDragThresholdPx
                                 )
                                 pagerJobRef.value?.cancel()
                                 pagerJobRef.value = pagerScope.launch {
                                     if (width > 0f) {
                                         pagerDragDelta.animateTo(
                                             -(target - page) * width,
-                                            spring(dampingRatio = 1f, stiffness = 450f),
+                                            spring(dampingRatio = 1f, stiffness = 650f),
                                             initialVelocity = velocityX
                                         )
                                     }
@@ -923,11 +926,10 @@ fun PullUpDock(
                                         samples.removeAt(0)
                                     }
                                     if (axis == 0) {
-                                        val ax0 = abs(accumX)
-                                        val ay0 = abs(accumY)
-                                        if (maxOf(ax0, ay0) > axisSlopPx) {
-                                            axis = if (ax0 > ay0) 2 else 1
-                                        }
+                                        axis = dockAxisLock(
+                                            abs(accumX), abs(accumY),
+                                            horizontalAxisSlopPx, axisSlopPx
+                                        )
                                     }
                                     if (axis == 2) {
                                         // 横向分页跟手：内容横移，首/末页外
