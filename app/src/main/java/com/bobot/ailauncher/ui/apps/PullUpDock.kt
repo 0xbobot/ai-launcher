@@ -1457,7 +1457,7 @@ fun PullUpDock(
                             if (tab == BulbSheetTab.COMMON) {
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     BulbSheetHeader(
-                                        title = "为什么是这几个\n应用在程序坞上",
+                                        title = "常用应用在这儿\n按习惯排好了",
                                         buttonText = if (hasLlmKey) {
                                             when {
                                                 analyzing -> "正在分析\n稍等一下"
@@ -1545,7 +1545,7 @@ fun PullUpDock(
                             } else {
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     BulbSheetHeader(
-                                        title = "灯泡亮着，到了\nAI 应用那一页",
+                                        title = "AI 应用都在这儿\n左滑随手打开",
                                         buttonText = "去应用中心\n标记应用",
                                         buttonEnabled = true,
                                         onButtonClick = {
@@ -1758,10 +1758,11 @@ private fun BulbSheetTabs(
  *
  * 尺寸按 411dp 宽算（Bob 2026-12-17 真机标题先被省略号遮住、
  * 后折成三行「页」孤字）：内容宽 411−24×2=363，图形 40+
- * 间距 12×2+按钮 120 后标题区剩 179dp。标题精炼到每行
- * ≤7 字（AI 页「灯泡亮着，到了 / AI 应用那一页」、常用页
- * 「为什么是这几个 / 应用在程序坞上」），17sp 最长行约
- * 119dp、字体 1.3 约 155dp，两行放得下；按钮最长行 5 字
+ * 间距 12×2+按钮 120 后标题区剩 179dp。标题讲这里是什么、
+ * 对用户有什么用（Bob 2026-12-17 定，不讲状态/怎么识别）：
+ * AI 页「AI 应用都在这儿 / 左滑随手打开」、常用页「常用应用
+ * 在这儿 / 按习惯排好了」，每行 ≤7 个全角字宽，17sp 最长行
+ * 约 121dp、字体 1.3 约 157dp，两行放得下；按钮最长行 5 字
  * 14sp、字体 1.3 约 91dp，120−内边距 16=104 放得下。
  * 标题下方不再设副文说明段（与底部说明重叠，Bob 定删），
  * 标题行后 16dp 直接接列表，两页同位。
