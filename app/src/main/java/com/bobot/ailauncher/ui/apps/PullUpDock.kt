@@ -295,14 +295,15 @@ enum class RowSuggestionAction {
     UNPIN_ADOPT,
     /** 待处理的习惯提醒：文字按钮「知道了」。 */
     OBSERVE_ACK,
-    /** 已采纳：浅金 chip「✓ 已采纳」+ 文字动作「撤销」。 */
-    APPLIED_UNDO,
 }
 
 /** 行右侧动作判定（纯函数）：按建议种类与状态。 */
 fun rowSuggestionAction(suggestion: DockSuggestion?): RowSuggestionAction = when {
     suggestion == null -> RowSuggestionAction.NONE
-    suggestion.state == SuggestionState.APPLIED -> RowSuggestionAction.APPLIED_UNDO
+    // 已采纳不再出「✓ 已采纳 + 撤销」（Bob 2026-12-17：多此
+    // 一举）：固定状态只靠图钉呈现，点图钉取消即撤销；采纳
+    // 记录/反馈逻辑保留在 store，只删 UI 呈现。
+    suggestion.state == SuggestionState.APPLIED -> RowSuggestionAction.NONE
     suggestion.kind == SuggestionKind.PIN -> RowSuggestionAction.PIN_ADOPT
     suggestion.kind == SuggestionKind.UNPIN -> RowSuggestionAction.UNPIN_ADOPT
     else -> RowSuggestionAction.OBSERVE_ACK
@@ -1452,7 +1453,7 @@ fun PullUpDock(
                         ) { tab ->
                             if (tab == BulbSheetTab.COMMON) {
                                 Column(modifier = Modifier.fillMaxSize()) {
-                                    BulbSheetOneLineTitle("常用应用按习惯排好了，固定不换")
+                                    BulbSheetOneLineTitle("常用应用在这儿，按习惯排好了")
                                     if (hasLlmKey) {
                                         suggestionStatus?.let { status ->
                                             Text(
@@ -1943,8 +1944,8 @@ private fun AiSheetAppRow(
  * 固定，走 UiPrefs.setDockPinned 原有固定逻辑）。
  * 建议动作映射（不丢功能）：待采纳的固定/取消固定建议不再
  * 出文字动作——点图钉完成对应固定动作即采纳（markApplied，
- * 反馈 JSONL 照旧）；习惯提醒「知道了」、已采纳 chip+「撤销」
- * 保留文字，排在图钉左侧。7 天内可撤销口径不动。
+ * 反馈 JSONL 照旧）；习惯提醒「知道了」保留文字，排在图钉
+ * 左侧。已采纳不再出 chip+「撤销」，点图钉取消即撤销。
  */
 @Composable
 private fun WhySheetAppRow(
@@ -2015,7 +2016,7 @@ private fun WhySheetAppRow(
 }
 
 /** 建议行共用布局（应用行与兜底行）：左侧图标槽 + 标题/第二行 +
- * 右侧建议文字动作（习惯提醒/已采纳撤销）+ 图钉开关（仅应用行）。 */
+ * 右侧建议文字动作（习惯提醒）+ 图钉开关（仅应用行）。 */
 @Composable
 private fun SuggestionRowLayout(
     title: String,
@@ -2103,7 +2104,7 @@ private fun SuggestionFallbackRow(
 
 /**
  * 行右侧建议文字动作（应用行与兜底行共用）：只剩习惯提醒
- * 「知道了」与已采纳浅金 chip「✓ 已采纳」+「撤销」；待采纳
+ * 「知道了」；已采纳不再呈现（图钉即状态）；待采纳
  * 的固定/取消固定建议由应用行图钉开关采纳（兜底行无图钉，
  * 保留文字动作采纳，见下）；无建议不渲染。用户不采纳就
  * 留着，下一次分析刷新时替换。
@@ -2132,8 +2133,7 @@ private fun SuggestionRowAction(
             )
         }
         RowSuggestionAction.OBSERVE_ACK -> {
-            // 文字动作（评审定版）：金色只留已采纳浅金底，
-            // 待采纳/知道了与 AI 页「取消标记」同规格文字动作。
+            // 文字动作（评审定版）：待采纳/知道了同规格文字动作。
             Text(
                 text = rowAdoptButtonText(s.kind),
                 fontSize = AILauncherType.Callout.fontSize,
@@ -2143,32 +2143,6 @@ private fun SuggestionRowAction(
                     .clickable { store.markApplied(s) }
                     .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
             )
-        }
-        RowSuggestionAction.APPLIED_UNDO -> {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .background(
-                            AILauncherColors.current.AccentSoft,
-                            RoundedCornerShape(50)
-                        )
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "✓ 已采纳",
-                        fontSize = AILauncherType.Footnote.fontSize,
-                        color = AILauncherColors.current.Accent
-                    )
-                }
-                Text(
-                    text = "撤销",
-                    fontSize = AILauncherType.Callout.fontSize,
-                    color = AILauncherColors.current.Title,
-                    modifier = Modifier
-                        .clickable { store.undoApplied(s) }
-                        .padding(start = 8.dp, top = 4.dp, bottom = 4.dp)
-                )
-            }
         }
     }
 }

@@ -210,10 +210,10 @@ class DockSuggestionsSectionTest {
     }
 
     @Test
-    fun `row action is applied undo once adopted regardless of kind`() {
+    fun `row action is none once adopted regardless of kind`() {
         listOf(SuggestionKind.PIN, SuggestionKind.UNPIN, SuggestionKind.OBSERVE).forEach { kind ->
             assertEquals(
-                RowSuggestionAction.APPLIED_UNDO,
+                RowSuggestionAction.NONE,
                 rowSuggestionAction(
                     suggestion(kind, "com.example.chat", SuggestionState.APPLIED)
                 )
