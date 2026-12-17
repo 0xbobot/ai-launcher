@@ -122,14 +122,6 @@ object SmartCardRepository {
     /** 每天一次整体复盘进行中标志（第四十四批）：同一晚只跑一次，不叠加。 */
     private val reviewInFlight = AtomicBoolean(false)
 
-    /** 顶卡划走动画复位代次（第十二批）：skip() 时加一，UI 层把
-     * TopSmartCard 的组合键挂上它——同一张卡以新代次重新呈现时动画
-     * 状态（offsetX/alpha）重建，不会再出现“数着卡、看不见卡”。
-     * 第十四批：新一轮机制已删，代次只在 skip() 时加（“新一轮清空时
-     * 加一”那半句作废）。 */
-    private val _skipEpoch = MutableStateFlow(0)
-    val skipEpoch: StateFlow<Int> = _skipEpoch.asStateFlow()
-
     /** 短信重读节流：5 分钟内不重复查短信库（查询本身便宜，但没必要每分钟查） */
     private const val SMS_REFRESH_MIN_INTERVAL_MS = 5L * 60 * 1000
     /** 空重建保留后重试一次的等待（第二十二批）：300ms，走 prepScope
@@ -353,36 +345,6 @@ object SmartCardRepository {
             context, card, exposureDeltaMs, firstTopMs, nowMs,
             wake.first, wake.second
         )
-    }
-
-    /**
-     * 横滑跳过（第十四批，Bob 2026-11-10 23:43 定：划走按卡种分）：
-     * 用户的事项提醒（账单/预约/日历/未接来电/快递航班）划过沉到摞底——
-     * 记进跳过集合，visibleSmartCards 按划走先后排后面，看完其他卡就
-     * 轮到它，带截止点、过期自清；应用推的提醒（引导卡，以及还没落地的
-     * 小贴士/升级卡）划过就丢——记进处理完集合，不再出现。
-     * 只有点第一个按钮「我知道了」才丢用户的事项提醒（那是 markDone）。
-     * 第三十四批：524 起卡片上无划走，skip() 自 523 起已无 UI 调用方；
-     * 设默认卡不再经这里关闭（只有「取消」/「去设置」走 markDone 记已
-     * 问过），DEFAULT_LAUNCHER 分支随横滑口径一并删掉。
-     */
-    fun skip(context: Context, card: SmartCard) {
-        val key = if (isUserMatterCard(card.kind)) {
-            KEY_SKIPPED_PREFIX + card.id
-        } else {
-            KEY_DONE_PREFIX + card.id
-        }
-        val edit = prefs(context).edit()
-            .putLong(key, card.deadlineMs)
-        // 第二十九批：记划走时刻（只对沉底的用户事项卡有意义——重划已
-        // 沉底的卡刷新此时戳、轮转到摞底；应用推的提醒进 done_、不沉底、
-        // 不读此时戳）。
-        if (isUserMatterCard(card.kind)) {
-            edit.putLong(KEY_SKIP_AT_PREFIX + card.id, System.currentTimeMillis())
-        }
-        edit.apply()
-        _skipEpoch.value += 1
-        refresh(context, lastNotifications, System.currentTimeMillis())
     }
 
     /** 三处大模型调用（准备清单/每日复盘/一览结论）共用：同一份用户配置、
