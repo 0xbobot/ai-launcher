@@ -762,11 +762,21 @@ object SmartCardRepository {
         address: String,
         context: Context
     ): SmartCard {
-        val dueStart = startOfDayMs(bill.dueDayEndMs)
-        val key = billKey(bill)
         // 动作：还款目标应用（银行 → 云闪付/支付宝/微信，带还款页深链）
         // → 短信会话兜底（smsCardAction 内含这条链）。
         val action = SmartCardActions.smsCardAction(context, address, bill.bank)
+        // 小标＝还款目标应用；退回短信会话时是默认短信应用。
+        return buildBillCard(bill, action, repaymentTargetApp(context, action))
+    }
+
+    /** 账单卡构建（短信/通知双通道共用，只差动作与小标目标应用）。 */
+    private fun buildBillCard(
+        bill: ParsedBill,
+        action: SmartCardAction,
+        targetApp: TargetApp?
+    ): SmartCard {
+        val dueStart = startOfDayMs(bill.dueDayEndMs)
+        val key = billKey(bill)
         return SmartCard(
             id = key,
             kind = SmartCardKind.BILL,
@@ -779,8 +789,7 @@ object SmartCardRepository {
             action = action,
             sourceKey = key,
             appearFromMs = dueStart - BILL_APPEAR_DAYS_BEFORE * DAY_MS,
-            // 小标＝还款目标应用；退回短信会话时是默认短信应用。
-            targetApp = repaymentTargetApp(context, action),
+            targetApp = targetApp,
             scenarioKey = billScenarioKey(bill.bank),
             occurrenceKey = key
         )
@@ -826,6 +835,20 @@ object SmartCardRepository {
         context: Context,
         nowMs: Long,
         reminderCreated: Set<String>
+    ): SmartCard = buildAppointmentCard(
+        appt,
+        SmartCardActions.smsCardAction(context, address, null),
+        sourceText, context, nowMs, reminderCreated
+    )
+
+    /** 预约卡构建（短信/通知双通道共用，只差兜底动作与原文来源）。 */
+    private fun buildAppointmentCard(
+        appt: ParsedAppointment,
+        fallback: SmartCardAction,
+        prepSourceText: String,
+        context: Context,
+        nowMs: Long,
+        reminderCreated: Set<String>
     ): SmartCard {
         val startMs = appt.dayStartMs + appt.startMin * 60L * 1000
         val endMs = appt.dayStartMs + (appt.endMin ?: (appt.startMin + 60)) * 60L * 1000
@@ -852,7 +875,6 @@ object SmartCardRepository {
         val key = appointmentCardSourceKey(
             appt.dayStartMs, appt.startMin, appt.endMin ?: (appt.startMin + 60), appt.place
         )
-        val fallback = SmartCardActions.smsCardAction(context, address, null)
         val created = key in reminderCreated
         val action = if (created) {
             fallback
@@ -873,7 +895,7 @@ object SmartCardRepository {
             sourceLabel = "短信",
             fact = fact,
             prep = null,
-            prepSource = sanitizeForLlm(sourceText),
+            prepSource = sanitizeForLlm(prepSourceText),
             actionLabel = if (created) "看预约" else "帮我建提醒",
             sortMs = sortMs,
             deadlineMs = endMs,
@@ -919,27 +941,12 @@ object SmartCardRepository {
         bill: ParsedBill,
         n: SimpleNotification,
         context: Context
-    ): SmartCard {
-        val dueStart = startOfDayMs(bill.dueDayEndMs)
-        val key = billKey(bill)
-        return SmartCard(
-            id = key,
-            kind = SmartCardKind.BILL,
-            sourceLabel = "短信",
-            fact = billFact(bill),
-            prep = null,
-            actionLabel = "去还款",
-            sortMs = bill.dueDayEndMs,
-            deadlineMs = bill.dueDayEndMs,
-            action = SmartCardActions.notificationAction(n),
-            sourceKey = key,
-            appearFromMs = dueStart - BILL_APPEAR_DAYS_BEFORE * DAY_MS,
-            // 小标＝通知所属应用（点下一步会打开它）。
-            targetApp = resolveTargetApp(context, n.packageName),
-            scenarioKey = billScenarioKey(bill.bank),
-            occurrenceKey = key
-        )
-    }
+    ): SmartCard = buildBillCard(
+        bill,
+        SmartCardActions.notificationAction(n),
+        // 小标＝通知所属应用（点下一步会打开它）。
+        resolveTargetApp(context, n.packageName)
+    )
 
     private fun notificationAppointmentCard(
         appt: ParsedAppointment,
@@ -948,65 +955,11 @@ object SmartCardRepository {
         nowMs: Long,
         context: Context,
         reminderCreated: Set<String>
-    ): SmartCard {
-        val startMs = appt.dayStartMs + appt.startMin * 60L * 1000
-        val endMs = appt.dayStartMs + (appt.endMin ?: (appt.startMin + 60)) * 60L * 1000
-        val sortMs = if (appt.isCheckup) startMs - 12 * HOUR_MS else startMs
-        val kindWord = if (appt.isCheckup) "体检预约" else "预约"
-        // 第十九批：开始后、结束前正文前加「进行中 · 」（设计稿 §4.2）；
-        // 构建时按当前时间算，分钟 ticker 的 refresh 里还会再算一次
-        // （短信卡有 5 分钟节流缓存，开始那一刻靠 refresh 翻过来）。
-        val fact = withInProgressPrefix(
-            buildString {
-                append(relativeDayLabel(appt.dayStartMs, nowMs))
-                append(" ")
-                append(formatTimeRange(appt.startMin, appt.endMin))
-                append("，你有个$kindWord")
-                if (appt.place != null) append("，在${appt.place}")
-            },
-            startMs, endMs, nowMs
-        )
-        // 第二十五批：去重键加结束分钟（与 calendarCardSourceKey 同格式，
-        // 见 appointmentCardSourceKey）；短信没写结束时间时按开始＋60。
-        val key = appointmentCardSourceKey(
-            appt.dayStartMs, appt.startMin, appt.endMin ?: (appt.startMin + 60), appt.place
-        )
-        val fallback = SmartCardActions.notificationAction(n)
-        val created = key in reminderCreated
-        val action = if (created) {
-            fallback
-        } else {
-            SmartCardAction.CreateReminder(
-                startMs = startMs,
-                endMs = endMs,
-                title = reminderEventTitle(kindWord, appt.startMin, appt.endMin),
-                place = appt.place,
-                description = null,
-                isCheckup = appt.isCheckup,
-                fallback = fallback
-            )
-        }
-        return SmartCard(
-            id = key,
-            kind = SmartCardKind.APPOINTMENT,
-            sourceLabel = "短信",
-            fact = fact,
-            prep = null,
-            prepSource = sanitizeForLlm(combinedText),
-            actionLabel = if (created) "看预约" else "帮我建提醒",
-            sortMs = sortMs,
-            deadlineMs = endMs,
-            action = action,
-            sourceKey = key,
-            appearFromMs = startMs - APPOINTMENT_APPEAR_HOURS_BEFORE * HOUR_MS,
-            windowStartMs = startMs,
-            targetApp = appointmentTargetApp(context, action, fallback),
-            reminderCreated = created,
-            scenarioKey = appointmentScenarioKey(appt.isCheckup, appt.place),
-            occurrenceKey = key,
-            memoryPlaceLabel = memoryPlaceLabel(appt.place)
-        )
-    }
+    ): SmartCard = buildAppointmentCard(
+        appt,
+        SmartCardActions.notificationAction(n),
+        combinedText, context, nowMs, reminderCreated
+    )
 
     private fun missedCallCard(
         n: SimpleNotification,
