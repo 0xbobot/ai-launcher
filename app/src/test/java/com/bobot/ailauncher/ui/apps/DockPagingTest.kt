@@ -364,12 +364,6 @@ class DockPagingTest {
         assertFalse(bulbSheetShouldConsumeInsight(BulbSheetTab.AI, insightUnread = false))
     }
 
-    @Test
-    fun `bulbSheet - red dot on common segment until consumed`() {
-        assertTrue(bulbSheetInsightDotVisible(BulbSheetTab.AI, insightUnread = true))
-        assertFalse(bulbSheetInsightDotVisible(BulbSheetTab.COMMON, insightUnread = true))
-        assertFalse(bulbSheetInsightDotVisible(BulbSheetTab.AI, insightUnread = false))
-    }
 
     @Test
     fun `menu bulb - lit only when marked`() {

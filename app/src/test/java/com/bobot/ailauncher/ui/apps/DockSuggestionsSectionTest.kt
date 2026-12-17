@@ -222,10 +222,25 @@ class DockSuggestionsSectionTest {
     }
 
     @Test
-    fun `adopt button names the action not a bare adopt`() {
-        assertEquals("固定到程序坞上", rowAdoptButtonText(SuggestionKind.PIN))
-        assertEquals("取消固定", rowAdoptButtonText(SuggestionKind.UNPIN))
+    fun `pin and unpin have no text action only observe ack`() {
+        // 固定/取消固定靠图钉（建议固定加光晕），不出文字动作。
+        assertEquals("", rowAdoptButtonText(SuggestionKind.PIN))
+        assertEquals("", rowAdoptButtonText(SuggestionKind.UNPIN))
         assertEquals("知道了", rowAdoptButtonText(SuggestionKind.OBSERVE))
+    }
+
+    @Test
+    fun `clean suggestion text drops pin wording tails`() {
+        assertEquals(
+            "工作日12点3次，7天共8次",
+            cleanSuggestionText("工作日12点3次，7天共8次，可固定到Dock")
+        )
+        assertEquals(
+            "晚上常开",
+            cleanSuggestionText("晚上常开，固定到程序坞上")
+        )
+        assertEquals("近 7 天常开 11 次", cleanSuggestionText("近 7 天常开 11 次"))
+        assertEquals("", cleanSuggestionText("可固定到Dock"))
     }
 
     // ---------- v6：建议分流行 ----------

@@ -268,11 +268,8 @@ fun bulbSheetInitialTab(source: BulbSheetSource, aiTabVisible: Boolean): BulbShe
 /**
  * 洞察 seenTail 消费判定（纯函数）：只在洞察内容真正被看到时
  * 消费——当前停在「常用应用」且有未读洞察。只看 AI 说明不
- * 消费，红点留着；切到常用应用那一刻才消费。
+ * 消费；切到常用应用那一刻才消费。未读不加红点（太抢戏）。
  */
 fun bulbSheetShouldConsumeInsight(tab: BulbSheetTab, insightUnread: Boolean): Boolean =
     tab == BulbSheetTab.COMMON && insightUnread
 
-/** tab 上洞察红点（纯函数）：有未读洞察且当前不在常用应用。 */
-fun bulbSheetInsightDotVisible(tab: BulbSheetTab, insightUnread: Boolean): Boolean =
-    tab != BulbSheetTab.COMMON && insightUnread

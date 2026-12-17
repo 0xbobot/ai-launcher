@@ -289,7 +289,7 @@ fun bulbBottomEntryText(
 enum class RowSuggestionAction {
     /** 无建议：右侧留空。 */
     NONE,
-    /** 待采纳的固定建议：文字动作「固定到程序坞上」。 */
+    /** 待采纳的固定建议：图钉加金色光晕突出，点图钉即固定。 */
     PIN_ADOPT,
     /** 待采纳的取消固定建议：文字动作「取消固定」。 */
     UNPIN_ADOPT,
@@ -314,9 +314,29 @@ fun rowSuggestionAction(suggestion: DockSuggestion?): RowSuggestionAction = when
  * （行里没有建议标题可对照，「采纳」不知道采纳什么）。
  */
 fun rowAdoptButtonText(kind: SuggestionKind): String = when (kind) {
-    SuggestionKind.PIN -> "固定到程序坞上"
-    SuggestionKind.UNPIN -> "取消固定"
+    // 固定/取消固定不再出文字动作（Bob 2026-12-17：不要用
+    // 「固定到程序坞上」这几个字，想要突出就给图钉加光晕）；
+    // 这里只剩习惯提醒的文字按钮，固定两档返回空串不呈现。
+    SuggestionKind.PIN, SuggestionKind.UNPIN -> ""
     SuggestionKind.OBSERVE -> "知道了"
+}
+
+/**
+ * 建议文案清洗（纯函数）：理由/标题里「可固定到Dock」
+ * 「固定到程序坞上」这类尾巴删掉（Bob 2026-12-17 不要这
+ * 几个字，突出靠图钉光晕不靠文字）。按逗号/句号切分句，
+ * 含固定指向词的分句整段去掉，其余原样拼回；全删光时
+ * 返回空串由调用方兜底。
+ */
+fun cleanSuggestionText(text: String): String {
+    val banned = listOf(
+        "固定到", "可固定", "值得固定", "建议固定", "固定下来",
+        "固定在程序坞", "固定在Dock", "固定在 dock"
+    )
+    val kept = text.split('，', ',', '。', '；', ';')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && banned.none { b -> b in it } }
+    return kept.joinToString("，")
 }
 
 /**
@@ -324,7 +344,8 @@ fun rowAdoptButtonText(kind: SuggestionKind): String = when (kind) {
  * 没建议的行写原来的 dockReason；每行只留一行灰字，不并列两行。
  */
 fun rowSecondLine(suggestion: DockSuggestion?, dockReason: String): String =
-    suggestion?.body ?: dockReason
+    suggestion?.body?.let { cleanSuggestionText(it).ifEmpty { dockReason } }
+        ?: dockReason
 
 /**
  * 建议分流行（纯函数）：包名对得上的建议落到该应用行；对不上的放末尾
@@ -1242,7 +1263,7 @@ fun PullUpDock(
                     // 渐亮点亮（金色填充 alpha 0.18+金描边+光晕直径
                     // ≤72dp 峰值 alpha 0.22、无射线，18dp），翻回即
                     // 灭；横屏竖列底部中央同口径。洞察时智能页灯泡
-                    // 出现带红点，AI 页点亮灯泡旁红点。点灯泡按
+                    // 出现（不加红点，太抢戏）。点灯泡按
                     // 所在页定来源开灯泡页；seenTail 不在点按时消费，
                     // 只在洞察内容真正被看到时消费（见灯泡页）。
                     // 热区 72×40dp、视觉不变（灯泡仍贴玻璃底 18dp）；
@@ -1284,7 +1305,6 @@ fun PullUpDock(
                         ) {
                             DockBulb(
                                 aiProgress = bulbAiProgress,
-                                insightUnread = insightVisible,
                                 modifier = Modifier.padding(bottom = 1.dp)
                             )
                         }
@@ -1349,7 +1369,7 @@ fun PullUpDock(
                 )
             }
             // seenTail 只在洞察内容真正被看到时消费：停在常用应用
-            // 且有未读洞察才写；只看 AI 说明不消费、红点留着，
+            // 且有未读洞察才写；只看 AI 说明不消费，
             // 切到常用应用那一刻才消费。
             LaunchedEffect(selectedTab, insightVisible) {
                 if (bulbSheetShouldConsumeInsight(selectedTab, insightVisible)) {
@@ -1570,9 +1590,6 @@ fun PullUpDock(
                         BulbSheetBottomBar(
                             selectedTab = selectedTab,
                             showTabs = sheetAiTabVisible,
-                            insightDotVisible = bulbSheetInsightDotVisible(
-                                selectedTab, insightVisible
-                            ),
                             onSelect = { selectedTab = it },
                             commonEntryText = bulbBottomEntryText(
                                 hasLlmKey, analyzing, hasSuggestions
@@ -1596,13 +1613,12 @@ fun PullUpDock(
  * alpha 0.18 + 光晕直径 ≤72dp 峰值 alpha 0.22、无射线；
  * [aiProgress] 0..1 随翻页进度渐亮（0 时只剩洞察白描边）。
  * 程序坞 18dp、灯泡页标题行 40dp 同字形只变尺寸；菜单
- * 22dp 同形（见 AppPopupMenu）。[insightUnread] 时右上红点
- * 6dp（洞察专属信号）。
+ * 22dp 同形（见 AppPopupMenu）。洞察未读不再加红点
+ * （Bob 2026-12-17：太抢戏），灯泡出现本身即提示。
  */
 @Composable
 private fun DockBulb(
     aiProgress: Float,
-    insightUnread: Boolean,
     modifier: Modifier = Modifier,
     iconSize: Dp = 18.dp
 ) {
@@ -1648,16 +1664,6 @@ private fun DockBulb(
             } else Color.White,
             modifier = Modifier.size(iconSize)
         )
-        if (insightUnread) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 3.dp, y = (-1).dp)
-                    .size(6.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(AILauncherColors.current.Alert)
-            )
-        }
     }
 }
 
@@ -1687,7 +1693,9 @@ private fun BulbSheetOneLineTitle(text: String) {
  * 小字在上（左说明、右金色入口）、tab 胶囊在下全宽，与
  * 程序坞玻璃同族。tab 左「常用应用」右「AI 应用」与程序坞
  * 顺序一致，白色胶囊选中+墨色字，金色只留入口小字；
- * 红点在左段右上角表示洞察未读。切换时指示器滑动、说明
+ * 不加红点（太抢戏）。容器上缘透明度渐变柔和过渡
+ * （Bob 2026-12-17 追加）：顶部渐变带从全透明渐到实色，
+ * 说明与 tab 文字都落在实色区保持清晰。切换时指示器滑动、说明
  * 行交叉淡入、容器不动。无 AI tab 时（出现条件不成立）
  * 底栏只剩说明行，容器照旧、骨架优雅。
  */
@@ -1695,19 +1703,29 @@ private fun BulbSheetOneLineTitle(text: String) {
 private fun BulbSheetBottomBar(
     selectedTab: BulbSheetTab,
     showTabs: Boolean,
-    insightDotVisible: Boolean,
     onSelect: (BulbSheetTab) -> Unit,
     commonEntryText: String?,
     commonEntryEnabled: Boolean,
     onCommonEntry: () -> Unit,
     onAiEntry: () -> Unit
 ) {
+    val barColor = AILauncherColors.current.AccentSoft
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
-            .background(AILauncherColors.current.AccentSoft)
-            .padding(16.dp)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to barColor.copy(alpha = 0f),
+                        0.14f to barColor.copy(alpha = 0.55f),
+                        0.27f to barColor,
+                        1f to barColor
+                    )
+                )
+            )
+            // 顶部多留渐变带高度，说明/tab 落在实色区。
+            .padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 16.dp)
     ) {
         AnimatedContent(
             targetState = selectedTab,
@@ -1769,7 +1787,7 @@ private fun BulbSheetBottomBar(
         if (showTabs) {
             Spacer(modifier = Modifier.height(8.dp))
             // 指示器滑动：白色胶囊在轨道内滑到选中段，段文字
-            // 浮在指示器之上；红点钉左段右上角。
+            // 浮在指示器之上。
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1826,16 +1844,6 @@ private fun BulbSheetBottomBar(
                                 },
                                 maxLines = 1
                             )
-                            if (tab == BulbSheetTab.COMMON && insightDotVisible) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 4.dp, end = 12.dp)
-                                        .size(6.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(AILauncherColors.current.Alert)
-                                )
-                            }
                         }
                     }
                 }
@@ -1925,7 +1933,6 @@ private fun AiSheetAppRow(
                 } else {
                     DockBulb(
                         aiProgress = 1f,
-                        insightUnread = false,
                         iconSize = 24.dp
                     )
                 }
@@ -1938,13 +1945,72 @@ private fun AiSheetAppRow(
 }
 
 /**
+ * 图钉开关图标：金实心=已固定、灰描边=未固定；被建议
+ * 固定时加金色光晕（与 AI 页点亮灯泡 DockBulb 同款：
+ * 光晕直径 72dp 峰值 alpha 0.22 + 金填充 alpha 0.18 +
+ * 金描边），突出但不抢，点按即固定采纳。
+ */
+@Composable
+private fun PinToggleIcon(pinned: Boolean, suggested: Boolean) {
+    val accent = AILauncherColors.current.Accent
+    Box(
+        modifier = Modifier.size(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (suggested) {
+            Box(
+                modifier = Modifier
+                    .requiredSize(72.dp)
+                    .drawBehind {
+                        val radius = size.minDimension / 2f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0f to accent.copy(alpha = 0.22f),
+                                    0.6f to accent.copy(alpha = 0.08f),
+                                    1f to accent.copy(alpha = 0f)
+                                ),
+                                center = center,
+                                radius = radius
+                            ),
+                            radius = radius,
+                            center = center
+                        )
+                    }
+            )
+            Icon(
+                imageVector = Icons.Filled.PushPin,
+                contentDescription = null,
+                tint = accent.copy(alpha = 0.18f),
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Icon(
+            imageVector = if (pinned) {
+                Icons.Filled.PushPin
+            } else {
+                Icons.Outlined.PushPin
+            },
+            contentDescription = null,
+            tint = if (pinned || suggested) {
+                accent
+            } else {
+                AILauncherColors.current.Hint
+            },
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+/**
  * 常用应用行：左侧图标 + 应用名 + 一行灰字（有建议的行写建议
  * 理由、没建议的行写 dockReason），右侧图钉开关（与 AI 页小
  * 灯泡对仗：金实心=已固定、灰描边=未固定，点按固定/取消
  * 固定，走 UiPrefs.setDockPinned 原有固定逻辑）。
  * 建议动作映射（不丢功能）：待采纳的固定/取消固定建议不再
- * 出文字动作——点图钉完成对应固定动作即采纳（markApplied，
- * 反馈 JSONL 照旧）；习惯提醒「知道了」保留文字，排在图钉
+ * 出文字动作——建议固定的图钉加金色光晕突出，点图钉完成
+ * 对应固定动作即采纳（markApplied，反馈 JSONL 照旧）；
+ * 习惯提醒「知道了」保留文字，排在图钉
  * 左侧。已采纳不再出 chip+「撤销」，点图钉取消即撤销。
  */
 @Composable
@@ -1983,24 +2049,18 @@ private fun WhySheetAppRow(
                         contentDescription = if (pinned) {
                             "取消固定"
                         } else {
-                            "固定到程序坞上"
+                            "固定"
                         }
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = if (pinned) {
-                        Icons.Filled.PushPin
-                    } else {
-                        Icons.Outlined.PushPin
-                    },
-                    contentDescription = null,
-                    tint = if (pinned) {
-                        AILauncherColors.current.Accent
-                    } else {
-                        AILauncherColors.current.Hint
-                    },
-                    modifier = Modifier.size(24.dp)
+                PinToggleIcon(
+                    pinned = pinned,
+                    // 被建议固定的行加金色光晕突出（与 AI 页
+                    // 点亮灯泡同款 halo），不靠文字喊。
+                    suggested = !pinned &&
+                        rowSuggestionAction(suggestion) ==
+                        RowSuggestionAction.PIN_ADOPT
                 )
             }
         }
@@ -2078,8 +2138,9 @@ private fun SuggestionFallbackRow(
     store: DockSuggestionStore
 ) {
     SuggestionRowLayout(
-        title = app?.label?.toString() ?: suggestion.title,
-        secondLine = suggestion.body,
+        title = app?.label?.toString()
+            ?: cleanSuggestionText(suggestion.title).ifEmpty { "习惯提醒" },
+        secondLine = cleanSuggestionText(suggestion.body),
         suggestion = suggestion,
         store = store
     ) {
@@ -2105,8 +2166,8 @@ private fun SuggestionFallbackRow(
 /**
  * 行右侧建议文字动作（应用行与兜底行共用）：只剩习惯提醒
  * 「知道了」；已采纳不再呈现（图钉即状态）；待采纳
- * 的固定/取消固定建议由应用行图钉开关采纳（兜底行无图钉，
- * 保留文字动作采纳，见下）；无建议不渲染。用户不采纳就
+ * 的固定/取消固定建议由图钉开关采纳（建议固定带光晕，
+ * 兜底行同款图钉）；无建议不渲染。用户不采纳就
  * 留着，下一次分析刷新时替换。
  */
 @Composable
@@ -2118,19 +2179,34 @@ private fun SuggestionRowAction(
     val s = suggestion ?: return
     when (rowSuggestionAction(s)) {
         RowSuggestionAction.NONE -> Unit
-        // 应用行有图钉开关时，固定/取消固定建议点图钉即采纳，
-        // 不再出文字动作；兜底行无图钉，保留文字动作。
+        // 应用行有图钉开关时，固定/取消固定建议点图钉即采纳；
+        // 兜底行同样只出图钉（建议固定带金色光晕突出），
+        // 不再出「固定到程序坞上」文字动作。
         RowSuggestionAction.PIN_ADOPT,
         RowSuggestionAction.UNPIN_ADOPT -> if (!hasPinToggle) {
-            Text(
-                text = rowAdoptButtonText(s.kind),
-                fontSize = AILauncherType.Callout.fontSize,
-                color = AILauncherColors.current.Title,
-                maxLines = 1,
+            Box(
                 modifier = Modifier
+                    .size(48.dp)
                     .clickable { store.markApplied(s) }
-                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
-            )
+                    .semantics {
+                        contentDescription = if (
+                            rowSuggestionAction(s) ==
+                            RowSuggestionAction.PIN_ADOPT
+                        ) {
+                            "固定"
+                        } else {
+                            "取消固定"
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                PinToggleIcon(
+                    pinned = rowSuggestionAction(s) ==
+                        RowSuggestionAction.UNPIN_ADOPT,
+                    suggested = rowSuggestionAction(s) ==
+                        RowSuggestionAction.PIN_ADOPT
+                )
+            }
         }
         RowSuggestionAction.OBSERVE_ACK -> {
             // 文字动作（评审定版）：待采纳/知道了同规格文字动作。

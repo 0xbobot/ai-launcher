@@ -143,6 +143,7 @@ val SUGGESTIONS_SYSTEM_PROMPT = """
 - evidence 的 metric 只能是 hwDayType、total7、total、pinned、transfer、transferDominant、lastUsedDays、dockRank；数值必须照抄输入 JSON 里的数，不许改、不许编；每条建议至少 1 条 evidence。
 - 只引用输入里出现过的应用与数字；输入里没有的不要写。
 - title 不超过 20 字，body 不超过 40 字；每条建议都要让人一眼看懂“为什么”。
+- title/body 只讲为什么，不要写“可固定到Dock”“固定到程序坞上”这类动作尾巴。
 """.trimIndent()
 
 // ---------- 本地预筛（纯函数） ----------
