@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
@@ -1458,7 +1459,7 @@ fun PullUpDock(
                                             when {
                                                 analyzing -> "正在分析\n稍等一下"
                                                 hasSuggestions -> "再分析一次"
-                                                else -> "看看固定哪个、\n拿下哪个"
+                                                else -> "固定哪个、\n拿下哪个"
                                             }
                                         } else null,
                                         buttonEnabled = !analyzing,
@@ -1546,8 +1547,8 @@ fun PullUpDock(
                                 }
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     BulbSheetHeader(
-                                        title = "灯泡亮着，就是\n到了 AI 应用那一页",
-                                        buttonText = "去应用中心\n标记一个应用",
+                                        title = "灯泡亮着，就是\n到了 AI 应用那页",
+                                        buttonText = "去应用中心\n标记应用",
                                         buttonEnabled = true,
                                         onButtonClick = {
                                             showWhySheet = false
@@ -1581,7 +1582,7 @@ fun PullUpDock(
                                                 sourceText = if (
                                                     sheetMapping[app.packageName] ==
                                                     AI_MAPPING_IN
-                                                ) "你标记的" else "我认出来的",
+                                                ) "你标记的" else "自动认出来的",
                                                 cancelled = app.packageName in cancelledAi,
                                                 onLaunch = {
                                                     showWhySheet = false
@@ -1761,9 +1762,16 @@ private fun BulbSheetTabs(
 }
 
 /**
- * 灯泡页标题行（两页对仗）：40dp 图形位 + 两行标题 20sp +
- * 右侧同尺寸两行胶囊按钮 168×64 描边浅底；按钮文案为 null
+ * 灯泡页标题行（两页对仗）：40dp 图形位 + 两行标题 17sp +
+ * 右侧同尺寸两行胶囊按钮 120×64 描边浅底；按钮文案为 null
  * 时按钮位留空保对仗（常用页无大模型 Key）。
+ *
+ * 尺寸按 411dp 宽算（Bob 2026-12-17 真机标题被省略号遮住）：
+ * 内容宽 411−24×2=363，图形 40+间距 12×2+按钮 120 后标题
+ * 区剩 179dp。标题最长行「到了 AI 应用那页」17sp 约 132dp、
+ * 字体 1.3 约 171dp，都放得下；按钮最长行 5 字 14sp、
+ * 字体 1.3 约 91dp，120−内边距 16=104 放得下。更窄屏或
+ * 更大字体时标题自然折行长高，不许省略号遮字。
  */
 @Composable
 private fun BulbSheetHeader(
@@ -1786,20 +1794,18 @@ private fun BulbSheetHeader(
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = title,
-            fontSize = AILauncherType.Title.fontSize,
-            lineHeight = AILauncherType.Title.lineHeight,
+            fontSize = AILauncherType.Headline.fontSize,
+            lineHeight = AILauncherType.Headline.lineHeight,
             fontWeight = FontWeight.Bold,
             color = AILauncherColors.current.Title,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Spacer(modifier = Modifier.width(12.dp))
         if (buttonText != null) {
             Box(
                 modifier = Modifier
-                    .width(168.dp)
-                    .height(64.dp)
+                    .width(120.dp)
+                    .heightIn(min = 64.dp)
                     .alpha(if (buttonEnabled) 1f else 0.45f)
                     .clip(RoundedCornerShape(50))
                     .border(
@@ -1808,7 +1814,7 @@ private fun BulbSheetHeader(
                         RoundedCornerShape(50)
                     )
                     .clickable(enabled = buttonEnabled) { onButtonClick() }
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1821,7 +1827,7 @@ private fun BulbSheetHeader(
                 )
             }
         } else {
-            Spacer(modifier = Modifier.width(168.dp).height(64.dp))
+            Spacer(modifier = Modifier.width(120.dp).height(64.dp))
         }
     }
 }
