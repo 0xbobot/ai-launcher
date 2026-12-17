@@ -150,6 +150,13 @@ class DockSuggestionsSectionTest {
     }
 
     @Test
+    fun `note row height keeps entry touch target at least 48dp`() {
+        // Bob 2026-12-18 真机：说明行入口被遮挡。行高与入口
+        // 点按盒同为 48dp，入口按内容宽测量、说明省略让位。
+        assertEquals(48, BULB_NOTE_ROW_HEIGHT_DP)
+    }
+
+    @Test
     fun `tab capsule overlay height is capsule only`() {
         // B 只留 tab 浮动：底部只有 64dp 胶囊，去渐变带、去
         // 一体底栏；列表底部留白按此预留，最后一行能完整滚出

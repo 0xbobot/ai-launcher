@@ -1814,11 +1814,23 @@ private fun BulbSheetOneLineTitle(text: String) {
     )
 }
 
+/** 说明行高：入口点按区至少 48dp（Bob 2026-12-18 真机
+ * 入口被遮挡修正），两页同高对仗。 */
+const val BULB_NOTE_ROW_HEIGHT_DP = 48
+
 /**
  * 灯泡页说明行（Bob 2026-12-17 选 B 只留 tab 浮动）：
  * 说明从底部上移到标题下方一行小字，左说明、右金色入口；
  * 两页同位同高，标题区两行小字对仗。入口无 Key 时不
  * 出现（常用页），只剩说明。
+ *
+ * 入口完整露出（Bob 2026-12-18 真机「去应用中心被遮挡」）：
+ * 入口是独立点按盒（高 48dp、按内容宽测量不被挤），
+ * 右端留 2dp 字形余量防箭头贴边裁切，文字右缘与内容
+ * 右缘对齐（与标题左缘同一 24dp 边距体系）；左说明
+ * weight 占剩余宽、长了省略，永不挤入口。字体 1.3 时
+ * 最长入口「正在分析，稍等一下」约 140dp，内容宽约
+ * 363dp 放得下，说明自动省略让位。
  */
 @Composable
 private fun BulbSheetNoteLine(
@@ -1830,8 +1842,7 @@ private fun BulbSheetNoteLine(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(40.dp)
-            .padding(bottom = 8.dp),
+            .heightIn(min = BULB_NOTE_ROW_HEIGHT_DP.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -1843,17 +1854,24 @@ private fun BulbSheetNoteLine(
             modifier = Modifier.weight(1f)
         )
         entryText?.let { entry ->
-            Text(
-                text = entry,
-                fontSize = AILauncherType.Caption.fontSize,
-                fontWeight = FontWeight.SemiBold,
-                color = AILauncherColors.current.Accent,
-                maxLines = 1,
+            Box(
                 modifier = Modifier
+                    .heightIn(min = BULB_NOTE_ROW_HEIGHT_DP.dp)
                     .alpha(if (entryEnabled) 1f else 0.45f)
                     .clickable(enabled = entryEnabled) { onEntry() }
-                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
-            )
+                    .padding(start = 12.dp, end = 2.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Text(
+                    text = entry,
+                    fontSize = AILauncherType.Caption.fontSize,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AILauncherColors.current.Accent,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Visible
+                )
+            }
         }
     }
 }
