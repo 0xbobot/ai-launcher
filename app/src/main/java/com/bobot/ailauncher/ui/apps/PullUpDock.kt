@@ -146,13 +146,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import com.bobot.ailauncher.ui.island.IslandToasts
 
@@ -272,14 +270,20 @@ fun analysisFailureText(failure: AnalysisFailure): String = when (failure) {
 }
 
 /**
- * 标题行建议按钮文案（纯函数，JVM 单测锁死；v6：按钮在标题行右侧，
- * 不再是通栏大按钮）：分析前说出点了能得到什么（哪个值得固定、哪个
- * 可以拿下去），不说机制；分析中沿用旧文案；已有建议可看时是「再分析一次」。
+ * 一体底栏常用页金色入口文案（纯函数，JVM 单测锁死）：建议
+ * 按钮从标题行降为底栏说明行右端小字；无大模型 Key 时返回
+ * null、入口不出现只剩说明。分析中不可点（调用方置灰）。
  */
-fun suggestionTitleButtonText(analyzing: Boolean, hasSuggestions: Boolean): String =
-    if (analyzing) "正在分析，稍等一下"
-    else if (hasSuggestions) "再分析一次"
-    else "看看固定哪个、拿下哪个"
+fun bulbBottomEntryText(
+    hasLlmKey: Boolean,
+    analyzing: Boolean,
+    hasSuggestions: Boolean
+): String? = when {
+    !hasLlmKey -> null
+    analyzing -> "正在分析，稍等一下"
+    hasSuggestions -> "再分析一次 ›"
+    else -> "看看固定哪个 ›"
+}
 
 /** 应用行右侧的建议动作（纯函数）：决定该行右侧放什么。 */
 enum class RowSuggestionAction {
@@ -1428,19 +1432,9 @@ fun PullUpDock(
                             .padding(horizontal = 24.dp)
                             .padding(bottom = 16.dp)
                     ) {
-                        // tab 钉顶部滚动区外；无 AI tab 时留同高空位，
-                        // 其余骨架不变。
-                        if (sheetAiTabVisible) {
-                            BulbSheetTabs(
-                                selectedTab = selectedTab,
-                                insightDotVisible = bulbSheetInsightDotVisible(
-                                    selectedTab, insightVisible
-                                ),
-                                onSelect = { selectedTab = it }
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.height(40.dp))
-                        }
+                        // 简化版（Bob 2026-12-17 选方向一）：顶部一行
+                        // 价值标题小字，列表是唯一主角，tab 移到底部
+                        // 与说明做成一体底栏（见 BulbSheetBottomBar）。
                         AnimatedContent(
                             targetState = selectedTab,
                             transitionSpec = {
@@ -1458,26 +1452,7 @@ fun PullUpDock(
                         ) { tab ->
                             if (tab == BulbSheetTab.COMMON) {
                                 Column(modifier = Modifier.fillMaxSize()) {
-                                    BulbSheetHeader(
-                                        title = "常用应用在这儿\n按习惯排好了",
-                                        buttonText = if (hasLlmKey) {
-                                            when {
-                                                analyzing -> "正在分析\n稍等一下"
-                                                hasSuggestions -> "再分析一次"
-                                                else -> "固定哪个、\n拿下哪个"
-                                            }
-                                        } else null,
-                                        buttonEnabled = !analyzing,
-                                        onButtonClick = runAnalysis
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Schedule,
-                                            contentDescription = null,
-                                            tint = AILauncherColors.current.Hint,
-                                            modifier = Modifier.size(40.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(16.dp))
+                                    BulbSheetOneLineTitle("常用应用按习惯排好了，固定不换")
                                     if (hasLlmKey) {
                                         suggestionStatus?.let { status ->
                                             Text(
@@ -1512,6 +1487,18 @@ fun PullUpDock(
                                             )
                                             WhySheetAppRow(
                                                 app = app,
+                                                pinned = app.packageName in pinnedPkgs,
+                                                onTogglePin = {
+                                                    val cur = UiPrefs.getDockPinned(context)
+                                                    UiPrefs.setDockPinned(
+                                                        context,
+                                                        if (app.packageName in cur) {
+                                                            cur - app.packageName
+                                                        } else {
+                                                            cur + app.packageName
+                                                        }
+                                                    )
+                                                },
                                                 secondLine = rowSecondLine(
                                                     rowSuggestions[app.packageName],
                                                     reason
@@ -1534,34 +1521,10 @@ fun PullUpDock(
                                             )
                                         }
                                     }
-                                    BulbSheetBottomNote(
-                                        buildAnnotatedString {
-                                            append("固定下来的应用不会被换掉，\n采纳的建议随时能")
-                                            withStyle(
-                                                SpanStyle(fontWeight = FontWeight.Bold)
-                                            ) { append("撤销") }
-                                            append("。")
-                                        }
-                                    )
                                 }
                             } else {
                                 Column(modifier = Modifier.fillMaxSize()) {
-                                    BulbSheetHeader(
-                                        title = "AI 应用都在这儿\n左滑随手打开",
-                                        buttonText = "去应用中心\n标记应用",
-                                        buttonEnabled = true,
-                                        onButtonClick = {
-                                            showWhySheet = false
-                                            onStateChangeState.value(DockState.D3)
-                                        }
-                                    ) {
-                                        DockBulb(
-                                            aiProgress = 1f,
-                                            insightUnread = false,
-                                            iconSize = 40.dp
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(16.dp))
+                                    BulbSheetOneLineTitle("AI 应用都在这儿，左滑随手打开")
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
@@ -1599,18 +1562,27 @@ fun PullUpDock(
                                             )
                                         }
                                     }
-                                    BulbSheetBottomNote(
-                                        buildAnnotatedString {
-                                            append("在程序坞或应用中心")
-                                            withStyle(
-                                                SpanStyle(fontWeight = FontWeight.Bold)
-                                            ) { append("长按应用，点「AI 应用」") }
-                                            append("\n就标记好；再点一次取消。")
-                                        }
-                                    )
                                 }
                             }
                         }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        BulbSheetBottomBar(
+                            selectedTab = selectedTab,
+                            showTabs = sheetAiTabVisible,
+                            insightDotVisible = bulbSheetInsightDotVisible(
+                                selectedTab, insightVisible
+                            ),
+                            onSelect = { selectedTab = it },
+                            commonEntryText = bulbBottomEntryText(
+                                hasLlmKey, analyzing, hasSuggestions
+                            ),
+                            commonEntryEnabled = !analyzing,
+                            onCommonEntry = runAnalysis,
+                            onAiEntry = {
+                                showWhySheet = false
+                                onStateChangeState.value(DockState.D3)
+                            }
+                        )
                     }
                 }
             }
@@ -1689,64 +1661,182 @@ private fun DockBulb(
 }
 
 /**
- * 灯泡页 tab 切换（Bob 2026-12-17）：左「常用应用」右
- * 「AI 应用」与程序坞顺序一致；白色胶囊选中+墨色字、轨道
- * 暖灰，金色不进导航。红点在左段右上角表示洞察未读。
+ * 灯泡页一行价值标题（Bob 2026-12-17 简化定版）：顶部只留
+ * 一行小字讲这里是什么、对用户有什么用，列表是唯一主角；
+ * 原 40dp 图形、两行大标题、右侧两行按钮全删。两页同位
+ * 同字号，切换不跳位。
  */
 @Composable
-private fun BulbSheetTabs(
+private fun BulbSheetOneLineTitle(text: String) {
+    Text(
+        text = text,
+        fontSize = AILauncherType.Callout.fontSize,
+        lineHeight = AILauncherType.Callout.lineHeight,
+        fontWeight = FontWeight.SemiBold,
+        color = AILauncherColors.current.Title,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
+    )
+}
+
+/**
+ * 灯泡页一体底栏（Bob 2026-12-17 选方向一）：底部说明与
+ * tab 共用一个暖灰圆角容器（圆角 28、内边距 16），说明
+ * 小字在上（左说明、右金色入口）、tab 胶囊在下全宽，与
+ * 程序坞玻璃同族。tab 左「常用应用」右「AI 应用」与程序坞
+ * 顺序一致，白色胶囊选中+墨色字，金色只留入口小字；
+ * 红点在左段右上角表示洞察未读。切换时指示器滑动、说明
+ * 行交叉淡入、容器不动。无 AI tab 时（出现条件不成立）
+ * 底栏只剩说明行，容器照旧、骨架优雅。
+ */
+@Composable
+private fun BulbSheetBottomBar(
     selectedTab: BulbSheetTab,
+    showTabs: Boolean,
     insightDotVisible: Boolean,
-    onSelect: (BulbSheetTab) -> Unit
+    onSelect: (BulbSheetTab) -> Unit,
+    commonEntryText: String?,
+    commonEntryEnabled: Boolean,
+    onCommonEntry: () -> Unit,
+    onAiEntry: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(40.dp)
-            .clip(RoundedCornerShape(50))
+            .clip(RoundedCornerShape(28.dp))
             .background(AILauncherColors.current.AccentSoft)
-            .padding(4.dp)
-            .selectableGroup(),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(16.dp)
     ) {
-        listOf(
-            BulbSheetTab.COMMON to "常用应用",
-            BulbSheetTab.AI to "AI 应用"
-        ).forEach { (tab, label) ->
-            val selected = tab == selectedTab
-            Box(
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                fadeIn(tween(200)).togetherWith(fadeOut(tween(200)))
+            },
+            label = "bulbSheetBottomNote"
+        ) { tab ->
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (selected) AILauncherColors.current.Card
-                        else Color.Transparent
-                    )
-                    .selectable(
-                        selected = selected,
-                        role = Role.Tab
-                    ) { onSelect(tab) },
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = label,
-                    fontSize = AILauncherType.Callout.fontSize,
-                    fontWeight = if (selected) FontWeight.SemiBold
-                        else FontWeight.Normal,
-                    color = if (selected) AILauncherColors.current.Title
-                        else AILauncherColors.current.Body,
-                    maxLines = 1
+                    text = if (tab == BulbSheetTab.COMMON) {
+                        "固定下来的不会被换掉"
+                    } else {
+                        "长按应用点「AI 应用」就能标记"
+                    },
+                    fontSize = AILauncherType.Caption.fontSize,
+                    color = AILauncherColors.current.Body,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                if (tab == BulbSheetTab.COMMON && insightDotVisible) {
-                    Box(
+                if (tab == BulbSheetTab.COMMON) {
+                    // 大模型建议入口降为底栏金色小字；无 Key 时
+                    // 不出现、只剩说明（原标题行按钮同口径）。
+                    commonEntryText?.let { entry ->
+                        Text(
+                            text = entry,
+                            fontSize = AILauncherType.Caption.fontSize,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AILauncherColors.current.Accent,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .alpha(if (commonEntryEnabled) 1f else 0.45f)
+                                .clickable(enabled = commonEntryEnabled) {
+                                    onCommonEntry()
+                                }
+                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "去应用中心 ›",
+                        fontSize = AILauncherType.Caption.fontSize,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AILauncherColors.current.Accent,
+                        maxLines = 1,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 4.dp, end = 12.dp)
-                            .size(6.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(AILauncherColors.current.Alert)
+                            .clickable { onAiEntry() }
+                            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
                     )
+                }
+            }
+        }
+        if (showTabs) {
+            Spacer(modifier = Modifier.height(8.dp))
+            // 指示器滑动：白色胶囊在轨道内滑到选中段，段文字
+            // 浮在指示器之上；红点钉左段右上角。
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(AILauncherColors.current.Divider)
+                    .padding(4.dp)
+                    .selectableGroup()
+            ) {
+                val segmentWidth = maxWidth / 2
+                val indicatorOffset by animateDpAsState(
+                    targetValue = if (selectedTab == BulbSheetTab.AI) {
+                        segmentWidth
+                    } else {
+                        0.dp
+                    },
+                    animationSpec = tween(200),
+                    label = "bulbSheetTabIndicator"
+                )
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .width(segmentWidth)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(AILauncherColors.current.Card)
+                )
+                Row(modifier = Modifier.fillMaxSize()) {
+                    listOf(
+                        BulbSheetTab.COMMON to "常用应用",
+                        BulbSheetTab.AI to "AI 应用"
+                    ).forEach { (tab, label) ->
+                        val selected = tab == selectedTab
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(50))
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Tab
+                                ) { onSelect(tab) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = AILauncherType.Callout.fontSize,
+                                fontWeight = if (selected) FontWeight.SemiBold
+                                    else FontWeight.Normal,
+                                color = if (selected) {
+                                    AILauncherColors.current.Title
+                                } else {
+                                    AILauncherColors.current.Body
+                                },
+                                maxLines = 1
+                            )
+                            if (tab == BulbSheetTab.COMMON && insightDotVisible) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 4.dp, end = 12.dp)
+                                        .size(6.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(AILauncherColors.current.Alert)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1754,104 +1844,11 @@ private fun BulbSheetTabs(
 }
 
 /**
- * 灯泡页标题行（两页对仗）：40dp 图形位 + 两行标题 17sp +
- * 右侧同尺寸两行胶囊按钮 120×64 描边浅底；按钮文案为 null
- * 时按钮位留空保对仗（常用页无大模型 Key）。
- *
- * 尺寸按 411dp 宽算（Bob 2026-12-17 真机标题先被省略号遮住、
- * 后折成三行「页」孤字）：内容宽 411−24×2=363，图形 40+
- * 间距 12×2+按钮 120 后标题区剩 179dp。标题讲这里是什么、
- * 对用户有什么用（Bob 2026-12-17 定，不讲状态/怎么识别）：
- * AI 页「AI 应用都在这儿 / 左滑随手打开」、常用页「常用应用
- * 在这儿 / 按习惯排好了」，每行 ≤7 个全角字宽，17sp 最长行
- * 约 121dp、字体 1.3 约 157dp，两行放得下；按钮最长行 5 字
- * 14sp、字体 1.3 约 91dp，120−内边距 16=104 放得下。
- * 标题下方不再设副文说明段（与底部说明重叠，Bob 定删），
- * 标题行后 16dp 直接接列表，两页同位。
- */
-@Composable
-private fun BulbSheetHeader(
-    title: String,
-    buttonText: String?,
-    buttonEnabled: Boolean,
-    onButtonClick: () -> Unit,
-    graphic: @Composable () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 24.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier.size(40.dp),
-            contentAlignment = Alignment.Center
-        ) { graphic() }
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = title,
-            fontSize = AILauncherType.Headline.fontSize,
-            lineHeight = AILauncherType.Headline.lineHeight,
-            fontWeight = FontWeight.Bold,
-            color = AILauncherColors.current.Title,
-            modifier = Modifier.weight(1f)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        if (buttonText != null) {
-            Box(
-                modifier = Modifier
-                    .width(120.dp)
-                    .heightIn(min = 64.dp)
-                    .alpha(if (buttonEnabled) 1f else 0.45f)
-                    .clip(RoundedCornerShape(50))
-                    .border(
-                        1.dp,
-                        AILauncherColors.current.Divider,
-                        RoundedCornerShape(50)
-                    )
-                    .clickable(enabled = buttonEnabled) { onButtonClick() }
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = buttonText,
-                    fontSize = AILauncherType.Callout.fontSize,
-                    lineHeight = AILauncherType.Callout.lineHeight,
-                    color = AILauncherColors.current.Title,
-                    maxLines = 2,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-            }
-        } else {
-            Spacer(modifier = Modifier.width(120.dp).height(64.dp))
-        }
-    }
-}
-
-/** 灯泡页底部说明（两页对仗）：分隔线 + 两行 14sp 同位。 */
-@Composable
-private fun BulbSheetBottomNote(
-    text: androidx.compose.ui.text.AnnotatedString
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        androidx.compose.material3.HorizontalDivider(
-            color = AILauncherColors.current.Divider
-        )
-        Text(
-            text = text,
-            fontSize = AILauncherType.Callout.fontSize,
-            lineHeight = AILauncherType.Callout.lineHeight,
-            color = AILauncherColors.current.Body,
-            maxLines = 2,
-            modifier = Modifier.padding(vertical = 16.dp)
-        )
-    }
-}
-
-/**
  * AI 应用列表行（与常用应用行同规格：行高 72dp、图标 44dp、
- * 名+一行小字、分隔线、右侧文字动作）。点行打开应用并关页；
- * 取消标记原位变灰 +「已取消」chip + 撤销，关页后消失。
+ * 名+一行小字、分隔线、右侧图标开关）。点行打开应用并关页；
+ * 右侧小灯泡开关与菜单标记同形：金点亮=已标记，点按取消
+ * 标记、整行变灰、灯泡变灰描边，再点恢复（撤销），关页后
+ * 取消的行消失。
  */
 @Composable
 private fun AiSheetAppRow(
@@ -1867,70 +1864,70 @@ private fun AiSheetAppRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(72.dp)
-                .alpha(if (cancelled) 0.45f else 1f)
                 .clickable(enabled = !cancelled) { onLaunch() },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIconImage(
-                drawable = app.icon,
-                contentDescription = null,
+            Row(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = app.label.toString(),
-                    fontSize = AILauncherType.Callout.fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AILauncherColors.current.Title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    .weight(1f)
+                    .alpha(if (cancelled) 0.45f else 1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppIconImage(
+                    drawable = app.icon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
                 )
-                Text(
-                    text = sourceText,
-                    fontSize = AILauncherType.Caption.fontSize,
-                    color = AILauncherColors.current.Hint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (cancelled) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .background(
-                                AILauncherColors.current.AccentSoft,
-                                RoundedCornerShape(50)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "已取消",
-                            fontSize = AILauncherType.Caption.fontSize,
-                            color = AILauncherColors.current.Title
-                        )
-                    }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
                     Text(
-                        text = "撤销",
+                        text = app.label.toString(),
                         fontSize = AILauncherType.Callout.fontSize,
+                        fontWeight = FontWeight.SemiBold,
                         color = AILauncherColors.current.Title,
-                        modifier = Modifier
-                            .clickable { onUndoCancel() }
-                            .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (cancelled) "已取消标记" else sourceText,
+                        fontSize = AILauncherType.Caption.fontSize,
+                        color = AILauncherColors.current.Hint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-            } else {
-                Text(
-                    text = "取消标记",
-                    fontSize = AILauncherType.Callout.fontSize,
-                    color = AILauncherColors.current.Title,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clickable { onCancelMark() }
-                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
-                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable {
+                        if (cancelled) onUndoCancel() else onCancelMark()
+                    }
+                    .semantics {
+                        contentDescription = if (cancelled) {
+                            "恢复 AI 应用标记"
+                        } else {
+                            "取消 AI 应用标记"
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (cancelled) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lightbulb,
+                        contentDescription = null,
+                        tint = AILauncherColors.current.Hint,
+                        modifier = Modifier.size(24.dp)
+                    )
+                } else {
+                    DockBulb(
+                        aiProgress = 1f,
+                        insightUnread = false,
+                        iconSize = 24.dp
+                    )
+                }
             }
         }
         androidx.compose.material3.HorizontalDivider(
@@ -1940,14 +1937,20 @@ private fun AiSheetAppRow(
 }
 
 /**
- * 说明页应用行（v6 稿子）：左侧图标 + 应用名 + 一行灰字（有建议的行写
- * 建议理由、没建议的行写 dockReason），右侧是该应用的建议动作；
- * 没建议的应用右侧留空。采纳/撤销/知道了的行为、7 天内可撤销、
- * 反馈 JSONL 全都不动（走 DockSuggestionStore 原有方法）。
+ * 常用应用行：左侧图标 + 应用名 + 一行灰字（有建议的行写建议
+ * 理由、没建议的行写 dockReason），右侧图钉开关（与 AI 页小
+ * 灯泡对仗：金实心=已固定、灰描边=未固定，点按固定/取消
+ * 固定，走 UiPrefs.setDockPinned 原有固定逻辑）。
+ * 建议动作映射（不丢功能）：待采纳的固定/取消固定建议不再
+ * 出文字动作——点图钉完成对应固定动作即采纳（markApplied，
+ * 反馈 JSONL 照旧）；习惯提醒「知道了」、已采纳 chip+「撤销」
+ * 保留文字，排在图钉左侧。7 天内可撤销口径不动。
  */
 @Composable
 private fun WhySheetAppRow(
     app: AppInfo,
+    pinned: Boolean,
+    onTogglePin: () -> Unit,
     secondLine: String,
     suggestion: DockSuggestion?,
     store: DockSuggestionStore
@@ -1956,7 +1959,50 @@ private fun WhySheetAppRow(
         title = app.label.toString(),
         secondLine = secondLine,
         suggestion = suggestion,
-        store = store
+        store = store,
+        pinToggle = {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clickable {
+                        val action = rowSuggestionAction(suggestion)
+                        if (suggestion != null && (
+                                (action == RowSuggestionAction.PIN_ADOPT && !pinned) ||
+                                    (action == RowSuggestionAction.UNPIN_ADOPT && pinned)
+                                )
+                        ) {
+                            // 点图钉即采纳固定/取消固定建议：
+                            // markApplied 内部完成固定动作+记反馈。
+                            store.markApplied(suggestion)
+                        } else {
+                            onTogglePin()
+                        }
+                    }
+                    .semantics {
+                        contentDescription = if (pinned) {
+                            "取消固定"
+                        } else {
+                            "固定到程序坞上"
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (pinned) {
+                        Icons.Filled.PushPin
+                    } else {
+                        Icons.Outlined.PushPin
+                    },
+                    contentDescription = null,
+                    tint = if (pinned) {
+                        AILauncherColors.current.Accent
+                    } else {
+                        AILauncherColors.current.Hint
+                    },
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
     ) {
         AppIconImage(
             drawable = app.icon,
@@ -1968,13 +2014,15 @@ private fun WhySheetAppRow(
     }
 }
 
-/** 建议行共用布局（应用行与兜底行）：左侧图标槽 + 标题/第二行 + 右侧动作。 */
+/** 建议行共用布局（应用行与兜底行）：左侧图标槽 + 标题/第二行 +
+ * 右侧建议文字动作（习惯提醒/已采纳撤销）+ 图钉开关（仅应用行）。 */
 @Composable
 private fun SuggestionRowLayout(
     title: String,
     secondLine: String,
     suggestion: DockSuggestion?,
     store: DockSuggestionStore,
+    pinToggle: (@Composable () -> Unit)? = null,
     icon: @Composable () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -2006,8 +2054,10 @@ private fun SuggestionRowLayout(
             }
             SuggestionRowAction(
                 suggestion = suggestion,
-                store = store
+                store = store,
+                hasPinToggle = pinToggle != null
             )
+            pinToggle?.invoke()
         }
         androidx.compose.material3.HorizontalDivider(
             color = AILauncherColors.current.Divider
@@ -2052,22 +2102,35 @@ private fun SuggestionFallbackRow(
 }
 
 /**
- * 行右侧建议动作（应用行与兜底行共用）：待采纳/习惯提醒是文字
- * 动作（文案直接写动作，与 AI 页「取消标记」同规格）；已采纳
- * 是浅金 chip「✓ 已采纳」+ 文字动作「撤销」；无建议不渲染。
- * 待采纳的固定/取消固定没有「知道了」按钮（按 v6 稿子）：用户不采纳
- * 就留着，下一次分析刷新时替换。
+ * 行右侧建议文字动作（应用行与兜底行共用）：只剩习惯提醒
+ * 「知道了」与已采纳浅金 chip「✓ 已采纳」+「撤销」；待采纳
+ * 的固定/取消固定建议由应用行图钉开关采纳（兜底行无图钉，
+ * 保留文字动作采纳，见下）；无建议不渲染。用户不采纳就
+ * 留着，下一次分析刷新时替换。
  */
 @Composable
 private fun SuggestionRowAction(
     suggestion: DockSuggestion?,
-    store: DockSuggestionStore
+    store: DockSuggestionStore,
+    hasPinToggle: Boolean = false
 ) {
     val s = suggestion ?: return
     when (rowSuggestionAction(s)) {
         RowSuggestionAction.NONE -> Unit
+        // 应用行有图钉开关时，固定/取消固定建议点图钉即采纳，
+        // 不再出文字动作；兜底行无图钉，保留文字动作。
         RowSuggestionAction.PIN_ADOPT,
-        RowSuggestionAction.UNPIN_ADOPT,
+        RowSuggestionAction.UNPIN_ADOPT -> if (!hasPinToggle) {
+            Text(
+                text = rowAdoptButtonText(s.kind),
+                fontSize = AILauncherType.Callout.fontSize,
+                color = AILauncherColors.current.Title,
+                maxLines = 1,
+                modifier = Modifier
+                    .clickable { store.markApplied(s) }
+                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
+            )
+        }
         RowSuggestionAction.OBSERVE_ACK -> {
             // 文字动作（评审定版）：金色只留已采纳浅金底，
             // 待采纳/知道了与 AI 页「取消标记」同规格文字动作。

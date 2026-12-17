@@ -119,37 +119,33 @@ class DockSuggestionsSectionTest {
         }
     }
 
-    // ---------- v6：标题行按钮文案（分析前 / 分析中 / 分析后） ----------
+    // ---------- 一体底栏入口文案（2026-12-17 简化） ----------
 
     @Test
-    fun `title button says what you get before any analysis`() {
+    fun `bottom entry hidden without llm key`() {
         assertEquals(
-            "看看固定哪个、拿下哪个",
-            suggestionTitleButtonText(analyzing = false, hasSuggestions = false)
+            null,
+            bulbBottomEntryText(hasLlmKey = false, analyzing = false, hasSuggestions = false)
+        )
+        assertEquals(
+            null,
+            bulbBottomEntryText(hasLlmKey = false, analyzing = true, hasSuggestions = true)
         )
     }
 
     @Test
-    fun `title button keeps in-progress text while analyzing`() {
+    fun `bottom entry states with llm key`() {
+        assertEquals(
+            "看看固定哪个 ›",
+            bulbBottomEntryText(hasLlmKey = true, analyzing = false, hasSuggestions = false)
+        )
+        assertEquals(
+            "再分析一次 ›",
+            bulbBottomEntryText(hasLlmKey = true, analyzing = false, hasSuggestions = true)
+        )
         assertEquals(
             "正在分析，稍等一下",
-            suggestionTitleButtonText(analyzing = true, hasSuggestions = false)
-        )
-    }
-
-    @Test
-    fun `title button becomes re-analyze once suggestions are showing`() {
-        assertEquals(
-            "再分析一次",
-            suggestionTitleButtonText(analyzing = false, hasSuggestions = true)
-        )
-    }
-
-    @Test
-    fun `title button in-progress wins over re-analyze`() {
-        assertEquals(
-            "正在分析，稍等一下",
-            suggestionTitleButtonText(analyzing = true, hasSuggestions = true)
+            bulbBottomEntryText(hasLlmKey = true, analyzing = true, hasSuggestions = true)
         )
     }
 
