@@ -451,12 +451,8 @@ object CapabilityRegistry {
         }
     }
 
+    /** 包名 → 显示标签，读不到回落包名（与 SmartCardActions 共用一份实现）。 */
     private fun appLabel(context: Context, packageName: String): String =
-        try {
-            val pm = context.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-        } catch (_: Exception) {
-            packageName
-        }
+        SmartCardActions.appLabel(context, packageName) ?: packageName
 
 }
