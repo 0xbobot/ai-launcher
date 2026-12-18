@@ -46,7 +46,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -115,7 +114,6 @@ import kotlinx.coroutines.launch
 import com.bobot.ailauncher.data.AppInfo
 import com.bobot.ailauncher.data.CustomCategories
 import com.bobot.ailauncher.data.AiAssistPackages
-import com.bobot.ailauncher.data.AI_MAPPING_IN
 import com.bobot.ailauncher.data.AI_MAPPING_OUT
 import com.bobot.ailauncher.data.aiAppSourceLabel
 import com.bobot.ailauncher.data.aiPageVisible
@@ -138,7 +136,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api

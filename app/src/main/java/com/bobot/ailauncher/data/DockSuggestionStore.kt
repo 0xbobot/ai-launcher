@@ -165,41 +165,6 @@ class DockSuggestionStore(private val context: Context) {
         refreshUiState()
     }
 
-    /** 撤销（7 天内）：固定位反向改回，状态回 NEW（可再次采纳/忽略）。 */
-    fun undoApplied(suggestion: DockSuggestion) {
-        when (suggestion.kind) {
-            SuggestionKind.PIN -> {
-                val cur = UiPrefs.getDockPinned(context)
-                if (suggestion.action.pkg in cur) {
-                    UiPrefs.setDockPinned(context, cur - suggestion.action.pkg)
-                }
-            }
-            SuggestionKind.UNPIN -> {
-                val cur = UiPrefs.getDockPinned(context)
-                if (suggestion.action.pkg !in cur) {
-                    UiPrefs.setDockPinned(context, cur + suggestion.action.pkg)
-                }
-            }
-            SuggestionKind.OBSERVE -> Unit
-        }
-        val list = loadLastResult() ?: emptyList()
-        val updated = list.map {
-            if (it.dedupeKey == suggestion.dedupeKey) {
-                it.copy(state = SuggestionState.NEW, appliedAtMs = 0L)
-            } else {
-                it
-            }
-        }
-        val applied = loadApplied().toMutableMap()
-        applied.remove(suggestion.dedupeKey)
-        prefs.edit()
-            .putString(KEY_LAST_RESULT, suggestionsJson(updated))
-            .putString(KEY_APPLIED, appliedJson(applied))
-            .putStringSet(KEY_SUPPRESSED_KEYS, currentSuppressedKeys() - suppressionFor(suggestion))
-            .apply()
-        refreshUiState()
-    }
-
     // ---------- 内部 ----------
 
     private data class AppliedRecord(val kind: String, val pkg: String, val appliedAtMs: Long)
