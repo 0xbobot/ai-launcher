@@ -71,6 +71,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,6 +110,17 @@ import com.bobot.ailauncher.data.LlmConfig
 import com.bobot.ailauncher.data.SuggestionKind
 import com.bobot.ailauncher.data.SuggestionState
 import com.bobot.ailauncher.data.analyzeSuggestions
+import com.bobot.ailauncher.data.AiMarkSuggestion
+import com.bobot.ailauncher.data.AiSuggestIgnoreStore
+import com.bobot.ailauncher.data.AiSuggestOutcome
+import com.bobot.ailauncher.data.aiLlmCandidates
+import com.bobot.ailauncher.data.aiRuleSuggestions
+import com.bobot.ailauncher.data.analyzeAiMarkSuggestions
+import com.bobot.ailauncher.data.buildSnapshot
+import com.bobot.ailauncher.data.commonRuleSuggestions
+import com.bobot.ailauncher.data.mergeCommonSuggestions
+import com.bobot.ailauncher.data.snapshotFromPayloadJson
+import com.bobot.ailauncher.data.visibleAiSuggestions
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -272,20 +284,30 @@ fun analysisFailureText(failure: AnalysisFailure): String = when (failure) {
 }
 
 /**
- * 说明行常用页金色入口文案（纯函数，JVM 单测锁死）：建议
- * 按钮降为标题下说明行右端小字；无大模型 Key 时返回
- * null、入口不出现只剩说明。分析中不可点（调用方置灰）。
+ * 说明行金色入口文案（纯函数，JVM 单测锁死）：两页统一
+ * 「智能整理建议 ›」同名同位，入口常在（无 Key 也在，
+ * 规则建议照常给）；展开态「收起建议」。点开在说明行
+ * 下方页内展开建议区、再点收起，列表下移不跳走。
  */
-fun bulbBottomEntryText(
-    hasLlmKey: Boolean,
-    analyzing: Boolean,
-    hasSuggestions: Boolean
-): String? = when {
-    !hasLlmKey -> null
-    analyzing -> "正在分析，稍等一下"
-    hasSuggestions -> "再分析一次 ›"
-    else -> "看看固定哪个 ›"
-}
+fun smartSuggestEntryText(expanded: Boolean): String =
+    if (expanded) "收起建议" else "智能整理建议 ›"
+
+/** 建议区右上角来源小字（纯函数）：无 Key 只讲本机规则，
+ * 有 Key 讲规则 + 大模型，分析中讲正在补充。 */
+fun smartSuggestSourceTag(hasLlmKey: Boolean, analyzing: Boolean): String =
+    when {
+        analyzing -> "大模型正在补充…"
+        hasLlmKey -> "规则 + 大模型"
+        else -> "本机规则"
+    }
+
+/** 建议区空态一句（纯函数）：无建议展开不空白。 */
+fun smartSuggestEmptyText(aiTab: Boolean): String =
+    if (aiTab) "暂时没发现漏掉的 AI 应用" else "暂时没什么要整理的，排得挺好"
+
+/** 无 Key 时建议区底部一行说明（纯函数）：配大模型更好，
+ * 旁边「去设置 ›」入口（调用方渲染）。 */
+const val SMART_SUGGEST_NO_KEY_HINT = "配上大模型，建议会更懂你的习惯"
 
 /**
  * 底部 tab 悬浮胶囊几何（Bob 2026-12-17 选 B 只留 tab
@@ -1400,7 +1422,6 @@ fun PullUpDock(
             // 打开那一刻定，页内取消标记只变灰+撤销、不当场消失。
             val sheetAiApps = remember { aiApps }
             val sheetAiTabVisible = remember { aiPageShown }
-            val sheetMapping = remember { CustomCategories.getMapping(context) }
             // 来源三档要分名单/助手意图，助手集同样打开时快照。
             val sheetAssistPackages = remember { AiAssistPackages.get(context) }
             val sheetInsightTail = remember { insightTail }
@@ -1483,9 +1504,13 @@ fun PullUpDock(
             val cancelledAi = remember {
                 mutableStateMapOf<String, String?>()
             }
-            // 建议态（说明页打开时建一次，关页即丢）：提到 tab
-            // 条件之上，切走切回建议态/分析中/状态行全保留。
-            // 无 Key 时建议 UI 静默不出现，行映射按无建议算。
+            // 智能整理建议态（说明页打开时建一次，关页即丢）：
+            // 提到 tab 条件之上，切走切回展开态/分析中/状态行
+            // 全保留。入口常在（无 Key 也在）：常用页规则建议
+            // 本机即时给，有 Key 点开自动大模型分析补充（复用
+            // DockSuggestions 流程/状态，不再单独「再分析
+            // 一次」）；AI 页规则建议即时给，有 Key 点开自动
+            // 大模型补充判断。两页建议默认收起。
             val top10Pkgs = top10.map { it.packageName }
             val suggestionStore = remember {
                 DockSuggestionStore(context.applicationContext)
@@ -1495,19 +1520,61 @@ fun PullUpDock(
             var hasLlmKey by remember { mutableStateOf(false) }
             var analyzing by remember { mutableStateOf(false) }
             var suggestionStatus by remember { mutableStateOf<String?>(null) }
+            var commonSuggestExpanded by remember { mutableStateOf(false) }
+            var aiSuggestExpanded by remember { mutableStateOf(false) }
+            var commonRuleList by remember {
+                mutableStateOf<List<DockSuggestion>>(emptyList())
+            }
+            var commonAnalyzedOnce by remember { mutableStateOf(false) }
+            var aiLlmList by remember {
+                mutableStateOf<List<AiMarkSuggestion>>(emptyList())
+            }
+            var aiAnalyzing by remember { mutableStateOf(false) }
+            var aiSuggestionStatus by remember { mutableStateOf<String?>(null) }
+            var aiAnalyzedOnce by remember { mutableStateOf(false) }
+            var aiIgnoredPkgs by remember { mutableStateOf<Set<String>>(emptySet()) }
+            // 页内采纳进 AI 列表的应用（打开时快照之外即时补行，
+            // 采纳即进列表、不跳走；关页后按 mapping 自然呈现）。
+            val adoptedAiPkgs = remember { mutableStateListOf<String>() }
             LaunchedEffect(Unit) {
                 suggestionStore.refreshUiState()
                 hasLlmKey = withContext(Dispatchers.IO) {
                     LlmConfig.hasKey(context.applicationContext)
                 }
+                aiIgnoredPkgs = withContext(Dispatchers.IO) {
+                    AiSuggestIgnoreStore.ignored(context.applicationContext)
+                }
             }
-            val visibleSuggestions =
+            // 大模型建议无 Key 不呈现（旧结果不冒充现行判断）；
+            // 规则建议无 Key 照常给。合并去重见 mergeCommonSuggestions。
+            val llmSuggestions =
                 if (hasLlmKey) suggestionsUi.suggestions else emptyList()
-            val hasSuggestions = visibleSuggestions.isNotEmpty()
-            val (rowSuggestions, unmappedSuggestions) = remember(
-                visibleSuggestions, top10Pkgs
-            ) {
+            val visibleSuggestions = remember(llmSuggestions, commonRuleList) {
+                mergeCommonSuggestions(llmSuggestions, commonRuleList)
+            }
+            // 图钉光晕采纳语义保留：待采纳固定建议映射回应用行。
+            val (rowSuggestions, _) = remember(visibleSuggestions, top10Pkgs) {
                 splitSuggestionsForRows(visibleSuggestions, top10Pkgs)
+            }
+            val refreshCommonRules: () -> Unit = {
+                suggestionScope.launch {
+                    commonRuleList = withContext(Dispatchers.IO) {
+                        val snap = buildSnapshot(context, allApps, top10Pkgs)
+                        val prevSnap = suggestionStore.lastPayload
+                            ?.let { snapshotFromPayloadJson(it) }
+                        commonRuleSuggestions(
+                            snap = snap,
+                            prevSnap = prevSnap,
+                            prevTop10 = prevSnap?.top10,
+                            mutedKinds = suggestionStore.mutedKinds(),
+                            suppressedPinPkgs =
+                                suggestionStore.suppressedPinPkgs(),
+                            suppressedUnpinPkgs =
+                                suggestionStore.suppressedUnpinPkgs(),
+                            ignoredKeys = suggestionStore.ignoredKeys(),
+                        )
+                    }
+                }
             }
             val runAnalysis: () -> Unit = {
                 suggestionScope.launch {
@@ -1529,6 +1596,88 @@ fun PullUpDock(
                         }
                         is AnalysisOutcome.Failed ->
                             suggestionStatus = analysisFailureText(outcome.failure)
+                    }
+                }
+            }
+            val toggleCommonSuggest: () -> Unit = {
+                commonSuggestExpanded = !commonSuggestExpanded
+                if (commonSuggestExpanded) {
+                    refreshCommonRules()
+                    // 有 Key 点开自动大模型补充（本页打开只自动
+                    // 一次；候选未变时流程内走缓存不重复调用）。
+                    if (hasLlmKey && !commonAnalyzedOnce) {
+                        commonAnalyzedOnce = true
+                        runAnalysis()
+                    }
+                }
+            }
+            // AI 页建议：规则即时算（live mapping，页内取消标记
+            // 的行排除在外、不当场反推）；大模型点开自动补一次。
+            val liveAiMapping = remember(aiMappingTick) {
+                CustomCategories.getMapping(context)
+            }
+            val aiAppsForSuggest = remember(allApps) {
+                allApps.map { it.packageName to it.label.toString() }
+            }
+            val alreadyAiPkgs = remember(
+                liveAiMapping, aiAppsForSuggest, sheetAssistPackages
+            ) {
+                aiAppsForSuggest.map { it.first }.filter {
+                    isAiApp(it, liveAiMapping, sheetAssistPackages)
+                }.toSet()
+            }
+            val aiRuleList = remember(
+                aiAppsForSuggest, liveAiMapping, sheetAssistPackages,
+                aiIgnoredPkgs, cancelledAi.size
+            ) {
+                aiRuleSuggestions(
+                    apps = aiAppsForSuggest,
+                    mapping = liveAiMapping,
+                    assistPackages = sheetAssistPackages,
+                    ignoredPkgs = aiIgnoredPkgs + cancelledAi.keys,
+                )
+            }
+            val visibleAiList = remember(
+                aiRuleList, aiLlmList, aiIgnoredPkgs, alreadyAiPkgs
+            ) {
+                visibleAiSuggestions(
+                    rule = aiRuleList,
+                    llm = aiLlmList,
+                    ignoredPkgs = aiIgnoredPkgs,
+                    alreadyAiPkgs = alreadyAiPkgs,
+                )
+            }
+            val toggleAiSuggest: () -> Unit = {
+                aiSuggestExpanded = !aiSuggestExpanded
+                if (aiSuggestExpanded && hasLlmKey && !aiAnalyzedOnce) {
+                    aiAnalyzedOnce = true
+                    aiAnalyzing = true
+                    aiSuggestionStatus = null
+                    val candidates = aiLlmCandidates(
+                        apps = aiAppsForSuggest,
+                        mapping = liveAiMapping,
+                        assistPackages = sheetAssistPackages,
+                        ignoredPkgs = aiIgnoredPkgs,
+                    )
+                    suggestionScope.launch {
+                        val outcome = analyzeAiMarkSuggestions(
+                            context = context,
+                            candidates = candidates,
+                            ignoredPkgs = aiIgnoredPkgs,
+                            alreadyAiPkgs = alreadyAiPkgs,
+                        )
+                        aiAnalyzing = false
+                        when (outcome) {
+                            AiSuggestOutcome.NoCandidates ->
+                                aiSuggestionStatus = null
+                            is AiSuggestOutcome.Ready -> {
+                                aiLlmList = outcome.suggestions
+                                aiSuggestionStatus = null
+                            }
+                            is AiSuggestOutcome.Failed ->
+                                aiSuggestionStatus =
+                                    analysisFailureText(outcome.failure)
+                        }
                     }
                 }
             }
@@ -1578,27 +1727,65 @@ fun PullUpDock(
                                     BulbSheetOneLineTitle("常用应用在这儿，按习惯排好了")
                                     BulbSheetNoteLine(
                                         note = "固定下来的不会被换掉",
-                                        entryText = bulbBottomEntryText(
-                                            hasLlmKey, analyzing, hasSuggestions
+                                        entryText = smartSuggestEntryText(
+                                            commonSuggestExpanded
                                         ),
-                                        entryEnabled = !analyzing,
-                                        onEntry = runAnalysis
+                                        entryEnabled = true,
+                                        onEntry = toggleCommonSuggest
                                     )
-                                    if (hasLlmKey) {
-                                        suggestionStatus?.let { status ->
-                                            Text(
-                                                text = status,
-                                                fontSize = AILauncherType.Callout.fontSize,
-                                                color = AILauncherColors.current.Title,
-                                                modifier = Modifier.padding(bottom = 8.dp)
-                                            )
-                                        }
-                                    }
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
                                             .verticalScroll(commonScrollState)
                                     ) {
+                                        // 智能整理建议区：说明行下方
+                                        // 页内展开，列表下移不跳走；
+                                        // 默认收起，列表仍是主角。
+                                        if (commonSuggestExpanded) {
+                                            SmartSuggestSection(
+                                                hasLlmKey = hasLlmKey,
+                                                analyzing = analyzing,
+                                                status = suggestionStatus,
+                                                emptyText =
+                                                    smartSuggestEmptyText(false),
+                                                isEmpty =
+                                                    visibleSuggestions.isEmpty(),
+                                                onOpenSettings = {
+                                                    showWhySheet = false
+                                                    onOpenSettings()
+                                                }
+                                            ) {
+                                                visibleSuggestions.forEach { s ->
+                                                    CommonSuggestRow(
+                                                        suggestion = s,
+                                                        app = allApps.find {
+                                                            it.packageName ==
+                                                                s.action.pkg
+                                                        },
+                                                        onAdopt = {
+                                                            suggestionStore
+                                                                .markApplied(s)
+                                                            commonRuleList =
+                                                                commonRuleList
+                                                                    .filterNot {
+                                                                        it.dedupeKey ==
+                                                                            s.dedupeKey
+                                                                    }
+                                                        },
+                                                        onIgnore = {
+                                                            suggestionStore
+                                                                .markDismissed(s)
+                                                            commonRuleList =
+                                                                commonRuleList
+                                                                    .filterNot {
+                                                                        it.dedupeKey ==
+                                                                            s.dedupeKey
+                                                                    }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
                                         top10.forEach { app ->
                                             val reason = AppUsageTracker.dockReason(
                                                 pinned = app.packageName in pinnedPkgs,
@@ -1630,24 +1817,12 @@ fun PullUpDock(
                                                         }
                                                     )
                                                 },
-                                                secondLine = rowSecondLine(
-                                                    rowSuggestions[app.packageName],
-                                                    reason
-                                                ),
+                                                // 建议理由只在建议区呈现
+                                                // （同一信息只在一处）；
+                                                // 行里留 dockReason，
+                                                // 图钉光晕保留采纳语义。
+                                                secondLine = reason,
                                                 suggestion = rowSuggestions[app.packageName],
-                                                store = suggestionStore
-                                            )
-                                        }
-                                        // 兜底行：没落到任何应用行的建议，保证每条都看得见。
-                                        unmappedSuggestions.forEach { suggestion ->
-                                            val pkgApp = suggestion.action.pkg
-                                                .takeIf { it.isNotEmpty() }
-                                                ?.let { pkg ->
-                                                    allApps.find { it.packageName == pkg }
-                                                }
-                                            SuggestionFallbackRow(
-                                                suggestion = suggestion,
-                                                app = pkgApp,
                                                 store = suggestionStore
                                             )
                                         }
@@ -1664,25 +1839,97 @@ fun PullUpDock(
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     BulbSheetOneLineTitle("AI 应用都在这儿，左滑随手打开")
                                     BulbSheetNoteLine(
-                                        note = "长按应用点「AI 应用」就能标记",
-                                        entryText = "去应用中心 ›",
+                                        note = "建议采纳后左滑就能打开",
+                                        entryText = smartSuggestEntryText(
+                                            aiSuggestExpanded
+                                        ),
                                         entryEnabled = true,
-                                        onEntry = {
-                                            showWhySheet = false
-                                            onStateChangeState.value(DockState.D3)
-                                        }
+                                        onEntry = toggleAiSuggest
                                     )
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
                                             .verticalScroll(aiScrollState)
                                     ) {
-                                        sheetAiApps.forEach { app ->
+                                        // 智能整理建议区（与常用页
+                                        // 同构对仗）：页内展开、
+                                        // 列表下移，采纳即标记
+                                        // 进下方列表，不跳走。
+                                        if (aiSuggestExpanded) {
+                                            SmartSuggestSection(
+                                                hasLlmKey = hasLlmKey,
+                                                analyzing = aiAnalyzing,
+                                                status = aiSuggestionStatus,
+                                                emptyText =
+                                                    smartSuggestEmptyText(true),
+                                                isEmpty = visibleAiList.isEmpty(),
+                                                onOpenSettings = {
+                                                    showWhySheet = false
+                                                    onOpenSettings()
+                                                }
+                                            ) {
+                                                visibleAiList.forEach { s ->
+                                                    AiSuggestRow(
+                                                        suggestion = s,
+                                                        app = allApps.find {
+                                                            it.packageName == s.pkg
+                                                        },
+                                                        onAdopt = {
+                                                            CustomCategories
+                                                                .setMapping(
+                                                                    context,
+                                                                    s.pkg,
+                                                                    AI_MAPPING_IN
+                                                                )
+                                                            if (s.pkg !in
+                                                                adoptedAiPkgs
+                                                            ) {
+                                                                adoptedAiPkgs
+                                                                    .add(s.pkg)
+                                                            }
+                                                            aiLlmList =
+                                                                aiLlmList
+                                                                    .filterNot {
+                                                                        it.pkg ==
+                                                                            s.pkg
+                                                                    }
+                                                        },
+                                                        onIgnore = {
+                                                            AiSuggestIgnoreStore
+                                                                .ignore(
+                                                                    context
+                                                                        .applicationContext,
+                                                                    s.pkg
+                                                                )
+                                                            aiIgnoredPkgs =
+                                                                aiIgnoredPkgs +
+                                                                    s.pkg
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        // 打开时快照 + 页内采纳补行
+                                        // （采纳即进列表）；来源
+                                        // 文案按 live mapping 算，
+                                        // 采纳行显示「你标记的」。
+                                        val sheetAiRows = sheetAiApps +
+                                            adoptedAiPkgs.mapNotNull { pkg ->
+                                                allApps.find {
+                                                    it.packageName == pkg
+                                                }?.takeIf { app ->
+                                                    sheetAiApps.none {
+                                                        it.packageName ==
+                                                            app.packageName
+                                                    }
+                                                }
+                                            }
+                                        sheetAiRows.forEach { app ->
                                             AiSheetAppRow(
                                                 app = app,
                                                 sourceText = aiAppSourceLabel(
                                                     app.packageName,
-                                                    sheetMapping,
+                                                    liveAiMapping,
                                                     sheetAssistPackages
                                                 ).orEmpty(),
                                                 cancelled = app.packageName in cancelledAi,
@@ -1692,7 +1939,7 @@ fun PullUpDock(
                                                 },
                                                 onCancelMark = {
                                                     cancelledAi[app.packageName] =
-                                                        sheetMapping[app.packageName]
+                                                        liveAiMapping[app.packageName]
                                                     CustomCategories.setMapping(
                                                         context,
                                                         app.packageName,
@@ -1821,16 +2068,17 @@ const val BULB_NOTE_ROW_HEIGHT_DP = 48
 /**
  * 灯泡页说明行（Bob 2026-12-17 选 B 只留 tab 浮动）：
  * 说明从底部上移到标题下方一行小字，左说明、右金色入口；
- * 两页同位同高，标题区两行小字对仗。入口无 Key 时不
- * 出现（常用页），只剩说明。
+ * 两页同位同高，标题区两行小字对仗。右入口两页统一
+ * 「智能整理建议 ›」常在（无 Key 也在），展开态
+ * 「收起建议」。
  *
- * 入口完整露出（Bob 2026-12-18 真机「去应用中心被遮挡」）：
+ * 入口完整露出（Bob 2026-12-18 真机入口被遮挡修正）：
  * 入口是独立点按盒（高 48dp、按内容宽测量不被挤），
  * 右端留 2dp 字形余量防箭头贴边裁切，文字右缘与内容
  * 右缘对齐（与标题左缘同一 24dp 边距体系）；左说明
  * weight 占剩余宽、长了省略，永不挤入口。字体 1.3 时
- * 最长入口「正在分析，稍等一下」约 140dp，内容宽约
- * 363dp 放得下，说明自动省略让位。
+ * 入口「智能整理建议 ›」约 110dp，内容宽约 363dp
+ * 放得下，说明自动省略让位。
  */
 @Composable
 private fun BulbSheetNoteLine(
@@ -1872,6 +2120,249 @@ private fun BulbSheetNoteLine(
                     overflow = TextOverflow.Visible
                 )
             }
+        }
+    }
+}
+
+/**
+ * 智能整理建议区（两页同构对仗）：说明行下方页内展开的
+ * 一张弱卡——标题行（「智能整理建议」+ 来源小字）、建议
+ * 行（调用方给）、底部状态/无 Key 说明。默认收起不渲染，
+ * 列表仍是唯一主角；无建议展开给一句空态不空白。间距
+ * 收进 8dp 网格，色彩只用主题 token（金色只留采纳主操作）。
+ */
+@Composable
+private fun SmartSuggestSection(
+    hasLlmKey: Boolean,
+    analyzing: Boolean,
+    status: String?,
+    emptyText: String,
+    isEmpty: Boolean,
+    onOpenSettings: () -> Unit,
+    rows: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(AILauncherColors.current.AccentSoft)
+            .border(1.dp, AILauncherColors.current.Divider, RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "智能整理建议",
+                fontSize = AILauncherType.Callout.fontSize,
+                fontWeight = FontWeight.SemiBold,
+                color = AILauncherColors.current.Title,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = smartSuggestSourceTag(hasLlmKey, analyzing),
+                fontSize = AILauncherType.Caption.fontSize,
+                color = AILauncherColors.current.Hint,
+                maxLines = 1
+            )
+        }
+        if (isEmpty && !analyzing) {
+            Text(
+                text = status ?: emptyText,
+                fontSize = AILauncherType.Callout.fontSize,
+                color = AILauncherColors.current.Body,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+        } else {
+            rows()
+            status?.let {
+                Text(
+                    text = it,
+                    fontSize = AILauncherType.Caption.fontSize,
+                    color = AILauncherColors.current.Body,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            }
+        }
+        if (!hasLlmKey) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 40.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = SMART_SUGGEST_NO_KEY_HINT,
+                    fontSize = AILauncherType.Caption.fontSize,
+                    color = AILauncherColors.current.Body,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .clickable { onOpenSettings() }
+                        .padding(start = 12.dp, end = 2.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Text(
+                        text = "去设置 ›",
+                        fontSize = AILauncherType.Caption.fontSize,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AILauncherColors.current.Accent,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 建议区一行共用布局：图标 + 标题/理由 + 采纳金 pill + 忽略。 */
+@Composable
+private fun SmartSuggestRowLayout(
+    title: String,
+    reason: String,
+    adoptText: String,
+    onAdopt: () -> Unit,
+    onIgnore: () -> Unit,
+    icon: @Composable () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon()
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = AILauncherType.Callout.fontSize,
+                fontWeight = FontWeight.SemiBold,
+                color = AILauncherColors.current.Title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = reason,
+                fontSize = AILauncherType.Caption.fontSize,
+                color = AILauncherColors.current.Hint,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .heightIn(min = 40.dp)
+                .clip(RoundedCornerShape(50))
+                .background(AILauncherColors.current.Accent)
+                .clickable { onAdopt() }
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = adoptText,
+                fontSize = AILauncherType.Callout.fontSize,
+                fontWeight = FontWeight.SemiBold,
+                // 金底深浅主题同色，字固定深墨保对比（白字约 2.3:1 不可读）。
+                color = Color(0xFF1F1D1A), // lint-ok 金底固定墨字
+                maxLines = 1
+            )
+        }
+        Box(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clickable { onIgnore() }
+                .padding(start = 12.dp, end = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "忽略",
+                fontSize = AILauncherType.Callout.fontSize,
+                color = AILauncherColors.current.Body,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** 常用页建议行：固定/取消固定一键采纳，观察类「知道了」。 */
+@Composable
+private fun CommonSuggestRow(
+    suggestion: DockSuggestion,
+    app: AppInfo?,
+    onAdopt: () -> Unit,
+    onIgnore: () -> Unit
+) {
+    SmartSuggestRowLayout(
+        title = cleanSuggestionText(suggestion.title)
+            .ifEmpty { suggestion.title },
+        reason = cleanSuggestionText(suggestion.body),
+        adoptText = if (suggestion.kind == SuggestionKind.OBSERVE) {
+            "知道了"
+        } else {
+            "采纳"
+        },
+        onAdopt = onAdopt,
+        onIgnore = onIgnore
+    ) {
+        if (app != null) {
+            AppIconImage(
+                drawable = app.icon,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Outlined.Lightbulb,
+                contentDescription = null,
+                tint = AILauncherColors.current.Hint,
+                modifier = Modifier.size(40.dp)
+            )
+        }
+    }
+}
+
+/** AI 页建议行：采纳 = 标记进列表，忽略 = 记下不再推。 */
+@Composable
+private fun AiSuggestRow(
+    suggestion: AiMarkSuggestion,
+    app: AppInfo?,
+    onAdopt: () -> Unit,
+    onIgnore: () -> Unit
+) {
+    SmartSuggestRowLayout(
+        title = "标记${suggestion.label}",
+        reason = suggestion.reason,
+        adoptText = "采纳",
+        onAdopt = onAdopt,
+        onIgnore = onIgnore
+    ) {
+        if (app != null) {
+            AppIconImage(
+                drawable = app.icon,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Outlined.Lightbulb,
+                contentDescription = null,
+                tint = AILauncherColors.current.Hint,
+                modifier = Modifier.size(40.dp)
+            )
         }
     }
 }
@@ -2228,43 +2719,6 @@ private fun SuggestionRowLayout(
         androidx.compose.material3.HorizontalDivider(
             color = AILauncherColors.current.Divider
         )
-    }
-}
-
-/**
- * 兜底行：没落到任何应用行的建议（空包名、行外包名、同包第二条）。
- * 有对应应用时显示应用图标 + 应用名，否则灯泡图标 + 建议标题；
- * 第二行一律是建议理由，右侧动作与应用行同一套。
- */
-@Composable
-private fun SuggestionFallbackRow(
-    suggestion: DockSuggestion,
-    app: AppInfo?,
-    store: DockSuggestionStore
-) {
-    SuggestionRowLayout(
-        title = app?.label?.toString()
-            ?: cleanSuggestionText(suggestion.title).ifEmpty { "习惯提醒" },
-        secondLine = cleanSuggestionText(suggestion.body),
-        suggestion = suggestion,
-        store = store
-    ) {
-        if (app != null) {
-            AppIconImage(
-                drawable = app.icon,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Outlined.Lightbulb,
-                contentDescription = null,
-                tint = AILauncherColors.current.Hint,
-                modifier = Modifier.size(44.dp)
-            )
-        }
     }
 }
 

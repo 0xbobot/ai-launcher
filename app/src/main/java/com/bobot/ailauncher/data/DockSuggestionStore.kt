@@ -165,6 +165,32 @@ class DockSuggestionStore(private val context: Context) {
         refreshUiState()
     }
 
+    /**
+     * 忽略（智能整理建议区「忽略」）：不改固定位，只记 suppression
+     * 不再推——固定/取消固定按包名记（提名层同口径过滤），观察类
+     * 按 dedupeKey 记（复核门/规则生成同口径过滤）。大模型建议在
+     * last_result 里的状态同步标 DISMISSED；规则建议不在
+     * last_result 里，只记 suppression 也生效。
+     */
+    fun markDismissed(suggestion: DockSuggestion) {
+        val list = loadLastResult() ?: emptyList()
+        val updated = list.map {
+            if (it.dedupeKey == suggestion.dedupeKey) {
+                it.copy(state = SuggestionState.DISMISSED)
+            } else {
+                it
+            }
+        }
+        prefs.edit()
+            .putString(KEY_LAST_RESULT, suggestionsJson(updated))
+            .putStringSet(
+                KEY_SUPPRESSED_KEYS,
+                currentSuppressedKeys() + suppressionFor(suggestion),
+            )
+            .apply()
+        refreshUiState()
+    }
+
     /** 撤销（7 天内）：固定位反向改回，状态回 NEW（可再次采纳/忽略）。 */
     fun undoApplied(suggestion: DockSuggestion) {
         when (suggestion.kind) {
@@ -208,11 +234,8 @@ class DockSuggestionStore(private val context: Context) {
         return prefs.getStringSet(KEY_SUPPRESSED_KEYS, emptySet()).orEmpty().toSet()
     }
 
-    private fun suppressionFor(s: DockSuggestion): String = when (s.kind) {
-        SuggestionKind.PIN -> "pin:${s.action.pkg}"
-        SuggestionKind.UNPIN -> "unpin:${s.action.pkg}"
-        SuggestionKind.OBSERVE -> s.dedupeKey
-    }
+    private fun suppressionFor(s: DockSuggestion): String =
+        dockSuggestionSuppressionKey(s)
 
     private fun loadLastResult(): List<DockSuggestion>? {
         val raw = prefs.getString(KEY_LAST_RESULT, null) ?: return null
@@ -335,6 +358,18 @@ class DockSuggestionStore(private val context: Context) {
         private const val KEY_APPLIED = "applied"
     }
 }
+
+/**
+ * 采纳/忽略的 suppression 键（纯函数）：固定/取消固定按包名
+ * （"pin:<pkg>" / "unpin:<pkg>"，提名层按包名过滤、不重复推），
+ * 观察类按 dedupeKey（复核门与规则生成按 key 过滤）。
+ */
+internal fun dockSuggestionSuppressionKey(s: DockSuggestion): String =
+    when (s.kind) {
+        SuggestionKind.PIN -> "pin:${s.action.pkg}"
+        SuggestionKind.UNPIN -> "unpin:${s.action.pkg}"
+        SuggestionKind.OBSERVE -> s.dedupeKey
+    }
 
 /** 建议区 UI 状态（说明页订阅）。 */
 data class SuggestionsUiState(
