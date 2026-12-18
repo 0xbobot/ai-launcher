@@ -89,7 +89,7 @@ object AppUsageTracker {
         val decayed = mutableMapOf<String, Int>()
         for ((k, v) in prefs.all) {
             if (v is Int && prefixes.any { k.startsWith(it) }) {
-                var nv = v
+                var nv = v as Int
                 repeat(months) { nv /= 2 }
                 decayed[k] = nv
             }
