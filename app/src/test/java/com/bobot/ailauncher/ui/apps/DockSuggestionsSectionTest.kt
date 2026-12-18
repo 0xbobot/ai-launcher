@@ -119,34 +119,26 @@ class DockSuggestionsSectionTest {
         }
     }
 
-    // ---------- 说明行入口文案（2026-12-17 简化，说明上移标题下） ----------
+    // ---------- 说明行入口文案（智能整理建议：两页统一、常在） ----------
 
     @Test
-    fun `bottom entry hidden without llm key`() {
-        assertEquals(
-            null,
-            bulbBottomEntryText(hasLlmKey = false, analyzing = false, hasSuggestions = false)
-        )
-        assertEquals(
-            null,
-            bulbBottomEntryText(hasLlmKey = false, analyzing = true, hasSuggestions = true)
-        )
+    fun `smart suggest entry same on both tabs and always present`() {
+        // 入口常在（无 Key 也在）：文案只随展开态变，不随 Key 变。
+        assertEquals("智能整理建议 ›", smartSuggestEntryText(expanded = false))
+        assertEquals("收起建议", smartSuggestEntryText(expanded = true))
     }
 
     @Test
-    fun `bottom entry states with llm key`() {
-        assertEquals(
-            "看看固定哪个 ›",
-            bulbBottomEntryText(hasLlmKey = true, analyzing = false, hasSuggestions = false)
-        )
-        assertEquals(
-            "再分析一次 ›",
-            bulbBottomEntryText(hasLlmKey = true, analyzing = false, hasSuggestions = true)
-        )
-        assertEquals(
-            "正在分析，稍等一下",
-            bulbBottomEntryText(hasLlmKey = true, analyzing = true, hasSuggestions = true)
-        )
+    fun `smart suggest source tag by key and analyzing`() {
+        assertEquals("本机规则", smartSuggestSourceTag(hasLlmKey = false, analyzing = false))
+        assertEquals("规则 + 大模型", smartSuggestSourceTag(hasLlmKey = true, analyzing = false))
+        assertEquals("大模型正在补充…", smartSuggestSourceTag(hasLlmKey = true, analyzing = true))
+    }
+
+    @Test
+    fun `smart suggest empty text per tab`() {
+        assertEquals("暂时没什么要整理的，排得挺好", smartSuggestEmptyText(aiTab = false))
+        assertEquals("暂时没发现漏掉的 AI 应用", smartSuggestEmptyText(aiTab = true))
     }
 
     @Test
