@@ -27,7 +27,6 @@ object ActionUsageTracker {
     private const val KEY_COUNT_PREFIX = "count_"
     private const val KEY_HW_PREFIX = "hw_"
     private const val KEY_LAST_PREFIX = "last_"
-    private const val KEY_LAST_DECAY_MONTH = "lastDecayMonth"
     /** 动作键内能力与目的地的分隔（控制字符，不会出现在目的地里） */
     private const val KEY_SEP = "\u0001"
     /** 进入个性前排的门槛（与 Dock v3 的“桶 ≥3 才主导”同数）：当前桶 ≥3，
@@ -93,25 +92,13 @@ object ActionUsageTracker {
         try {
             val key = actionKey(capabilityId, destination)
             val editor = prefs.edit()
-            // 月度衰减（与 AppUsageTracker 同规矩）：年月变化时全部 Int 计数值
-            // 按经过月数连续减半；首跑建基线不追溯减半。
-            val decayed = mutableMapOf<String, Int>()
-            if (!prefs.contains(KEY_LAST_DECAY_MONTH)) {
-                editor.putInt(KEY_LAST_DECAY_MONTH, monthOf(nowMs))
-            } else {
-                val months = monthOf(nowMs) - prefs.getInt(KEY_LAST_DECAY_MONTH, 0)
-                if (months > 0) {
-                    for ((k, v) in prefs.all) {
-                        if (v is Int && (k.startsWith(KEY_COUNT_PREFIX) || k.startsWith(KEY_HW_PREFIX))) {
-                            var nv = v as Int
-                            repeat(months) { nv /= 2 }
-                            decayed[k] = nv
-                        }
-                    }
-                    for ((k, v) in decayed) editor.putInt(k, v)
-                    editor.putInt(KEY_LAST_DECAY_MONTH, monthOf(nowMs))
-                }
-            }
+            // 月度衰减（与 AppUsageTracker 同规矩）：见
+            // AppUsageTracker.applyMonthlyDecay。
+            val decayed = AppUsageTracker.applyMonthlyDecay(
+                prefs, editor,
+                listOf(KEY_COUNT_PREFIX, KEY_HW_PREFIX),
+                monthOf(nowMs)
+            )
             fun curInt(k: String, def: Int = 0): Int = decayed[k] ?: prefs.getInt(k, def)
             val hwKey = KEY_HW_PREFIX + dow + "_" + hour + "_" + key
             editor.putInt(KEY_COUNT_PREFIX + key, curInt(KEY_COUNT_PREFIX + key) + 1)

@@ -66,37 +66,52 @@ object AppUsageTracker {
         return cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH)
     }
 
+    /**
+     * 月度衰减（30 天半衰的整数实现，应用/动作两份计数共用）：年月变化时，
+     * 对 [prefixes] 命中的全部 Int 计数值按经过月数连续减半（值/2 取整，
+     * 0 保持 0），衰减结果写进 [editor] 并返回（供本次 +1 读衰减后值，
+     * 避免覆盖回旧值）。首跑只建基线不追溯减半——老数据不在升级当夜腰斩。
+     * [month] 为当前年月（year*12+month）；基线键两份 prefs 同名
+     * lastDecayMonth，各存各的 prefs 互不干扰。
+     */
+    internal fun applyMonthlyDecay(
+        prefs: SharedPreferences,
+        editor: SharedPreferences.Editor,
+        prefixes: List<String>,
+        month: Int
+    ): Map<String, Int> {
+        if (!prefs.contains(KEY_LAST_DECAY_MONTH)) {
+            editor.putInt(KEY_LAST_DECAY_MONTH, month)
+            return emptyMap()
+        }
+        val months = month - prefs.getInt(KEY_LAST_DECAY_MONTH, 0)
+        if (months <= 0) return emptyMap()
+        val decayed = mutableMapOf<String, Int>()
+        for ((k, v) in prefs.all) {
+            if (v is Int && prefixes.any { k.startsWith(it) }) {
+                var nv = v
+                repeat(months) { nv /= 2 }
+                decayed[k] = nv
+            }
+        }
+        for ((k, v) in decayed) editor.putInt(k, v)
+        editor.putInt(KEY_LAST_DECAY_MONTH, month)
+        return decayed
+    }
+
     fun recordLaunch(context: Context, packageName: String) {
         try {
             val p = prefs(context)
             val now = System.currentTimeMillis()
             val (dow, hour) = currentDowHour()
             val editor = p.edit()
-            // 月度衰减（30 天半衰的整数实现）：年月变化时，对全部 Int 计数值
-            // 按经过月数连续减半（值/2 取整，0 保持 0）。首个 v3 版本建立基线，
-            // 不追溯减半——老用户终身数据不在升级当夜腰斩；此后每月自动衰减，
-            // 活跃应用靠每次启动 +1 顶住，不活跃的三四个月内淡出。
-            val decayed = mutableMapOf<String, Int>()
-            if (!p.contains(KEY_LAST_DECAY_MONTH)) {
-                editor.putInt(KEY_LAST_DECAY_MONTH, currentMonth())
-            } else {
-                val months = currentMonth() - p.getInt(KEY_LAST_DECAY_MONTH, 0)
-                if (months > 0) {
-                    for ((k, v) in p.all) {
-                        if (v is Int && (k.startsWith(KEY_COUNT_PREFIX) ||
-                                k.startsWith(KEY_SLOT_PREFIX) ||
-                                k.startsWith(KEY_HW_PREFIX) ||
-                                k.startsWith(KEY_TR_PREFIX))
-                        ) {
-                            var nv = v as Int
-                            repeat(months) { nv /= 2 }
-                            decayed[k] = nv
-                        }
-                    }
-                    for ((k, v) in decayed) editor.putInt(k, v)
-                    editor.putInt(KEY_LAST_DECAY_MONTH, currentMonth())
-                }
-            }
+            // 月度衰减：见 applyMonthlyDecay；活跃应用靠每次启动 +1 顶住，
+            // 不活跃的三四个月内淡出。
+            val decayed = applyMonthlyDecay(
+                p, editor,
+                listOf(KEY_COUNT_PREFIX, KEY_SLOT_PREFIX, KEY_HW_PREFIX, KEY_TR_PREFIX),
+                currentMonth()
+            )
             // 读数统一走衰减后（有衰减时读衰减值，否则读原值），避免本次 +1
             // 把衰减结果覆盖回旧值。
             fun curInt(key: String, def: Int = 0): Int = decayed[key] ?: p.getInt(key, def)
