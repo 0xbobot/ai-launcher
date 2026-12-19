@@ -69,7 +69,7 @@ object PetMotion {
      */
     val KeywordSlide = spring<IntOffset>(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)
 
-    // ---- 高级感收敛（2026-11-02，Bob 全批）：以下 11 条原为各处行内自造规格，
+    // ---- 高级感收敛（2026-11-02，Bob 全批）：以下 9 条原为各处行内自造规格，
     // 参数与原值逐字相同、仅位置收进家族，行为零变化；新增档不许再各自发明。
     // 统一不是同参数（见文件头注释）：不同身体就该有不同的弹簧。
     // 另：临界阻尼 + Medium 的无回弹收敛（应用中心推挤、Dock 卡片缩放进场）
@@ -83,12 +83,6 @@ object PetMotion {
 
     /** 字母导航回位：Bob 2026-10-25 精修——高硬度 + 0.7 轻欠阻尼，各一次轻微回弹。 */
     val RailSnap = spring<Float>(dampingRatio = 0.7f, stiffness = Spring.StiffnessHigh)
-
-    /** 页指示轻推：换页时圆点 8dp 横向回弹（MediumBouncy + MediumLow）。 */
-    val DotNudge = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-
-    /** 宠物区圆点浮动：原 PetZone dot 弹簧（0.6 + Medium）。 */
-    val PetDot = spring<Float>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
 
     /** 盲操扇形段半径：段展开/收起半径弹簧（0.62 + 300）。 */
     val FanRadius = spring<Float>(dampingRatio = 0.62f, stiffness = 300f)

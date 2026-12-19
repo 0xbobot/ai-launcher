@@ -199,8 +199,6 @@ object MotionTokens {
     val Medium = 250
     val Slow = 400
     val Easing = androidx.compose.animation.core.EaseOutCubic
-    val SpringStiff = androidx.compose.animation.core.Spring.StiffnessMedium
-    val SpringDamp = 0.85f
 }
 
 /**
