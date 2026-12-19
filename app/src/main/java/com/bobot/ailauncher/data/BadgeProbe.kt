@@ -12,8 +12,6 @@ import android.util.Log
 import com.bobot.ailauncher.BuildConfig
 import com.bobot.ailauncher.service.LauncherNotificationService
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 角标信号探针（Bob 2026-11-08 凌晨质疑“第三方桌面接不到中兴角标通道”只是推理、
@@ -54,13 +52,7 @@ object BadgeProbe {
 
     // ---------- 广播状态 ----------
 
-    data class LastBroadcast(val pkg: String, val count: Int, val at: Long)
-
     private val _broadcastCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
-    val broadcastCounts: StateFlow<Map<String, Int>> = _broadcastCounts.asStateFlow()
-
-    private val _lastBroadcast = MutableStateFlow<LastBroadcast?>(null)
-    val lastBroadcast: StateFlow<LastBroadcast?> = _lastBroadcast.asStateFlow()
 
     /**
      * 各包广播数的上报时间（与 _broadcastCounts 同步变，只供持久化与过期用；
@@ -87,7 +79,6 @@ object BadgeProbe {
     )
 
     private val _zteResult = MutableStateFlow<ZteProbeResult?>(null)
-    val zteResult: StateFlow<ZteProbeResult?> = _zteResult.asStateFlow()
 
     /** 探针第四路信号：广播数 + ZTE provider 读到的数，每包取最大值。广播数
      * 读时剪掉超过 7 天的过期条目（只过滤、不改内存；物理删除在恢复与保存时做）。 */
@@ -159,7 +150,6 @@ object BadgeProbe {
         if (count < 0) return false
         if (!isPackageInstalled(context, pkg)) return false
         val now = System.currentTimeMillis()
-        _lastBroadcast.value = LastBroadcast(pkg, count, now)
         val cur = _broadcastCounts.value.toMutableMap()
         if (count > 0) {
             cur[pkg] = count
