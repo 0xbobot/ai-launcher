@@ -22,7 +22,7 @@ import com.bobot.ailauncher.ui.battery.BatteryOverlayService
  * 本 App 是桌面，进程基本常驻（开机自启、按 Home 回来），足够覆盖提醒场景。
  *
  * 逻辑与原来一致：10%/5% 两档温和提醒，只提醒、不做任何自动操作；
- * 充电中或回升到 15% 以上重置；电池状态同步给省电模式。
+ * 充电中或回升到 15% 以上重置。
  */
 object BatteryGuard {
     private const val ALERT_ID = 0xBA71
@@ -48,9 +48,6 @@ object BatteryGuard {
             val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
             val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                     status == BatteryManager.BATTERY_STATUS_FULL
-
-            // 电池状态同步给省电模式
-            BatteryState.update(pct, charging)
 
             // 充电中或回升到安全线以上：重置，下轮再提醒；归还音频焦点；关悬浮窗
             if (charging || pct >= RESET_PCT) {
