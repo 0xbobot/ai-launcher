@@ -342,4 +342,58 @@ class SmartCardPrepTest {
         )
         assertNull(validatePrepWithEvidence("带防晒霜", source, emptyList()))
     }
+
+    @Test
+    fun placeholderGuard_stripsClauseWithAmountPlaceholder() {
+        // 2026-12-20 Bob 实拍：复盘账单卡「应还 [金额]」——剥掉占位子句，
+        // 只留还款日，不显示占位符、不写半句。
+        assertEquals(
+            "中信银行信用卡本期账单最后还款日为 1 月 7 日",
+            stripSanitizePlaceholderClauses(
+                "中信银行信用卡本期账单最后还款日为 1 月 7 日，应还 [金额]"
+            )
+        )
+        assertEquals("", stripSanitizePlaceholderClauses("应还 [金额]"))
+        assertEquals(
+            "明天 09:30 体检",
+            stripSanitizePlaceholderClauses("明天 09:30 体检，就诊人××")
+        )
+        assertEquals(
+            "正常文案，没有占位符",
+            stripSanitizePlaceholderClauses("正常文案，没有占位符")
+        )
+        assertTrue(containsSanitizePlaceholder("尾号[卡号]到期"))
+        assertFalse(containsSanitizePlaceholder("尾号 1234 到期"))
+    }
+
+    @Test
+    fun restoreAmountPlaceholder_usesOriginalAmount() {
+        // 本机展示真实金额（样本为虚构数字）：¥ 前缀与数字＋元两种原文。
+        assertEquals(
+            "中信信用卡 1 月 7 日到期，应还 ¥1,234.56",
+            restoreAmountPlaceholder(
+                "中信信用卡 1 月 7 日到期，应还 [金额]",
+                "中信银行：您尾号 1234 的信用卡本期应还 ¥1,234.56，请于 1 月 7 日前还款"
+            )
+        )
+        assertEquals(
+            "应还 ¥987.00",
+            restoreAmountPlaceholder("应还 [金额]", "截至12月20日仍需还款987元，最后还款日1月07日")
+        )
+        // 原文解析不出金额：原样返回，调用方剥子句，不编金额。
+        assertEquals(
+            "应还 [金额]",
+            restoreAmountPlaceholder("应还 [金额]", "账单已出，请及时还款")
+        )
+        assertEquals("无占位符", restoreAmountPlaceholder("无占位符", "应还 ¥1.00"))
+    }
+
+    @Test
+    fun validatePrepLines_dropsPlaceholderLines() {
+        assertEquals(
+            "带身份证原件",
+            validatePrepLines("带身份证原件\n缴费 [金额]\n联系 [电话]")
+        )
+        assertNull(validatePrepLines("缴费 [金额]"))
+    }
 }

@@ -811,4 +811,21 @@ class DayOverviewConclusionTest {
             dayShapeSentence(events, ms(2026, 11, 15, 21, 30), false)
         )
     }
+
+    @Test
+    fun conclusionWithSanitizePlaceholderRejected() {
+        // 脱敏占位符永不进 UI：模型把 [金额] 抄回结论即不合格、回落规则版。
+        assertFalse(
+            isValidOverviewConclusionText(
+                "今天没安排，应还 [金额]",
+                DayOverviewConclusionType.SHAPE
+            )
+        )
+        assertFalse(
+            isValidOverviewConclusionText(
+                "联系 [电话] 确认",
+                DayOverviewConclusionType.SHAPE
+            )
+        )
+    }
 }

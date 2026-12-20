@@ -588,6 +588,8 @@ private fun overviewTextMentionsWeather(text: String): Boolean =
  */
 fun isValidOverviewConclusionText(text: String, type: DayOverviewConclusionType): Boolean {
     if (text.isEmpty() || text.length > 48 || text.contains('\n')) return false
+    // 脱敏占位符永不进 UI：模型把 [金额] 等抄回结论即不合格、回落规则版。
+    if (containsSanitizePlaceholder(text)) return false
     if (OVERVIEW_RELATIVE_DAY_WORDS.any { text.contains(it) }) return false
     // 日期前缀：「12月12日…」标题行已说今天/明天，hero 有日期刊头。
     if (Regex("""^\d{1,2}月\d{1,2}日""").containsMatchIn(text)) return false

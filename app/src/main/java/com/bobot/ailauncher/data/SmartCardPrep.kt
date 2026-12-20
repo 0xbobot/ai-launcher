@@ -72,6 +72,63 @@ private val TITLED_NAME_REGEX = Regex("""[\u4e00-\u9fa5]{2,3}(先生|女士)""")
  * 准备相关关键词）原样保留。车牌与住址是第四十四批（每天一次整体复盘）
  * 新增：复盘把通知/短信批量发给模型，车牌与详细门牌必须先在本地去掉。
  */
+/**
+ * 脱敏占位符全集（与 [sanitizeForLlm] 的替换标记一一对应，含人名“××”）。
+ * 占位符只许出现在发给大模型的那份文本里；模型把占位符抄回输出
+ * （2026-12-20 Bob 实拍：复盘账单卡正文「应还 [金额]」——复盘提示词
+ * 示例本身就写着「应还 [金额]」，模型照抄），展示前必须拦下：
+ * 能从本地原文回填的回填真实值（金额），回填不了的剥掉含占位符的
+ * 子句，绝不让占位符进用户可见文案。
+ */
+val SANITIZE_PLACEHOLDERS = listOf(
+    "[邮箱]", "[证件号]", "[电话]", "[卡号]", "[车牌]",
+    "[家庭住址]", "[金额]", "[单号]", "××"
+)
+
+/** 文本是否含脱敏占位符（纯函数）。 */
+fun containsSanitizePlaceholder(text: String): Boolean =
+    SANITIZE_PLACEHOLDERS.any { text.contains(it) }
+
+/**
+ * 剥掉含脱敏占位符的子句（纯函数）：按中文标点切子句，只留干净的，
+ * 再拼回去；全是占位符子句时返回空串（调用方回落安全文案或丢卡）。
+ * 例：「中信银行信用卡本期账单最后还款日为 1 月 7 日，应还 [金额]」
+ * →「中信银行信用卡本期账单最后还款日为 1 月 7 日」。
+ */
+fun stripSanitizePlaceholderClauses(text: String): String {
+    if (!containsSanitizePlaceholder(text)) return text.trim()
+    val kept = text.split('，', '。', '；', ';', '、')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !containsSanitizePlaceholder(it) }
+    return kept.joinToString("，").trim('，', '。', '；', ' ')
+}
+
+/** 原文里的金额显示文本：优先 ¥/￥ 前缀，其次数字＋元；取不到 null。 */
+private val ORIGINAL_AMOUNT_REGEX =
+    Regex("""[¥￥]\s*([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*元""")
+
+/**
+ * 把模型文案里的 [金额] 用本地原文的真实金额回填（纯函数）：
+ * 脱敏只管出境给模型的那份，本机展示应显示真实金额。原文里解析
+ * 不出金额时原样返回（调用方再剥子句，不显示占位符、不编金额）。
+ */
+fun restoreAmountPlaceholder(text: String, originalText: String): String {
+    if (!text.contains("[金额]")) return text
+    val m = ORIGINAL_AMOUNT_REGEX.find(originalText) ?: return text
+    val raw = (m.groupValues[1].ifEmpty { m.groupValues[2] }).replace(",", "")
+    val parts = raw.split(".")
+    val yuan = parts.getOrNull(0)?.toLongOrNull() ?: return text
+    val fen = parts.getOrNull(1)?.padEnd(2, '0')?.take(2)?.toIntOrNull() ?: 0
+    val grouped = buildString {
+        val digits = yuan.toString()
+        for ((i, c) in digits.withIndex()) {
+            if (i > 0 && (digits.length - i) % 3 == 0) append(',')
+            append(c)
+        }
+    }
+    return text.replace("[金额]", "¥$grouped.${"%02d".format(fen)}")
+}
+
 fun sanitizeForLlm(raw: String): String {
     var s = raw
     s = EMAIL_REGEX.replace(s, "[邮箱]")
@@ -113,6 +170,8 @@ fun validatePrepLines(raw: String): String? {
         .map { it.replace(Regex("""^\d+[.、．]\s*"""), "") }
         .filter { it.isNotEmpty() && it.length <= 24 }
         .filter { !it.contains("无法") && !it.contains("抱歉") }
+        // 模型把脱敏占位符抄回准备清单的行整行丢（占位符永不进 UI）。
+        .filter { !containsSanitizePlaceholder(it) }
         .distinct()
         .take(4)
     if (lines.isEmpty()) return null
@@ -310,7 +369,9 @@ fun validatePrepWithEvidence(
     val lines = prep.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
     if (lines.isEmpty()) return null
     val evidenceText = evidence.joinToString("\n") { "${it.title}\n${it.text}" }
-    val kept = lines.filter { line -> hasEvidenceSupport(line, source, evidenceText) }
+    val kept = lines
+        .filter { !containsSanitizePlaceholder(it) }
+        .filter { line -> hasEvidenceSupport(line, source, evidenceText) }
     if (kept.isEmpty()) return null
     val joined = kept.joinToString(" · ")
     if (joined.length > 110) return null

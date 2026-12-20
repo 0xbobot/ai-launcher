@@ -318,6 +318,63 @@ class DailyReviewTest {
     }
 
     @Test
+    fun resolveReviewAction_restoresAmountFromOriginalSms() {
+        // 2026-12-20 Bob 实拍：模型把脱敏占位符抄进 fact「应还 [金额]」。
+        // 本机展示从原文回填真实金额（样本为虚构数字）。
+        val s = suggestion(
+            fact = "中信银行信用卡本期账单最后还款日为 1 月 7 日，应还 [金额]",
+            sourceLabel = "短信"
+        )
+        val resolved = resolveReviewAction(
+            s,
+            msg(
+                pkg = "95558", app = "短信", title = "",
+                text = "中信银行：您尾号 1234 的信用卡本期应还 ¥1,234.56，请于 1 月 7 日前还款",
+                source = "sms"
+            )
+        )
+        assertEquals(
+            "中信银行信用卡本期账单最后还款日为 1 月 7 日，应还 ¥1,234.56",
+            resolved.fact
+        )
+    }
+
+    @Test
+    fun resolveReviewAction_stripsPlaceholderWhenAmountUnparsable() {
+        // 原文解析不出金额：剥掉「应还 [金额]」子句，只说还款日。
+        val s = suggestion(fact = "中信信用卡 1 月 7 日到期，应还 [金额]")
+        val resolved = resolveReviewAction(
+            s,
+            msg(pkg = "95558", app = "短信", title = "", text = "账单已出，请及时还款", source = "sms")
+        )
+        assertEquals("中信信用卡 1 月 7 日到期", resolved.fact)
+    }
+
+    @Test
+    fun reviewSuggestionsToCards_neverShowsPlaceholder() {
+        // 展示前兜底：存量判断带占位符也剥；剥空整张不推；
+        // 按钮/来源含占位符回落安全文案。
+        val now = ms(2026, 11, 16, 22, 0)
+        val cards = reviewSuggestionsToCards(
+            listOf(
+                suggestion(
+                    hash = "h1",
+                    fact = "中信信用卡 11 月 24 日到期，应还 [金额]",
+                    actionLabel = "还 [金额]",
+                    sourceLabel = "[电话]"
+                ),
+                suggestion(hash = "h2", fact = "应还 [金额]")
+            ),
+            batchId = now,
+            nowMs = now
+        )
+        assertEquals(1, cards.size)
+        assertEquals("中信信用卡 11 月 24 日到期", cards[0].fact)
+        assertEquals("查看", cards[0].actionLabel)
+        assertEquals("通知", cards[0].sourceLabel)
+    }
+
+    @Test
     fun resolveReviewAction_noMessageUnchanged() {
         val s = suggestion()
         assertEquals(s, resolveReviewAction(s, null))

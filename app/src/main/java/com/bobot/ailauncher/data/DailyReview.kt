@@ -400,10 +400,16 @@ fun reviewSuggestionsToCards(
         if (!s.push) continue
         val deadlineMs = reviewCardDeadline(s.deadlineMs, batchId)
         if (deadlineMs <= nowMs) continue
-        val fact = s.fact.take(120).trim()
+        // 展示前兜底：含脱敏占位符的子句剥掉（存量判断/模型抄回都拦），
+        // 剥空整张不推；按钮/来源含占位符回落安全文案。
+        val fact = stripSanitizePlaceholderClauses(s.fact.take(120).trim())
         if (fact.isEmpty()) continue
-        val actionLabel = s.actionLabel.take(16).trim().ifEmpty { "查看" }
-        val sourceLabel = s.sourceLabel.ifEmpty { "通知" }
+        val actionLabel = s.actionLabel.take(16).trim()
+            .takeUnless { containsSanitizePlaceholder(it) }
+            ?.ifEmpty { "查看" } ?: "查看"
+        val sourceLabel = s.sourceLabel
+            .takeUnless { containsSanitizePlaceholder(it) }
+            ?.ifEmpty { "通知" } ?: "通知"
         val action = reviewSuggestionAction(s) ?: continue
         val targetApp = when (action) {
             is SmartCardAction.LaunchApp ->
@@ -492,16 +498,24 @@ fun resolveReviewAction(
     message: DailyReviewMessage?
 ): ReviewSuggestion {
     if (message == null) return s
-    val sourceLabel = s.sourceLabel.ifEmpty { message.appName }
+    // 占位符回填＋剥除：模型只见过脱敏文本，会把 [金额] 等占位符抄进
+    // fact（2026-12-20 Bob 实拍账单卡「应还 [金额]」）。金额从本地原文
+    // 回填真实值，其余占位符子句剥掉——本机展示不显示占位符。
+    val originalText = (message.title.trim() + "\n" + message.text.trim()).trim()
+    val cleanedFact = stripSanitizePlaceholderClauses(
+        restoreAmountPlaceholder(s.fact, originalText)
+    )
+    val base = if (cleanedFact == s.fact) s else s.copy(fact = cleanedFact)
+    val sourceLabel = base.sourceLabel.ifEmpty { message.appName }
     return if (message.source == "sms") {
-        s.copy(
+        base.copy(
             action = "open_sms",
             actionParam = message.packageName,
             sourcePackage = "",
             sourceLabel = sourceLabel
         )
     } else {
-        s.copy(
+        base.copy(
             action = "open_app",
             actionParam = message.packageName,
             sourcePackage = message.packageName,

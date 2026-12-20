@@ -612,6 +612,11 @@ object SmartCardRepository {
         ruleCandidates: List<SmartCard>
     ): List<SmartCard> {
         return ReviewCardStore.load(context)
+            // 存量复盘卡展示前兜底：旧版存下的含占位符正文（如「应还
+            // [金额]」）剥掉占位子句再出，剥空整张不出——升级即干净，
+            // 不等下一轮复盘覆盖。
+            .map { it.copy(fact = stripSanitizePlaceholderClauses(it.fact)) }
+            .filter { it.fact.isNotEmpty() }
             .filter { it.deadlineMs > nowMs }
             .filter { review ->
                 ruleCandidates.none { rule ->
