@@ -65,7 +65,8 @@ jobs:
         # "libpulse.so.0: cannot open shared object file"；先装上。
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libpulse0
+          # ffmpeg：第 32 段 screenrecord 录制的短过渡抽帧用
+          sudo apt-get install -y -qq libpulse0 ffmpeg
           # /dev/kvm 存在但 runner 用户不在 kvm 组 → 直接放开权限，启用硬件加速
           # （否则模拟器走 -accel off 软件模拟，启动慢到超时）
           sudo chmod 666 /dev/kvm || true

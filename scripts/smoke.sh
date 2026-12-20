@@ -8,6 +8,14 @@
 # appcenter2.png / appcenter-empty.png（第 9 段空态重试）/
 # appcenter-filter.png / appcenter-cleared.png / intent-tpl-giant.png / intent-tpl-headline.png /
 # intent-tpl-minimal.png，供人工验证。
+# 第 32/33 段（2026-12-20 证据管线）追加表面截图：dock-ai-page / bulb-ai-tab /
+# bulb-ai-suggest-expanded / bulb-common-tab / bulb-common-suggest-expanded /
+# longpress-menu / dock-d2 / dock-d1-return / appcenter-unread-badge /
+# appcenter-starred / starred-after-drag / intent-input-results /
+# smartcard-after-swipe / home-after-appcenter-close / onboarding-first-launch；
+# 动画帧序列：ux-anim-{smartcard,dock-paging,dock-tier,appcenter-open,
+# fNN.jpg（慢滑连拍）与 ux-anim-{dock-tier,starred-drag,appcenter-open,bulb-tab,longpress-menu,
+# appcenter-close}-fNN.jpg + 同名 mp4（screenrecord 抽帧）。
 
 # 首启对话框（onboarding 引导、低电量保护询问）用 run-as 预写 SharedPreferences 跳过，
 # 不依赖 UI 坐标；若预写失败，用固定坐标点按做兜底（pixel_6 1080x2400，对话框位置稳定）。
@@ -2428,6 +2436,651 @@ fi
 adb shell input keyevent KEYCODE_HOME || true
 sleep 1
 
+# --- 32. 交互与视觉证据管线（2026-12-20 Bob 拍板先补证据管线）---
+# 补齐此前冒烟没有的表面截图与关键过渡帧序列，供每日交互视觉优化
+# 智能体逐张亲眼看图（章程硬性要求：只读代码不算审查完成）：
+# 表面：程序坞 AI 应用页、灯泡页常用/AI 两 tab 与智能整理建议展开、
+# 长按菜单、意图输入与结果、未读区与角标、星标拖动排序、程序坞
+# D2 档（开屏引导在第 33 段，排在第 28 段之后清数据截）。
+# 动画帧：程序坞分页、智能卡滑动、应用中心开合、灯泡 tab 切换、
+# 程序坞升降档、长按菜单弹出、星标拖动。
+# 抓帧方式分两类：拖动跟手类（分页/卡片）
+# 用慢 swipe + 中途多次 screencap，中间态由拖动位置决定、确定性
+# 可见；点按触发的短过渡（tab 切换 200ms、长按菜单弹出、BACK 关
+# 应用中心）screencap 太慢抓不到中间帧，改 screenrecord 录制后
+# ffmpeg 抽帧（mp4 与帧 jpg 都进 artifact；ffmpeg 由 workflow 装）。
+# 每段落点都用 dump 语义标记断言（截错页 = FAIL，不静默产废图）；
+# 既有段落断言口径一字不动。本段所有 adb 调用带超时或有界等待，
+# 不重演 headline 楔死。模拟器滑动匀速、测不到快滑与真机手感，
+# 帧序列只证明中间态构图，手感仍归 Bob 真机。
+# 数据造法（不改 App 行为，只写本应用自己的 prefs + 系统授权）：
+# AI 应用靠 custom_cats mapping 手动标记（AiApps 的 AI_MAPPING_IN
+# 既有机制）；未读/角标靠 badge_sticky 粘性数（BadgeStickyStore
+# 既有机制）+ cmd notification allow_listener 授权通知监听，
+# onListenerConnected 合并粘性数进 badgeCounts，未读区随之出现。
+log "ux-evidence: segment 32 start"
+ux_dump() {
+  timeout 30 adb shell uiautomator dump "/sdcard/$1.xml" > /dev/null 2>&1 || true
+  timeout 30 adb pull "/sdcard/$1.xml" "$OUT/$1.xml" > /dev/null 2>&1 || true
+  redump_if_empty "$1"
+}
+# ux_node <dump基名> <text|desc|rid> <值> [first|last|lowest|highest]
+# 命中打印 bounds "x1 y1 x2 y2"，未命中返回 1。退化 bounds 不算命中。
+ux_node() {
+  python3 - "$OUT/$1.xml" "$2" "$3" "${4:-first}" <<'PYEOF'
+import re, sys
+path, kind, val, pick = sys.argv[1:5]
+try:
+    data = open(path, encoding="utf-8", errors="replace").read()
+except Exception:
+    sys.exit(1)
+attr = {"text": "text", "desc": "content-desc", "rid": "resource-id"}[kind]
+out = []
+for n in re.findall(r"<node[^>]*>", data):
+    m = re.search(attr + r'="([^"]*)"', n)
+    if not m or m.group(1) != val:
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+    if not b:
+        continue
+    x1, y1, x2, y2 = (int(v) for v in b.groups())
+    if x2 <= x1 or y2 <= y1:
+        continue
+    out.append((x1, y1, x2, y2))
+if not out:
+    sys.exit(1)
+if pick == "last":
+    r = out[-1]
+elif pick == "lowest":
+    r = max(out, key=lambda r: r[1])
+elif pick == "highest":
+    r = min(out, key=lambda r: r[1])
+else:
+    r = out[0]
+print("%d %d %d %d" % r)
+PYEOF
+}
+ux_center() { # 同 ux_node 参数，打印中心 "x y"
+  local B
+  B=$(ux_node "$@") || return 1
+  echo "$(( ($(echo "$B" | cut -d' ' -f1) + $(echo "$B" | cut -d' ' -f3)) / 2 )) $(( ($(echo "$B" | cut -d' ' -f2) + $(echo "$B" | cut -d' ' -f4)) / 2 ))"
+}
+ux_tap_node() { # 同 ux_node 参数；命中点按返回 0
+  local C
+  C=$(ux_center "$@") || return 1
+  log "ux tap $2=$3 at ($C)"
+  adb shell input swipe $C $C 150 || true
+  return 0
+}
+# ux_assert_shot <截图名> <dump基名> <grep模式> <断言名>：先 dump 再截图，
+# 模式命中才 PASS——截图与断言同源，截错页必然 FAIL。
+ux_assert_shot() {
+  ux_dump "$2"
+  shot "$1"
+  if [ -f "$OUT/$2.xml" ] && grep -q "$3" "$OUT/$2.xml"; then
+    ok "ux-$4"
+  else
+    ng "ux-$4"
+  fi
+}
+# ux_frames_swipe <帧名前缀> <x1> <y1> <x2> <y2> <时长ms>：后台慢滑 +
+# 中途连拍，帧名 <前缀>-f01.png 起；每帧 screencap 带 15s 超时，
+# 最多 10 帧，滑完 wait 回收，不留悬空进程。
+ux_frames_swipe() {
+  local NAME=$1 X1=$2 Y1=$3 X2=$4 Y2=$5 DUR=$6
+  adb shell input swipe "$X1" "$Y1" "$X2" "$Y2" "$DUR" &
+  local PID=$! I=0
+  sleep 0.4
+  while kill -0 "$PID" 2> /dev/null && [ "$I" -lt 10 ]; do
+    I=$((I + 1))
+    timeout 15 adb exec-out screencap -p > "$OUT/$NAME-f$(printf %02d "$I").png" 2> /dev/null \
+      || log "ux frames: $NAME frame $I screencap failed"
+    sleep 0.35
+  done
+  wait "$PID" || true
+  # 帧图转 540px jpg：全屏 PNG 每帧 1-2MB，artifact 会被帧序列撑爆；
+  # 540px 足够看中间态构图。无 ffmpeg 时保留 PNG。
+  if command -v ffmpeg > /dev/null 2>&1; then
+    for F in "$OUT/$NAME"-f*.png; do
+      [ -f "$F" ] || continue
+      if timeout 30 ffmpeg -v error -y -i "$F" -vf "scale=540:-2" "${F%.png}.jpg"; then
+        rm -f "$F"
+      fi
+    done
+  fi
+  log "ux frames: $NAME captured $I frames during ${DUR}ms swipe"
+}
+# ux_record <名前缀> <触发函数>：screenrecord 录约 3 秒，触发函数在
+# 录制中途执行；SIGINT 停录保证 mp4 完整落盘，ffmpeg 抽 6fps 帧
+# （540px 宽 jpg）。无 ffmpeg 时只留 mp4 并记 log，不判 FAIL——
+# 表面落点断言在调用方另行 dump 判定，不依赖帧抽取成功。
+ux_record() {
+  local NAME=$1 FN=$2
+  adb shell screenrecord --time-limit 6 --bit-rate 6000000 "/sdcard/$NAME.mp4" > /dev/null 2>&1 &
+  local PID=$!
+  sleep 1
+  "$FN" || true
+  # 尾巴留 3 秒：screenrecord 启动有延迟，长按菜单弹出曾落在
+  # 录帧窗口外（r6 实证帧里没菜单、落点图有）
+  sleep 3
+  adb shell pkill -INT screenrecord > /dev/null 2>&1 || true
+  wait "$PID" || true
+  timeout 30 adb pull "/sdcard/$NAME.mp4" "$OUT/$NAME.mp4" > /dev/null 2>&1 || true
+  if [ -s "$OUT/$NAME.mp4" ] && command -v ffmpeg > /dev/null 2>&1; then
+    timeout 60 ffmpeg -v error -y -i "$OUT/$NAME.mp4" -vf "fps=6,scale=540:-2" \
+      "$OUT/$NAME-f%02d.jpg" || log "ux record: ffmpeg extract failed for $NAME (mp4 kept)"
+    log "ux record: $NAME frames=$(ls "$OUT/$NAME"-f*.jpg 2> /dev/null | wc -l) mp4_bytes=$(stat -c%s "$OUT/$NAME.mp4" 2> /dev/null || echo 0)"
+  else
+    log "ux record: $NAME mp4_bytes=$(stat -c%s "$OUT/$NAME.mp4" 2> /dev/null || echo missing) ffmpeg=$(command -v ffmpeg || echo none)"
+  fi
+}
+ux_relaunch_home() {
+  adb shell am force-stop "$PKG" > /dev/null 2>&1 || true
+  sleep 1
+  adb shell am start -n "$PKG/.MainActivity" > /dev/null 2>&1 || true
+  sleep 4
+  adb shell input keyevent KEYCODE_HOME || true
+  sleep 2
+}
+# --- 32a. 造数据：AI 应用标记 + 未读粘性数（只写 prefs，不启动应用）---
+UX_PKGS=$(adb shell pm list packages 2> /dev/null | tr -d '\r')
+ux_installed() { printf '%s\n' "$UX_PKGS" | grep -q "^package:$1$"; }
+UX_AI_PKGS=""
+for CAND in com.android.settings com.android.camera2 com.android.gallery3d \
+    com.android.calculator2 com.android.dialer com.android.messaging \
+    com.android.calendar; do
+  [ "$CAND" = "${DOCK_P1:-}" ] && continue
+  [ "$CAND" = "${DOCK_P2:-}" ] && continue
+  if ux_installed "$CAND"; then UX_AI_PKGS="$UX_AI_PKGS $CAND"; fi
+  [ "$(echo "$UX_AI_PKGS" | wc -w)" -ge 4 ] && break
+done
+UX_STICKY_PKGS=""
+for CAND in com.android.messaging com.android.calendar com.android.deskclock \
+    com.android.gallery3d com.android.camera2; do
+  [ "$CAND" = "${DOCK_P1:-}" ] && continue
+  [ "$CAND" = "${DOCK_P2:-}" ] && continue
+  if ux_installed "$CAND"; then UX_STICKY_PKGS="$UX_STICKY_PKGS $CAND"; fi
+  [ "$(echo "$UX_STICKY_PKGS" | wc -w)" -ge 2 ] && break
+done
+log "ux seed: ai=[$UX_AI_PKGS] sticky=[$UX_STICKY_PKGS]"
+UX_SEED_OK=1
+if [ "$(echo "$UX_AI_PKGS" | wc -w)" -ge 1 ]; then
+  UX_MAP="{"
+  for P in $UX_AI_PKGS; do UX_MAP="$UX_MAP\"$P\":\"ai\","; done
+  UX_MAP="${UX_MAP%,}}"
+  printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" "<map>" \
+    "    <string name=\"mapping\">$UX_MAP</string>" "</map>" > "$OUT/custom_cats.xml"
+  adb push "$OUT/custom_cats.xml" /data/local/tmp/custom_cats.xml > /dev/null 2>&1 || true
+  adb shell "run-as $PKG cp /data/local/tmp/custom_cats.xml shared_prefs/custom_cats.xml" || true
+  adb shell "run-as $PKG chmod 660 shared_prefs/custom_cats.xml" || true
+  adb shell "run-as $PKG cat shared_prefs/custom_cats.xml" 2> /dev/null | grep -q 'name="mapping"' || UX_SEED_OK=0
+else
+  UX_SEED_OK=0
+fi
+if [ "$(echo "$UX_STICKY_PKGS" | wc -w)" -ge 1 ]; then
+  { printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" "<map>"
+    UX_N=7
+    for P in $UX_STICKY_PKGS; do
+      printf '%s\n' "    <string name=\"$P\">$UX_N,1700000000000</string>"
+      UX_N=125
+    done
+    printf '%s\n' "</map>"; } > "$OUT/badge_sticky.xml"
+  adb push "$OUT/badge_sticky.xml" /data/local/tmp/badge_sticky.xml > /dev/null 2>&1 || true
+  adb shell "run-as $PKG cp /data/local/tmp/badge_sticky.xml shared_prefs/badge_sticky.xml" || true
+  adb shell "run-as $PKG chmod 660 shared_prefs/badge_sticky.xml" || true
+  adb shell "run-as $PKG cat shared_prefs/badge_sticky.xml" 2> /dev/null | grep -q '1700000000000' || UX_SEED_OK=0
+  # 角标权限门控：通知关着的包粘性数不参与合并，先尝试授予（系统应用
+  # 可能拒授，忽略结果——门控对 MODE_DEFAULT 按权限兜底，见 BadgeCounts）
+  for P in $UX_STICKY_PKGS; do
+    adb shell pm grant "$P" android.permission.POST_NOTIFICATIONS > /dev/null 2>&1 || true
+  done
+else
+  UX_SEED_OK=0
+fi
+if [ "$UX_SEED_OK" = 1 ]; then ok "ux-seed"; else ng "ux-seed"; fi
+ux_relaunch_home
+ux_dump ux_home0
+if grep -q 'text="桌面遇到了问题"' "$OUT/ux_home0.xml" 2> /dev/null; then
+  # 前段框架崩溃留下的崩溃保护对话框：点「重试」回首页继续取证
+  # （崩溃本身已由 glass/crash 段记录，这里不掩盖、只恢复表面）
+  log "ux home: crash-guard dialog present, tapping retry"
+  ux_tap_node ux_home0 text "重试" || true
+  sleep 3
+  ux_dump ux_home0
+fi
+if [ -f "$OUT/ux_home0.xml" ] && grep -q 'resource-id="dock_panel"' "$OUT/ux_home0.xml" \
+    && grep -q 'resource-id="cover_hero"' "$OUT/ux_home0.xml"; then
+  ok "ux-home-arrival"
+  UX_HOME_OK=1
+else
+  ng "ux-home-arrival"
+  UX_HOME_OK=0
+  log "ux-evidence: not on home after seed relaunch - rest of segment 32 skipped"
+fi
+if [ "$UX_HOME_OK" = 1 ]; then
+# --- 32b. 智能卡滑动帧：左滑引导卡，帧序列 + 换卡断言 ---
+UX_DOTS=$(ux_node ux_home0 rid smart_card_carousel_dots || true)
+if [ -z "$UX_DOTS" ]; then
+  # 单张真卡（前段种的会议卡）在场时引导卡被顶掉、没有轮播点：
+  # 点「我知道了」摘掉真卡，引导卡队列（通知/电话两张）露出来再滑。
+  # 摘卡只影响本段之后的状态（crash/keystore/开屏段都不依赖它）。
+  if ux_tap_node ux_home0 text "我知道了"; then
+    sleep 2
+    ux_dump ux_home0
+    UX_DOTS=$(ux_node ux_home0 rid smart_card_carousel_dots || true)
+    log "ux smartcard: dismissed single card, dots now: ${UX_DOTS:-none}"
+  fi
+fi
+# 卡片签名：dump 全部非数字文本的集合哈希（时钟/日期数字排除）。
+# 卡片种类不限（会议/引导/未读都可能在场），换卡必然换签名。
+ux_card_sig() {
+  grep -o 'text="[^"]*"' "$1" 2> /dev/null | grep -vE 'text="([0-9: ]*|晴 [0-9]+°)"' | sort -u | md5sum | cut -c1-12
+}
+UX_CARD_BEFORE=$(ux_card_sig "$OUT/ux_home0.xml")
+if [ -n "$UX_DOTS" ]; then
+  UX_DX1=$(echo "$UX_DOTS" | cut -d' ' -f1); UX_DY1=$(echo "$UX_DOTS" | cut -d' ' -f2)
+  UX_DX2=$(echo "$UX_DOTS" | cut -d' ' -f3)
+  UX_CARD_CX=$(( (UX_DX1 + UX_DX2) / 2 ))
+  # 拖点取卡片中部：贴底的动作按钮行会吃掉手势、卡片不翻（r5 实证）
+  UX_CARD_Y=$(( UX_DY1 - 130 * DENSITY / 160 ))
+  ux_frames_swipe ux-anim-smartcard \
+    $(( UX_CARD_CX + SCR_W / 4 )) "$UX_CARD_Y" $(( UX_CARD_CX - SCR_W / 4 )) "$UX_CARD_Y" 4500
+  sleep 1
+  ux_dump ux_card_after
+  # 自动轮播 5 秒一换，与断言赛跑：慢拖回弹时轮播可能把卡换回去、
+  # 签名恰好相同（矩阵多腿实证）。手动换卡成功后轮播暂停 8 秒，
+  # 故快滑重试并立刻 dump，签名一变即停；帧序列仍以慢拖那段为准
+  UX_CARD_TRY=0
+  while [ "$(ux_card_sig "$OUT/ux_card_after.xml")" = "$UX_CARD_BEFORE" ] && [ "$UX_CARD_TRY" -lt 3 ]; do
+    UX_CARD_TRY=$(( UX_CARD_TRY + 1 ))
+    log "ux smartcard: sig unchanged, retry $UX_CARD_TRY"
+    if [ "$UX_CARD_TRY" = 2 ]; then
+      # 圆点可点跳卡：滑动手势偶尔整段不被卡片吃住时换点按路径
+      adb shell input swipe $(( UX_DX1 + (UX_DX2 - UX_DX1) * 3 / 4 )) $(( UX_DY1 + 16 * DENSITY / 160 )) \
+        $(( UX_DX1 + (UX_DX2 - UX_DX1) * 3 / 4 )) $(( UX_DY1 + 16 * DENSITY / 160 )) 150 || true
+    else
+      adb shell input swipe $(( UX_CARD_CX + SCR_W / 4 )) "$UX_CARD_Y" \
+        $(( UX_CARD_CX - SCR_W / 4 )) "$UX_CARD_Y" 400 || true
+    fi
+    sleep 1
+    ux_dump ux_card_after
+  done
+  shot "smartcard-after-swipe"
+  UX_CARD_AFTER=$(ux_card_sig "$OUT/ux_card_after.xml")
+  log "ux smartcard: sig before=$UX_CARD_BEFORE after=$UX_CARD_AFTER"
+  if [ "$UX_CARD_AFTER" != "$UX_CARD_BEFORE" ] && grep -q 'resource-id="cover_hero"' "$OUT/ux_card_after.xml" 2> /dev/null; then
+    ok "ux-smartcard-swipe"
+  else
+    ng "ux-smartcard-swipe"
+  fi
+else
+  log "ux smartcard: no carousel dots (fewer than 2 cards) - swipe frames skipped (not counted)"
+fi
+# --- 32c. 程序坞分页帧 + AI 应用页落点 ---
+ux_dump ux_dock0
+UX_PANEL=$(ux_node ux_dock0 rid dock_panel || true)
+if [ -n "$UX_PANEL" ]; then
+  UX_PX1=$(echo "$UX_PANEL" | cut -d' ' -f1); UX_PY1=$(echo "$UX_PANEL" | cut -d' ' -f2)
+  UX_PX2=$(echo "$UX_PANEL" | cut -d' ' -f3); UX_PY2=$(echo "$UX_PANEL" | cut -d' ' -f4)
+  UX_PW=$(( UX_PX2 - UX_PX1 )); UX_PH=$(( UX_PY2 - UX_PY1 ))
+  if [ "$LANDSCAPE" = 1 ]; then
+    # 横屏竖列窄（约 88dp）：把手行横滑距离不够且起点贴右缘 rail，
+    # 改从列中部图标区起滑、终点甩出列左缘外（指针捕获后拖动继续）
+    UX_PAGE_Y=$(( UX_PY1 + UX_PH / 2 ))
+    # 起点取列中心：贴右缘起滑会命中字母 rail 打开应用中心（r4 实证）
+    UX_PAGE_X1=$(( (UX_PX1 + UX_PX2) / 2 )); UX_PAGE_X2=$(( UX_PX1 - 200 ))
+  else
+    UX_PAGE_Y=$(( UX_PY1 + 20 * DENSITY / 160 ))
+    UX_PAGE_X1=$(( UX_PX1 + UX_PW * 4 / 5 )); UX_PAGE_X2=$(( UX_PX1 + UX_PW / 6 ))
+  fi
+  ux_frames_swipe ux-anim-dock-paging \
+    "$UX_PAGE_X1" "$UX_PAGE_Y" "$UX_PAGE_X2" "$UX_PAGE_Y" 4500
+  sleep 2
+  ux_dump ux_aipage
+  if ! grep -q 'content-desc="AI 应用说明"' "$OUT/ux_aipage.xml" 2> /dev/null; then
+    log "ux dock paging: slow swipe did not land on AI page, retrying fast swipe"
+    adb shell input swipe "$UX_PAGE_X1" "$UX_PAGE_Y" "$UX_PAGE_X2" "$UX_PAGE_Y" 700 || true
+    sleep 2
+  fi
+  # 误入应用中心时先退回首页重试，避免后续子段连环截错页
+  ux_dump ux_aipage
+  if grep -q 'resource-id="appcenter_settings"' "$OUT/ux_aipage.xml" 2> /dev/null; then
+    log "ux dock paging: landed in App Center, backing out and retrying"
+    adb shell input keyevent KEYCODE_BACK || true
+    sleep 2
+    adb shell input swipe "$UX_PAGE_X1" "$UX_PAGE_Y" "$UX_PAGE_X2" "$UX_PAGE_Y" 700 || true
+    sleep 2
+  fi
+  ux_assert_shot "dock-ai-page" ux_aipage 'content-desc="AI 应用说明"' "dock-ai-page"
+else
+  ng "ux-dock-ai-page"
+  log "ux dock paging: dock_panel node missing - paging/bulb sub-segments skipped"
+fi
+# --- 32d. 灯泡页：AI tab 落点 -> 智能整理建议展开 -> 切常用 tab（录帧）
+#         -> 常用 tab 建议展开 ---
+# 灯泡热区贴程序坞底，中心点在模拟器三键导航栏 HOME 键上（首轮实证：
+# 点中心等于按 HOME、程序坞回智能页）；点热区上沿 15% 处避开导航栏。
+UX_BULB_B=$(ux_node ux_aipage desc "AI 应用说明" || true)
+UX_BULB_TAPPED=0
+UX_BULB_SKIP=0
+if [ -n "$UX_BULB_B" ] && [ "$(echo "$UX_BULB_B" | cut -d' ' -f2)" -gt $(( SCR_H - 130 )) ]; then
+  # 平板竖屏任务栏整块盖住灯泡热区（r8 实证 bounds 1928-2024 /
+  # 屏高 2048），点按落到任务栏；该腿跳过灯泡子段不计分，
+  # 灯泡表面由其余腿覆盖
+  log "ux bulb: hot zone behind system taskbar on this leg - bulb sub-segment skipped (not counted)"
+  UX_BULB_SKIP=1
+  UX_BULB_B=""
+fi
+if [ -n "$UX_BULB_B" ]; then
+  UX_BX=$(( ($(echo "$UX_BULB_B" | cut -d' ' -f1) + $(echo "$UX_BULB_B" | cut -d' ' -f3)) / 2 ))
+  UX_BH=$(( $(echo "$UX_BULB_B" | cut -d' ' -f4) - $(echo "$UX_BULB_B" | cut -d' ' -f2) ))
+  # 热区被导航栏裁短时（api29 高仅 31px）点中心，正常高点上沿 15%
+  if [ "$UX_BH" -lt 60 ]; then UX_BPCT=50; else UX_BPCT=15; fi
+  UX_BY=$(( $(echo "$UX_BULB_B" | cut -d' ' -f2) + UX_BH * UX_BPCT / 100 ))
+  log "ux tap bulb at ($UX_BX,$UX_BY) bounds=[$UX_BULB_B]"
+  adb shell input swipe "$UX_BX" "$UX_BY" "$UX_BX" "$UX_BY" 150 || true
+  UX_BULB_TAPPED=1
+fi
+if [ "$UX_BULB_TAPPED" = 1 ]; then
+  sleep 2
+  ux_dump ux_bulb_ai
+  if ! grep -q 'AI 应用都在这儿' "$OUT/ux_bulb_ai.xml" 2> /dev/null; then
+    log "ux bulb: sheet not open, retrying tap at hot-zone center"
+    UX_BY2=$(( $(echo "$UX_BULB_B" | cut -d' ' -f2) + UX_BH / 2 ))
+    adb shell input swipe "$UX_BX" "$UX_BY2" "$UX_BX" "$UX_BY2" 150 || true
+    sleep 2
+  fi
+  ux_assert_shot "bulb-ai-tab" ux_bulb_ai 'AI 应用都在这儿' "bulb-ai-tab"
+  if ux_tap_node ux_bulb_ai text "智能整理建议 ›"; then
+    sleep 2
+    ux_assert_shot "bulb-ai-suggest-expanded" ux_bulb_ai_sug '收起建议' "bulb-ai-suggest"
+  else
+    ng "ux-bulb-ai-suggest"
+  fi
+  ux_dump ux_bulb_ai2
+  UX_TAB_C=$(ux_center ux_bulb_ai2 text "常用应用" lowest || true)
+  if [ -n "$UX_TAB_C" ]; then
+    ux_trig_bulb_tab() { adb shell input swipe $UX_TAB_C $UX_TAB_C 150 || true; }
+    ux_record ux-anim-bulb-tab ux_trig_bulb_tab
+    sleep 1
+    ux_assert_shot "bulb-common-tab" ux_bulb_common '常用应用在这儿' "bulb-common-tab"
+    if ux_tap_node ux_bulb_common text "智能整理建议 ›"; then
+      sleep 2
+      ux_assert_shot "bulb-common-suggest-expanded" ux_bulb_common_sug '收起建议' "bulb-common-suggest"
+    else
+      ng "ux-bulb-common-suggest"
+    fi
+  else
+    ng "ux-bulb-common-tab"
+    ng "ux-bulb-common-suggest"
+  fi
+  adb shell input keyevent KEYCODE_BACK || true
+  sleep 2
+elif [ "$UX_BULB_SKIP" = 1 ]; then
+  : # 任务栏遮挡腿已记 log 跳过，不计分
+else
+  ng "ux-bulb-ai-tab"
+  ng "ux-bulb-ai-suggest"
+  ng "ux-bulb-common-tab"
+  ng "ux-bulb-common-suggest"
+  log "ux bulb: bulb node not found on AI page - bulb sub-segment failed"
+fi
+# --- 32e. 长按菜单：程序坞图标长按（录帧）+ 菜单落点 ---
+ux_dump ux_home1
+UX_ITEM_C=$(ux_center ux_home1 rid dock_item first || true)
+if [ -n "$UX_ITEM_C" ]; then
+  ux_trig_longpress() { adb shell input swipe $UX_ITEM_C $UX_ITEM_C 900 || true; }
+  ux_record ux-anim-longpress-menu ux_trig_longpress
+  sleep 1
+  ux_dump ux_longpress
+  if ! grep -q 'text="卸载"' "$OUT/ux_longpress.xml" 2> /dev/null; then
+    # 横屏首个图标长按偶尔没弹出（r5 实证）：换末个图标加长按压重试
+    log "ux longpress: menu not open, retrying longer press on last item"
+    UX_ITEM_C2=$(ux_center ux_home1 rid dock_item last || true)
+    [ -n "$UX_ITEM_C2" ] && adb shell input swipe $UX_ITEM_C2 $UX_ITEM_C2 1500 || true
+    sleep 1
+  fi
+  ux_assert_shot "longpress-menu" ux_longpress 'text="卸载"' "longpress-menu"
+  adb shell input keyevent KEYCODE_BACK || true
+  sleep 1
+else
+  ng "ux-longpress-menu"
+  log "ux longpress: dock_item node missing"
+fi
+# --- 32f. 程序坞升档帧：坞内上滑 D1->D2，面板面积变大断言，再下滑回 D1 ---
+ux_dump ux_dock1
+UX_PANEL=$(ux_node ux_dock1 rid dock_panel || true)
+# 竖屏 D2 面板高约 164dp、D1 约 120dp，以 150dp 为界判档
+# （dock_item 节点数在小屏上只组合出首行，不可靠，r9 实证）
+if [ -n "$UX_PANEL" ] && [ "$LANDSCAPE" != 1 ] \
+    && [ $(( $(echo "$UX_PANEL" | cut -d' ' -f4) - $(echo "$UX_PANEL" | cut -d' ' -f2) )) -gt $(( 150 * DENSITY / 160 )) ]; then
+  # 已在 D2（前段状态残留）：先坞内下滑回 D1 再升档，否则上滑
+  # 直接进应用中心、面板消失（small 腿实证 area after=0）
+  log "ux dock tier: already D2, swiping down to D1 first"
+  UX_DX=$(( ($(echo "$UX_PANEL" | cut -d' ' -f1) + $(echo "$UX_PANEL" | cut -d' ' -f3)) / 2 ))
+  UX_DY1=$(( $(echo "$UX_PANEL" | cut -d' ' -f2) + 60 * DENSITY / 160 ))
+  adb shell input swipe "$UX_DX" "$UX_DY1" "$UX_DX" $(( UX_DY1 + 160 * DENSITY / 160 )) 700 || true
+  sleep 2
+  ux_dump ux_dock1
+  UX_PANEL=$(ux_node ux_dock1 rid dock_panel || true)
+fi
+if [ -n "$UX_PANEL" ]; then
+  UX_PX1=$(echo "$UX_PANEL" | cut -d' ' -f1); UX_PY1=$(echo "$UX_PANEL" | cut -d' ' -f2)
+  UX_PX2=$(echo "$UX_PANEL" | cut -d' ' -f3); UX_PY2=$(echo "$UX_PANEL" | cut -d' ' -f4)
+  UX_AREA1=$(( (UX_PX2 - UX_PX1) * (UX_PY2 - UX_PY1) ))
+  UX_TIER_X=$(( (UX_PX1 + UX_PX2) / 2 ))
+  # 升档阈值 72dp：拖距须明显超过。起点取面板中上部、终点在其上方
+  # 200dp；横屏面板顶贴近屏顶时终点钳到 60、起点下移保拖距
+  UX_TIER_Y1=$(( UX_PY1 + (UX_PY2 - UX_PY1) * 2 / 5 ))
+  UX_TIER_Y2=$(( UX_TIER_Y1 - 200 * DENSITY / 160 ))
+  if [ "$UX_TIER_Y2" -lt 60 ]; then
+    UX_TIER_Y2=60
+    UX_TIER_Y1=$(( UX_TIER_Y2 + 200 * DENSITY / 160 ))
+  fi
+  # 升档在拖动过阈值瞬间触发、弹簧动画约 300ms，慢滑连拍抓不到
+  # 中间帧（首轮实证只有 D1/D2 始末两态），改录帧 + 快滑触发
+  ux_trig_tier() {
+    adb shell input swipe "$UX_TIER_X" "$UX_TIER_Y1" "$UX_TIER_X" "$UX_TIER_Y2" 700 || true
+  }
+  ux_record ux-anim-dock-tier ux_trig_tier
+  sleep 2
+  ux_dump ux_dock2
+  shot "dock-d2"
+  UX_PANEL2=$(ux_node ux_dock2 rid dock_panel || true)
+  UX_AREA2=0
+  if [ -n "$UX_PANEL2" ]; then
+    UX_AREA2=$(( ($(echo "$UX_PANEL2" | cut -d' ' -f3) - $(echo "$UX_PANEL2" | cut -d' ' -f1)) \
+      * ($(echo "$UX_PANEL2" | cut -d' ' -f4) - $(echo "$UX_PANEL2" | cut -d' ' -f2)) ))
+  fi
+  log "ux dock tier: panel area before=$UX_AREA1 after=$UX_AREA2"
+  if [ "$UX_AREA2" -gt $(( UX_AREA1 * 6 / 5 )) ]; then
+    ok "ux-dock-tier-d2"
+  else
+    ng "ux-dock-tier-d2"
+  fi
+  # 回 D1：坞内下滑（起点取新面板上部，避开底部系统手势区）
+  if [ -n "$UX_PANEL2" ]; then
+    UX_QY1=$(echo "$UX_PANEL2" | cut -d' ' -f2); UX_QY2=$(echo "$UX_PANEL2" | cut -d' ' -f4)
+    adb shell input swipe "$UX_TIER_X" $(( UX_QY1 + 40 * DENSITY / 160 )) \
+      "$UX_TIER_X" $(( UX_QY2 - 30 * DENSITY / 160 )) 700 || true
+    sleep 2
+    shot "dock-d1-return"
+  fi
+else
+  ng "ux-dock-tier-d2"
+  log "ux dock tier: dock_panel node missing"
+fi
+# --- 32g. 授权通知监听，粘性数合并进角标（未读区前置）---
+adb shell cmd notification allow_listener \
+  "$PKG/com.bobot.ailauncher.service.LauncherNotificationService" > /dev/null 2>&1 || true
+sleep 2
+ux_relaunch_home
+# --- 32h. 应用中心打开帧 + 未读区/角标落点 ---
+UX_SW=$(home_swipe_start)
+UX_SWX=$(echo "$UX_SW" | cut -d' ' -f1); UX_SWY=$(echo "$UX_SW" | cut -d' ' -f2)
+UX_SWEX=$(echo "$UX_SW" | cut -d' ' -f3); UX_SWEY=$(echo "$UX_SW" | cut -d' ' -f4)
+log "ux appcenter open: swipe from ($UX_SWX,$UX_SWY) to ($UX_SWEX,$UX_SWEY)"
+# 打开过渡在松手后才发生（首轮实证：慢滑中途连拍 4 帧全是静止首页），
+# 改 screenrecord + 快滑触发抓过渡帧，与 tab 切换同口径
+ux_trig_ac_open() {
+  adb shell input swipe "$UX_SWX" "$UX_SWY" "$UX_SWEX" "$UX_SWEY" 700 || true
+}
+ux_record ux-anim-appcenter-open ux_trig_ac_open
+sleep 2
+ux_dump ux_ac_open
+if ! grep -q 'resource-id="appcenter_settings"' "$OUT/ux_ac_open.xml" 2> /dev/null; then
+  log "ux appcenter open: slow swipe did not land, falling back to ac_open_d3"
+  ac_open_d3 ux_ac_open || true
+fi
+if [ -f "$OUT/ux_ac_open.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/ux_ac_open.xml"; then
+  ok "ux-appcenter-open"
+  UX_AC_OK=1
+else
+  ng "ux-appcenter-open"
+  UX_AC_OK=0
+fi
+if [ "$UX_AC_OK" = 1 ]; then
+  # 未读区在列表顶部附近，打开落点可能停在 A 组把未读顶出视口：
+  # 角标不在 dump 里就小步下滑回顶再判（下滑前先确认还在应用中心，
+  # 滑出去了就重进并停手，不在错误表面上判有无）
+  ux_dump ux_ac_unread
+  UX_TRY=0
+  while ! grep -q 'text="99+"\|text="7"' "$OUT/ux_ac_unread.xml" 2> /dev/null && [ "$UX_TRY" -lt 3 ]; do
+    UX_TRY=$((UX_TRY + 1))
+    adb shell input swipe "$(SX 540)" "$(SY 900)" "$(SX 540)" "$(SY 1400)" 300 || true
+    sleep 1
+    ux_dump ux_ac_unread
+    if ! grep -q 'resource-id="appcenter_settings"' "$OUT/ux_ac_unread.xml" 2> /dev/null; then
+      log "ux unread: scroll left App Center, reopening"
+      ac_open_d3 ux_ac_unread || true
+      break
+    fi
+  done
+  shot "appcenter-unread-badge"
+  if grep -q 'text="99+"\|text="7"' "$OUT/ux_ac_unread.xml" 2> /dev/null; then
+    ok "ux-unread-badge"
+  else
+    ng "ux-unread-badge"
+  fi
+# --- 32i. 星标区拖动排序帧（竖屏；横屏无拖动手柄，记 log 跳过不计）---
+  # 小步下滑找手柄：dockdrag_find_handles 的大步下滑在列表已到顶时
+  # 会触发下拉回首页（r1/r5 实证），这里步子小、滑出就重进
+  ux_find_handles_small() {
+    local TRY
+    for TRY in 1 2 3 4; do
+      dockdrag_dump ux_handles
+      if grep -q 'resource-id="appcenter_settings"' "$OUT/ux_handles.xml" 2> /dev/null; then
+        DOCK_HANDLES=$(dockdrag_handles "$OUT/ux_handles.xml" || true)
+        if [ "$(printf '%s' "$DOCK_HANDLES" | grep -c .)" -ge 2 ]; then
+          return 0
+        fi
+      else
+        ac_open_d3 ux_handles || true
+        DOCK_HANDLES=$(dockdrag_handles "$OUT/ux_handles.xml" || true)
+        if [ "$(printf '%s' "$DOCK_HANDLES" | grep -c .)" -ge 2 ]; then
+          return 0
+        fi
+      fi
+      adb shell input swipe "$(SX 540)" "$(SY 900)" "$(SX 540)" "$(SY 1100)" 400 || true
+      sleep 1
+    done
+    return 1
+  }
+  if [ "$LANDSCAPE" = 1 ]; then
+    log "ux starred drag: landscape leg has no drag handles - skipped (not counted)"
+  elif ux_find_handles_small; then
+    UX_H1=$(printf '%s' "$DOCK_HANDLES" | sed -n 1p)
+    UX_H2=$(printf '%s' "$DOCK_HANDLES" | sed -n 2p)
+    UX_H1N=$(echo "$UX_H1" | cut -d' ' -f3-)
+    UX_H2X=$(echo "$UX_H2" | cut -d' ' -f1); UX_H2Y=$(echo "$UX_H2" | cut -d' ' -f2)
+    UX_H2N=$(echo "$UX_H2" | cut -d' ' -f3-)
+    shot "appcenter-starred"
+    log "ux starred drag: before top='$UX_H1N' next='$UX_H2N'"
+    # 拖速与第 31 段同口径 1200ms（已实证换位）；慢拖+连拍 screencap
+    # 会拖慢输入注入、行被拖出星标区（两轮实证），改录帧抓中间态
+    ux_trig_starred() {
+      adb shell input swipe "$UX_H2X" "$UX_H2Y" "$UX_H2X" $(( UX_H2Y - 192 * DENSITY / 160 )) 1200 || true
+    }
+    ux_record ux-anim-starred-drag ux_trig_starred
+    sleep 2
+    shot "starred-after-drag"
+    # 拖后验证只拉一份 dump 解析手柄，不用 dockdrag_find_handles——
+    # 它靠反复下滑找手柄，列表已在顶时下滑会触发下拉回首页
+    # （首轮实证：验证动作把自己滑出应用中心，后段意图输入连带失败）
+    # 拖动会顺带把列表上滚一行、首行顶出视口（r4 帧实证：换位其实
+    # 发生了，只是首行藏在搜索胶囊下），小步下滑回顶再解析
+    if ux_find_handles_small; then
+      UX_A1N=$(printf '%s' "$DOCK_HANDLES" | sed -n 1p | cut -d' ' -f3-)
+      UX_A2N=$(printf '%s' "$DOCK_HANDLES" | sed -n 2p | cut -d' ' -f3-)
+      log "ux starred drag: after top='$UX_A1N' next='$UX_A2N'"
+      if [ "$UX_A1N" = "$UX_H2N" ] && [ "$UX_A2N" = "$UX_H1N" ]; then
+        ok "ux-starred-drag"
+      else
+        ng "ux-starred-drag"
+      fi
+    else
+      ng "ux-starred-drag"
+      log "ux starred drag: handles gone after drag"
+    fi
+  else
+    ng "ux-starred-drag"
+    log "ux starred drag: fewer than 2 drag handles found"
+  fi
+# --- 32j. 意图输入与结果：点胶囊输 cal，结果行 + 清空钮落点 ---
+  ux_dump ux_ac_intent0
+  if ! grep -q 'resource-id="intent_input"' "$OUT/ux_ac_intent0.xml" 2> /dev/null; then
+    log "ux intent: input node missing, reopening App Center once"
+    ac_open_d3 ux_ac_intent0 || true
+  fi
+  if ux_tap_node ux_ac_intent0 rid intent_input; then
+    sleep 2
+    adb shell input text "cal" || true
+    sleep 1
+    ux_dump ux_intent
+    shot "intent-input-results"
+    if grep -q 'text="Calendar"' "$OUT/ux_intent.xml" 2> /dev/null \
+        && grep -q 'content-desc="清空"' "$OUT/ux_intent.xml" 2> /dev/null; then
+      ok "ux-intent-input-results"
+    else
+      ng "ux-intent-input-results"
+    fi
+    adb shell input keyevent KEYCODE_BACK || true
+    sleep 1
+    ux_dump ux_intent2
+    ux_tap_node ux_intent2 desc "清空" || ux_tap_node ux_intent2 rid intent_clear || true
+    sleep 1
+  else
+    ng "ux-intent-input-results"
+    log "ux intent: intent_input node missing"
+  fi
+# --- 32k. 应用中心关闭帧：BACK 回首页（录帧）+ 首页落点 ---
+  ux_trig_back() {
+    adb shell input keyevent KEYCODE_BACK || true
+    sleep 1
+    adb shell input keyevent KEYCODE_BACK || true
+  }
+  ux_record ux-anim-appcenter-close ux_trig_back
+  sleep 1
+  ux_dump ux_home2
+  shot "home-after-appcenter-close"
+  if grep -q 'resource-id="dock_panel"' "$OUT/ux_home2.xml" 2> /dev/null \
+      && ! grep -q 'resource-id="appcenter_settings"' "$OUT/ux_home2.xml" 2> /dev/null; then
+    ok "ux-appcenter-close"
+  else
+    ng "ux-appcenter-close"
+  fi
+else
+  ng "ux-unread-badge"
+  ng "ux-intent-input-results"
+  ng "ux-appcenter-close"
+  [ "$LANDSCAPE" = 1 ] || ng "ux-starred-drag"
+  log "ux-evidence: app center not reached - unread/starred/intent/close failed"
+fi
+fi
+adb shell input keyevent KEYCODE_HOME || true
+sleep 1
+log "ux-evidence: segment 32 done"
+
 # --- 23. crash 检查（只看本包 FATAL，避免系统噪音）---
 if adb logcat -d 2>/dev/null | grep -i "FATAL EXCEPTION" | grep -q "$PKG"; then
   ng "no-fatal-crash"
@@ -2757,6 +3410,26 @@ fi
 # 派生口径本体由 LocalSearchGateTest 单测锁死，composing 排除归真机项。
 
 
+
+# --- 33. 开屏引导（证据管线，2026-12-20）：清数据后首启截引导卡 ---
+# 排在第 28 段之后：pm clear 会清掉前面各段种的 prefs 与 Key，
+# 放最后不影响既有断言。首启表面 = 首页引导卡（按权限分的四张，
+# 见 GuideCards；默认桌面已设，不出设默认卡）。落点断言认引导卡
+# 动作行（打开*提醒/回拨）、「我知道了」或设默认桌面卡，截错页判 FAIL。
+# （首轮实证：pm clear 后先出设默认桌面卡，它就是开屏引导的第一张）
+log "ux-evidence: segment 33 onboarding start"
+adb shell pm clear "$PKG" > /dev/null 2>&1 || true
+sleep 1
+adb shell am start -n "$PKG/.MainActivity" > /dev/null 2>&1 || true
+sleep 5
+ux_dump ux_onboard
+shot "onboarding-first-launch"
+if grep -qE '打开(通知提醒|电话回拨|短信提醒|日历提醒)|我知道了|设为默认桌面' "$OUT/ux_onboard.xml" 2> /dev/null; then
+  ok "ux-onboarding-guide"
+else
+  ng "ux-onboarding-guide"
+fi
+log "ux-evidence: segment 33 done"
 
 if [ "$ENV_INVALID" = "1" ]; then
   log "RESULT pass=$PASS fail=$FAIL env_deaths=$ENV_DEATHS ENV-INVALID"
