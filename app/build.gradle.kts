@@ -12,7 +12,7 @@ android {
         applicationId = "com.bobot.ailauncher"
         minSdk = 29
         targetSdk = 34
-        versionCode = 646
+        versionCode = 647
         versionName = "1.4.103"
     }
 
