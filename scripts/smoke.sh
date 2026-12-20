@@ -2637,6 +2637,42 @@ if [ "$(echo "$UX_STICKY_PKGS" | wc -w)" -ge 1 ]; then
 else
   UX_SEED_OK=0
 fi
+# 置顶图钉 seed（646，Bob 2026-12-20「加图钉」）：把第一个未读应用
+# 同时置顶（追加进 dock_pinned），未读区里它应带小图钉、另一个
+# 未读应用不带。先 force-stop 防运行中 prefs 缓存回写覆盖；
+# ui_prefs.xml 读出改一键再写回，不动其它键。
+# UX_STICKY_PKGS 带前导空格，cut -f1 会取到空串，必须 awk 取首词
+UX_PIN_PKG=$(echo "$UX_STICKY_PKGS" | awk '{print $1}')
+if [ -n "$UX_PIN_PKG" ]; then
+  adb shell am force-stop "$PKG" > /dev/null 2>&1 || true
+  sleep 1
+  adb shell "run-as $PKG cat shared_prefs/ui_prefs.xml" > "$OUT/ui_prefs_pin.xml" 2> /dev/null || true
+  python3 - "$OUT/ui_prefs_pin.xml" "$UX_PIN_PKG" <<'PYEOF2'
+import re, sys
+path, pkg = sys.argv[1], sys.argv[2]
+try:
+    data = open(path, encoding="utf-8").read()
+except Exception:
+    data = ""
+m = re.search(r'(<string name="dock_pinned">)(.*?)(</string>)', data, re.S)
+if m:
+    cur = [x.strip() for x in m.group(2).split("\n") if x.strip()]
+    if pkg not in cur:
+        cur.append(pkg)
+    data = data[:m.start()] + m.group(1) + "\n".join(cur) + m.group(3) + data[m.end():]
+elif "</map>" in data:
+    data = data.replace("</map>", '    <string name="dock_pinned">' + pkg + "</string>\n</map>", 1)
+else:
+    data = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+            '    <string name="dock_pinned">' + pkg + "</string>\n</map>\n")
+open(path, "w", encoding="utf-8").write(data)
+PYEOF2
+  adb push "$OUT/ui_prefs_pin.xml" /data/local/tmp/ui_prefs_pin.xml > /dev/null 2>&1 || true
+  adb shell "run-as $PKG cp /data/local/tmp/ui_prefs_pin.xml shared_prefs/ui_prefs.xml" || true
+  adb shell "run-as $PKG chmod 660 shared_prefs/ui_prefs.xml" || true
+  adb shell "run-as $PKG cat shared_prefs/ui_prefs.xml" 2> /dev/null | grep -q "$UX_PIN_PKG" || UX_SEED_OK=0
+  log "ux seed: pinned+unread=[$UX_PIN_PKG]"
+fi
 if [ "$UX_SEED_OK" = 1 ]; then ok "ux-seed"; else ng "ux-seed"; fi
 ux_relaunch_home
 ux_dump ux_home0
@@ -2962,6 +2998,14 @@ if [ "$UX_AC_OK" = 1 ]; then
   else
     ng "ux-unread-badge"
   fi
+  # 置顶图钉（646）：seed 里第一个未读应用同时置顶，未读区应有
+  # content-desc="已置顶" 的图钉节点（非置顶未读行不画，恰 1 个；
+  # 容忍视口只露置顶行时仍为 1，故判 >=1 不判等值防脆）。
+  if grep -q 'content-desc="已置顶"' "$OUT/ux_ac_unread.xml" 2> /dev/null; then
+    ok "ux-unread-pin"
+  else
+    ng "ux-unread-pin"
+  fi
 # --- 32i. 星标区拖动排序帧（竖屏；横屏无拖动手柄，记 log 跳过不计）---
   # 小步下滑找手柄：dockdrag_find_handles 的大步下滑在列表已到顶时
   # 会触发下拉回首页（r1/r5 实证），这里步子小、滑出就重进
@@ -3071,6 +3115,7 @@ if [ "$UX_AC_OK" = 1 ]; then
   fi
 else
   ng "ux-unread-badge"
+  ng "ux-unread-pin"
   ng "ux-intent-input-results"
   ng "ux-appcenter-close"
   [ "$LANDSCAPE" = 1 ] || ng "ux-starred-drag"

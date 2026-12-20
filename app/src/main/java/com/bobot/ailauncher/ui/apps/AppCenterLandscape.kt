@@ -627,6 +627,9 @@ fun AppCenterLandscape(
                                     if (gridItem.isUnread) {
                                         LandscapeGridAppCell(
                                             app = gridItem.app,
+                                            // 置顶图钉（Bob 2026-12-20）：横屏未读格与
+                                            // 竖屏未读行同款，置顶才画（格内判）。
+                                            showPinnedMark = true,
                                             onLaunch = { app ->
                                                 val opened = onOpenUnreadApp(app)
                                                 if (opened && pkg in activeNotifPkgs) {
@@ -1312,11 +1315,19 @@ private fun LandscapeFabButton(
 private fun LandscapeGridAppCell(
     app: AppInfo,
     onLaunch: (AppInfo) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // 置顶图钉（Bob 2026-12-20）：只有未读格传 true，置顶才画；
+    // 与竖屏未读行共用 PinnedMark（图标右下角，与角标对角）。
+    showPinnedMark: Boolean = false
 ) {
     // 未读角标（Bob 2026-11-07 晚）：通知监听汇总的该包条数；>0 才显示。
     val badgeCounts by NotificationRepository.badgeCounts.collectAsState()
     val badgeCount = badgeCounts[app.packageName] ?: 0
+    val context = LocalContext.current
+    val dockTick by UiPrefs.dockTick.collectAsState()
+    val isPinned = remember(dockTick) {
+        UiPrefs.getDockPinned(context).contains(app.packageName)
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -1341,6 +1352,13 @@ private fun LandscapeGridAppCell(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = 4.dp, y = (-4).dp)
+                )
+            }
+            if (showPinnedMark && isPinned) {
+                PinnedMark(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 4.dp, y = 4.dp)
                 )
             }
         }

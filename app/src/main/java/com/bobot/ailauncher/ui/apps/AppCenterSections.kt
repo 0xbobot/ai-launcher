@@ -1110,6 +1110,9 @@ fun LazyListScope.AppCenterUnreadSection(
                             displayLabel = unreadDisplayNames[app.packageName],
                             preview = unreadPreviews[app.packageName],
                             swipeActionsEnabled = false,
+                            // 置顶图钉（Bob 2026-12-20）：未读行才画，
+                            // 是否置顶由行内 isPinned 判，非置顶不画。
+                            showPinnedMark = true,
                             onLongClick = {
                                 actions.hapticView.confirmHaptic()
                                 actions.onPopupAppChange(app)

@@ -30,8 +30,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -116,6 +119,11 @@ internal fun AppRow(
     // 与滑动浮层同款图标与动作）；调用方只给展示顺序前 3 行传 true，
     // 用户滑过／点过一次行动作后调用方撤下（peekPkgs 传空集）。
     showActionPeek: Boolean = false,
+    // 置顶图钉（Bob 2026-12-20 拍板「加图钉」）：置顶应用有未读时只在
+    // 未读区出现、从星标区剔除（单一归属不动），未读行图标右下角加
+    // 小图钉表明它也是置顶的。调用方只给未读行传 true，其余行不画；
+    // 是否置顶仍读本行已有的 isPinned（dock_pinned 单一来源）。
+    showPinnedMark: Boolean = false,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -356,6 +364,16 @@ internal fun AppRow(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .offset(x = 4.dp, y = (-4).dp)
+                                .graphicsLayer { alpha = contentAlpha }
+                        )
+                    }
+                    // 置顶图钉：与未读角标对角（角标右上、图钉右下），
+                    // 不挤应用名/角标/行尾动作；拖动弱化同 contentAlpha。
+                    if (showPinnedMark && isPinned) {
+                        PinnedMark(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset(x = 4.dp, y = 4.dp)
                                 .graphicsLayer { alpha = contentAlpha }
                         )
                     }
@@ -621,4 +639,32 @@ internal fun pinyinInitial(c: Char): Char {
 internal fun pinyinInitialWithDict(context: Context, c: Char): Char {
     val fromDict = AppSearchIndex.pinyinInitialOf(context, c)
     return if (fromDict != '#') fromDict else pinyinInitial(c)
+}
+
+/**
+ * 置顶小图钉（Bob 2026-12-20）：未读行/格里表明该应用同时已置顶
+ * （固定在程序坞上）——单一归属口径下它从星标区剔除、只在未读区
+ * 出现，图钉是它没丢的留痕。样式与灯泡页固定标识同口径：金实心
+ * PushPin（PinToggleIcon 的 pinned 态，Accent 金）；这里是状态标记
+ * 不是开关，不加光晕、不用描边态。20dp 圆形 Card 底 + Divider 描边
+ * 压在图标右下角（与右上角未读角标对角），彩色图标上也读得清；
+ * 纯视觉覆盖层不抢点按，TalkBack 读「已置顶」。竖屏未读行与横屏
+ * 未读格共用这一个，两处同形同色。
+ */
+@Composable
+internal fun PinnedMark(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(20.dp)
+            .background(AILauncherColors.current.Card, CircleShape)
+            .border(1.dp, AILauncherColors.current.Divider, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Filled.PushPin,
+            contentDescription = "已置顶",
+            tint = AILauncherColors.current.Accent,
+            modifier = Modifier.size(12.dp)
+        )
+    }
 }
