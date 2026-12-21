@@ -354,16 +354,14 @@ internal fun AppRow(
                             .clip(RoundedCornerShape(12.dp))
                             .graphicsLayer { alpha = contentAlpha }
                     )
-                    if (badgeCount > 0) {
-                        AppBadge(
-                            count = badgeCount,
-                            height = 18.dp,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .offset(x = 4.dp, y = (-4).dp)
-                                .graphicsLayer { alpha = contentAlpha }
-                        )
-                    }
+                    AppBadge(
+                        count = badgeCount,
+                        height = 18.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 4.dp, y = (-4).dp)
+                            .graphicsLayer { alpha = contentAlpha }
+                    )
                     // 置顶图钉：与未读角标对角（角标右上、图钉右下），
                     // 不挤应用名/角标/行尾动作；拖动弱化同 contentAlpha。
                     if (showPinnedMark && isPinned) {

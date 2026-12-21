@@ -3098,15 +3098,13 @@ private fun DockIconButton(
         // 未读角标：叠在图标右上角、微微压住角；纯视觉覆盖层，不加点击、
         // 不消费触摸（点按仍走图标本身，长按菜单不受影响）。高度按图标尺寸走
         // （D1 56dp 图标→20dp，D2 46dp 图标→18dp，调用方传 badgeHeight）。
-        if (badgeCount > 0) {
-            AppBadge(
-                count = badgeCount,
-                height = badgeHeight,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 4.dp, y = (-4).dp)
-            )
-        }
+        AppBadge(
+            count = badgeCount,
+            height = badgeHeight,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 4.dp, y = (-4).dp)
+        )
         AppPopupMenu(
             app = app,
             expanded = menuApp == app,

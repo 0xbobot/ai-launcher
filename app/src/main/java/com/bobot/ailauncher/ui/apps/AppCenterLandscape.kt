@@ -1338,15 +1338,13 @@ private fun LandscapeGridAppCell(
                     .size(LandscapeGridIconSize)
                     .clip(RoundedCornerShape(12.dp))
             )
-            if (badgeCount > 0) {
-                AppBadge(
-                    count = badgeCount,
-                    height = 18.dp,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 4.dp, y = (-4).dp)
-                )
-            }
+            AppBadge(
+                count = badgeCount,
+                height = 18.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 4.dp, y = (-4).dp)
+            )
             if (showPinnedMark && isPinned) {
                 PinnedMark(
                     modifier = Modifier
