@@ -133,9 +133,7 @@ internal fun AppRow(
 
     // v0.35.0：Dock 置顶切换——已置顶则移出，未置顶则追加到末尾（Dock 里按此顺序排最前）
     val isPinned = rememberIsPinned(app.packageName)
-    // 未读角标（Bob 2026-11-07 晚）：通知监听汇总的该包条数；>0 才显示。
-    val badgeCounts by NotificationRepository.badgeCounts.collectAsState()
-    val badgeCount = badgeCounts[app.packageName] ?: 0
+    val badgeCount = rememberBadgeCount(app.packageName)
 
     fun togglePin() {
         // 文案审计第 2 批：★ 被用过一次（滑到底／点浮层图标／点 peek 图标），
@@ -679,4 +677,14 @@ internal fun rememberIsPinned(packageName: String): Boolean {
     return remember(dockTick, packageName) {
         UiPrefs.getDockPinned(context).contains(packageName)
     }
+}
+
+/**
+ * 未读角标数（Bob 2026-11-07 晚）：通知监听汇总的该包条数，>0 才显示
+ * （AppBadge 自行对 0 隐藏）。行/横屏格/程序坞图标三处共用同一订阅。
+ */
+@Composable
+internal fun rememberBadgeCount(packageName: String): Int {
+    val badgeCounts by NotificationRepository.badgeCounts.collectAsState()
+    return badgeCounts[packageName] ?: 0
 }

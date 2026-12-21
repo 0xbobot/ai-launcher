@@ -135,7 +135,6 @@ import com.bobot.ailauncher.data.AppUsageTracker
 import com.bobot.ailauncher.data.BadgeProbe
 import com.bobot.ailauncher.data.BadgeStickyStore
 import com.bobot.ailauncher.data.InstalledApps
-import com.bobot.ailauncher.data.NotificationRepository
 import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.ui.components.AppBadge
 import com.bobot.ailauncher.ui.components.AppIconImage
@@ -3068,9 +3067,7 @@ private fun DockIconButton(
     onIconPositioned: (String, Offset) -> Unit = { _, _ -> }
 ) {
     val hapticView = LocalView.current
-    // 未读角标（Bob 2026-11-07 晚）：通知监听汇总的该包条数；>0 才显示。
-    val badgeCounts by NotificationRepository.badgeCounts.collectAsState()
-    val badgeCount = badgeCounts[app.packageName] ?: 0
+    val badgeCount = rememberBadgeCount(app.packageName)
     Box(modifier = modifier
         .onGloballyPositioned { coords ->
             onIconPositioned(

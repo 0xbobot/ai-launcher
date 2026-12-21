@@ -80,7 +80,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.bobot.ailauncher.data.AppCatalog
 import com.bobot.ailauncher.data.AppInfo
-import com.bobot.ailauncher.data.NotificationRepository
 import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.ui.components.AppBadge
 import com.bobot.ailauncher.ui.components.AppIconImage
@@ -1320,9 +1319,7 @@ private fun LandscapeGridAppCell(
     // 与竖屏未读行共用 PinnedMark（图标右下角，与角标对角）。
     showPinnedMark: Boolean = false
 ) {
-    // 未读角标（Bob 2026-11-07 晚）：通知监听汇总的该包条数；>0 才显示。
-    val badgeCounts by NotificationRepository.badgeCounts.collectAsState()
-    val badgeCount = badgeCounts[app.packageName] ?: 0
+    val badgeCount = rememberBadgeCount(app.packageName)
     val isPinned = rememberIsPinned(app.packageName)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
