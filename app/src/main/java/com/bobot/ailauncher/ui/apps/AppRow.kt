@@ -132,8 +132,7 @@ internal fun AppRow(
     // v0.41.11：openAppDetails/uninstallApp 已移到长按菜单（AppPopupMenu），此处删除
 
     // v0.35.0：Dock 置顶切换——已置顶则移出，未置顶则追加到末尾（Dock 里按此顺序排最前）
-    val dockTick by UiPrefs.dockTick.collectAsState()
-    val isPinned = remember(dockTick) { UiPrefs.getDockPinned(context).contains(app.packageName) }
+    val isPinned = rememberIsPinned(app.packageName)
     // 未读角标（Bob 2026-11-07 晚）：通知监听汇总的该包条数；>0 才显示。
     val badgeCounts by NotificationRepository.badgeCounts.collectAsState()
     val badgeCount = badgeCounts[app.packageName] ?: 0
@@ -666,5 +665,18 @@ internal fun PinnedMark(modifier: Modifier = Modifier) {
             tint = AILauncherColors.current.Accent,
             modifier = Modifier.size(12.dp)
         )
+    }
+}
+
+/**
+ * 是否已置顶（固定在程序坞上）：dock_pinned 单一来源，dockTick 变化时
+ * 重读。竖屏行与横屏未读格共用，避免两处手写同一订阅+查询。
+ */
+@Composable
+internal fun rememberIsPinned(packageName: String): Boolean {
+    val context = LocalContext.current
+    val dockTick by UiPrefs.dockTick.collectAsState()
+    return remember(dockTick, packageName) {
+        UiPrefs.getDockPinned(context).contains(packageName)
     }
 }

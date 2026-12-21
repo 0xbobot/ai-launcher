@@ -1323,11 +1323,7 @@ private fun LandscapeGridAppCell(
     // 未读角标（Bob 2026-11-07 晚）：通知监听汇总的该包条数；>0 才显示。
     val badgeCounts by NotificationRepository.badgeCounts.collectAsState()
     val badgeCount = badgeCounts[app.packageName] ?: 0
-    val context = LocalContext.current
-    val dockTick by UiPrefs.dockTick.collectAsState()
-    val isPinned = remember(dockTick) {
-        UiPrefs.getDockPinned(context).contains(app.packageName)
-    }
+    val isPinned = rememberIsPinned(app.packageName)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
