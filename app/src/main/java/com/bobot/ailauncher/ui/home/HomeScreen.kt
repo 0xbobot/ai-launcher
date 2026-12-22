@@ -266,12 +266,6 @@ fun HomeScreen(
             // 还要能接着答；其落定退出走状态通道）。
             // v0.68.17：落点跟踪已删除（触发改为"任何左滑"，不再需要真实落点）
             .pointerInput(blindCtl) {
-                fun cardStackLocal() = cardStackBoundsInRoot.toLocal(rootPosInRoot)
-                fun blindExclusionContains(start: Offset): Boolean =
-                    blindStartExcluded(
-                        start, null,
-                        dockBoundsInRoot.toLocal(rootPosInRoot), cardStackLocal()
-                    )
                 // 滑动批（修划不动）：父层在 down 阶段就判定排除——
                 // 起点在卡片/Dock 矩形内整触不认领盲操、不 consume，
                 // 不再靠 detectDragGestures 认领后在 onDrag 里不 consume
@@ -282,11 +276,15 @@ fun HomeScreen(
                     val down = awaitFirstDown()
                     var totalX = 0f
                     var totalY = 0f
-                    val gestureOnCardStack = cardStackLocal()?.let {
+                    // 卡片矩形只换算一次：纵向 fallback 与盲操仲裁共用同一份。
+                    val cardStackLocal = cardStackBoundsInRoot.toLocal(rootPosInRoot)
+                    val gestureOnCardStack = cardStackLocal?.let {
                         !it.isEmpty && it.contains(down.position)
                     } == true
-                    val gestureExcludedFromBlind =
-                        blindExclusionContains(down.position)
+                    val gestureExcludedFromBlind = blindStartExcluded(
+                        down.position, null,
+                        dockBoundsInRoot.toLocal(rootPosInRoot), cardStackLocal
+                    )
                     var blindStarted = false
                     var slopPassed = false
                     var lastPos = down.position
