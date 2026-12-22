@@ -130,6 +130,16 @@ def main() -> int:
     elif mode == "paper":
         row = b"\x00" + bytes((0xF4, 0xF2, 0xEE)) * w
         _write_png(out, w, h, [row] * h)
+    elif mode == "dark":
+        # 深色壁纸（2026-12-22 浅色壁纸字色批）：深蓝黑渐变，白字档不变取证。
+        rows = []
+        for y in range(h):
+            t = y / max(h - 1, 1)
+            r = int(0x1B + (0x05 - 0x1B) * t)
+            g = int(0x24 + (0x07 - 0x24) * t)
+            b = int(0x3A + (0x10 - 0x3A) * t)
+            rows.append(b"\x00" + bytes((r, g, b)) * w)
+        _write_png(out, w, h, rows)
     else:
         return 2
     return 0

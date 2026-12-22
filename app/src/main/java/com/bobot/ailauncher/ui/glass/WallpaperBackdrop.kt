@@ -65,6 +65,29 @@ internal fun SystemWallpaperLayer(state: GlassBackdropState, modifier: Modifier 
         }
     }
     LaunchedEffect(state.wallpaperTick) {
+        // WallpaperColors 判深浅（2026-12-22 方案 A）：getWallpaperColors
+        // 不需要任何权限（读像素才需要），Android 14+ 照常可用；与位图加载
+        // 分开读，位图读不到时字色判档仍成立。tick 由颜色变化监听 bump，
+        // 换壁纸后自动跟上。
+        val colors = withContext(Dispatchers.IO) {
+            runCatching {
+                WallpaperManager.getInstance(context)
+                    ?.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+            }.getOrNull()
+        }
+        state.wallpaperSupportsDarkText = colors?.let {
+            it.colorHints and android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+        }
+        state.wallpaperPrimaryLuminance = colors?.let {
+            GlassPolicy.relativeLuminance(it.primaryColor.toArgb())
+        }
+        android.util.Log.d(
+            "WallpaperColors",
+            "supportsDark=${state.wallpaperSupportsDarkText} " +
+                "primaryLum=${state.wallpaperPrimaryLuminance} " +
+                "primary=${colors?.primaryColor?.toArgb()?.let { Integer.toHexString(it) }} " +
+                "hints=${colors?.colorHints}"
+        )
         val loaded = withContext(Dispatchers.IO) {
             runCatching { loadSystemWallpaper(context) }.getOrNull()
         }

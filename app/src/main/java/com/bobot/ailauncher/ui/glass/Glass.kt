@@ -95,6 +95,15 @@ class GlassBackdropState internal constructor() {
      */
     var briefingLuminance by mutableStateOf<List<GlassPolicy.BandLuminance>>(emptyList())
 
+    /**
+     * 系统 WallpaperColors 判深浅（2026-12-22 方案 A）：带亮度在 Android 14+
+     * 恒空（读壁纸像素必抛异常），简报字色改靠这两个字段判档，见 PetZone。
+     * supportsDarkText = HINT_SUPPORTS_DARK_TEXT；primaryLuminance = 主色
+     * 相对亮度。null = 尚未读到／读不到，调用方跟随浅/深主题。
+     */
+    var wallpaperSupportsDarkText by mutableStateOf<Boolean?>(null)
+    var wallpaperPrimaryLuminance by mutableStateOf<Double?>(null)
+
     /** 壁纸重采样 tick：壁纸变化监听回调时 +1，SystemWallpaperLayer 据此重载。 */
     var wallpaperTick by mutableIntStateOf(0)
 

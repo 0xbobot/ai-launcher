@@ -41,6 +41,7 @@ class MainActivity : FragmentActivity() {
         // 真异常，验证崩溃日志端到端落盘；release 包 BuildConfig.DEBUG 恒
         // false 不存在此入口，用户界面没有任何「测试崩溃」按钮
         throwIfSmokeCrash(intent)
+        setWallpaperIfSmoke(intent)
         // 崩溃逃生通道（核心版）：连续崩两次出恢复屏，不再进正常首页。
         // 在 setContent 之前算好，恢复屏要盖过首页与引导。
         val showRecoveryAtStart =
@@ -188,6 +189,7 @@ class MainActivity : FragmentActivity() {
         // v0.68.100（卫生批）：冒烟崩溃 extra 也认 onNewIntent——桌面进程
         // 常驻/被系统自动拉起时 am start 走的是这里，不是 onCreate
         throwIfSmokeCrash(intent)
+        setWallpaperIfSmoke(intent)
         // v0.32.3：长按快捷方式"检查更新"
         if (intent.action == "com.bobot.ailauncher.CHECK_UPDATE") {
             checkUpdateNow()
@@ -214,6 +216,24 @@ class MainActivity : FragmentActivity() {
     private fun throwIfSmokeCrash(intent: Intent?) {
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("smoke_crash", false) == true) {
             throw RuntimeException("smoke-test crash (debug only)")
+        }
+    }
+
+    /** 2026-12-22 浅色壁纸字色批：debug 冒烟专用正规设壁纸（release 恒不触发）。
+     * root 直换壁纸文件绕过 WallpaperManagerService 的颜色提取，
+     * getWallpaperColors 恒空/陈旧，字色判档无从取证；经 setBitmap 走
+     * 与真机用户设壁纸相同的路径，系统提取颜色并回调 OnColorsChanged。 */
+    private fun setWallpaperIfSmoke(intent: Intent?) {
+        if (!BuildConfig.DEBUG) return
+        val path = intent?.getStringExtra("smoke_set_wallpaper") ?: return
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val r = runCatching {
+                val bmp = android.graphics.BitmapFactory.decodeFile(path)
+                check(bmp != null) { "decode null: $path" }
+                android.app.WallpaperManager.getInstance(this@MainActivity)
+                    .setBitmap(bmp, null, true, android.app.WallpaperManager.FLAG_SYSTEM)
+            }
+            android.util.Log.d("WallpaperColors", "smoke setBitmap $path -> $r")
         }
     }
 

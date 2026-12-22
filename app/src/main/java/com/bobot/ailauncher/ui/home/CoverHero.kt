@@ -155,7 +155,7 @@ fun CoverHeroGiantTime(
                     text = dateText,
                     fontSize = AILauncherType.Caption.fontSize,
                     tracking = 4.dp,
-                    color = palette.title.copy(alpha = 0.45f)
+                    color = palette.body
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -259,7 +259,7 @@ fun CoverHeroGiantTime(
                     text = if (quiet) weatherDesc else listOf(weatherDesc, daypartLine).filter { it.isNotBlank() }.joinToString(" · "),
                     fontSize = AILauncherType.BodyLarge.fontSize,
                     lineHeight = 28.sp,
-                    color = palette.title.copy(alpha = 0.6f)
+                    color = palette.body
                 )
             }
         }
@@ -364,7 +364,7 @@ fun CoverHeroLandscape(
                 text = dateText,
                 fontSize = AILauncherType.Caption.fontSize,
                 tracking = 4.dp,
-                color = palette.title.copy(alpha = 0.45f)
+                color = palette.body
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -392,7 +392,7 @@ fun CoverHeroLandscape(
             Text(style = briefingTextShadowStyle,
                 text = weatherDesc,
                 fontSize = AILauncherType.Callout.fontSize,
-                color = palette.title.copy(alpha = 0.6f)
+                color = palette.body
             )
         }
     }

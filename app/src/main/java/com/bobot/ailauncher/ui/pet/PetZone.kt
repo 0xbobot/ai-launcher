@@ -272,8 +272,23 @@ fun PetZone(
                 GlassPolicy.contrastRatio(lightLum, zoneMean)
             ) BriefingTextMode.DARK_TEXT else BriefingTextMode.LIGHT_TEXT
         }
-        briefingDecision == BriefingTextMode.FALLBACK_SCRIM ->
-            briefingLastPalette ?: BriefingTextMode.LIGHT_TEXT
+        briefingDecision == BriefingTextMode.FALLBACK_SCRIM -> {
+            // 无带数据（Android 14+ 常态，读壁纸像素必抛异常）：2026-12-22
+            // Bob 拍板方案 A——改读系统 WallpaperColors 判深浅（hint 优先、
+            // 主色亮度兜底，浅壁纸深墨字、深壁纸白字不变）；colors 也读
+            // 不到时沿用上次档，再没有就跟随浅/深主题，不再盲选白字。
+            val supportsDark = glassState?.wallpaperSupportsDarkText
+            val primaryLum = glassState?.wallpaperPrimaryLuminance
+            if (supportsDark != null || primaryLum != null) {
+                BriefingAdaptiveText.decideFromWallpaperColors(
+                    supportsDark == true, primaryLum
+                )
+            } else {
+                briefingLastPalette
+                    ?: if (coverIsDark) BriefingTextMode.LIGHT_TEXT
+                    else BriefingTextMode.DARK_TEXT
+            }
+        }
         else -> briefingDecision
     }
     // FALLBACK_SCRIM 臂为防御性兜底：经上 mapping 后 briefingRenderMode 已无回退态。

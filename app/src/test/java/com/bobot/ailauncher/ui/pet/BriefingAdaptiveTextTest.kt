@@ -143,6 +143,37 @@ class BriefingAdaptiveTextTest {
     }
 
     @Test
+    fun `wallpaper colors hint picks dark text on light wallpaper`() {
+        // 2026-12-22 方案 A：hint 置位即深墨字，主色亮度再低也不推翻系统结论。
+        assertEquals(
+            BriefingTextMode.DARK_TEXT,
+            BriefingAdaptiveText.decideFromWallpaperColors(true, 0.05)
+        )
+        assertEquals(
+            BriefingTextMode.DARK_TEXT,
+            BriefingAdaptiveText.decideFromWallpaperColors(true, null)
+        )
+    }
+
+    @Test
+    fun `wallpaper colors primary luminance decides when hint unset`() {
+        // 纸面主色亮度约 0.89 → 深墨字；深蓝黑主色约 0.02 → 白字不变。
+        assertEquals(
+            BriefingTextMode.DARK_TEXT,
+            BriefingAdaptiveText.decideFromWallpaperColors(false, 0.89)
+        )
+        assertEquals(
+            BriefingTextMode.LIGHT_TEXT,
+            BriefingAdaptiveText.decideFromWallpaperColors(false, 0.02)
+        )
+        // hint 未置位且主色也读不到：不盲猜深墨，维持白字（主题回退在调用方）。
+        assertEquals(
+            BriefingTextMode.LIGHT_TEXT,
+            BriefingAdaptiveText.decideFromWallpaperColors(false, null)
+        )
+    }
+
+    @Test
     fun `bimodal guard vetoes a palette that passes on the mean alone`() {
         // 孤立 guard 的构造：均值 0.30 时深墨字均值对比 5.61（本已达标），
         // 但标准差 0.30 时逆境极端（0.30 - 0.30 = 0）上对比仅 0.80 < 3.0，

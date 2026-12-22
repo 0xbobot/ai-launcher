@@ -4,6 +4,10 @@
      意图改进二批追加：application 挂冒烟 mock 网络配置（仅放行 127.0.0.1 明文，
      供 CI 第 17 段经 adb reverse 访问本机 mock LLM；见 res/xml/smoke_mock_network.xml）。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 2026-12-22 浅色壁纸字色批：冒烟经 WallpaperManager.setBitmap 正规设壁纸
+         触发系统颜色提取（root 直换文件绕过提取、getWallpaperColors 恒空）；
+         仅 debug 包，release 不带此权限。 -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <application android:networkSecurityConfig="@xml/smoke_mock_network">
         <activity
             android:name="com.bobot.ailauncher.debug.Live2DDemoActivity"

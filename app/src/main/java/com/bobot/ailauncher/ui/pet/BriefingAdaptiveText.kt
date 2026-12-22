@@ -22,10 +22,13 @@ import com.bobot.ailauncher.ui.glass.GlassPolicy
  * 亮度在阈值附近徘徊时，决策只会在“当前档”和“回退信号”之间稳态切换，
  * 绝不来回翻色。死区内无历史时直接回退信号，不猜字色。
  *
- * 系统 WallpaperColors 的 hint 在此决策中没有可用位置：hint 有意义的
- * 平局区（两档对比度接近）正好落在上述死区内——两档都达不到 4.5，
- * 按对比度兜底规则必须回退纱，hint 不能推翻对比度保证。故 WallpaperColors
- * 只作壁纸变化的监听信号（见 SystemWallpaperLayer），不进颜色决策。
+ * 2026-12-22 修订（Bob 拍板方案 A）：上面整套带亮度决策的前提是能读到
+ * 壁纸像素，但 Android 14 起读壁纸必抛 SecurityException 被静默吞掉
+ * （GlassPolicy 注释自认从未读到像素），带数据恒空、字色恒回退白字，
+ * 浅色壁纸上整屏不可读。故无带数据时改走系统 WallpaperColors 判深浅
+ * （decideFromWallpaperColors）：hint 优先、主色亮度兜底；有带数据时
+ * 仍走带决策（更精确，且 hint 的平局区落在死区内、不推翻对比度保证
+ * 的旧结论在带路径下依然成立）。
  */
 enum class BriefingTextMode { DARK_TEXT, LIGHT_TEXT, FALLBACK_SCRIM }
 
@@ -152,5 +155,25 @@ object BriefingAdaptiveText {
         } else {
             BriefingTextMode.LIGHT_TEXT
         }
+    }
+
+    /**
+     * 无带数据时的字色决策（2026-12-22 方案 A）：系统 WallpaperColors 的
+     * HINT_SUPPORTS_DARK_TEXT 是系统按整图算好的「适合深色字」结论，优先
+     * 采信；hint 未置位时用主色相对亮度与两档标题色比对比度，取更高档
+     * （主色只是整图代表色、不是字区实测，死区内也必须给一档，不回退
+     * 盲选白字）。两者都读不到（colors 为 null）由调用方跟随浅/深主题。
+     */
+    fun decideFromWallpaperColors(
+        supportsDarkText: Boolean,
+        primaryLuminance: Double?,
+    ): BriefingTextMode {
+        if (supportsDarkText) return BriefingTextMode.DARK_TEXT
+        if (primaryLuminance == null) return BriefingTextMode.LIGHT_TEXT
+        val darkLum = GlassPolicy.relativeLuminance(DARK_TITLE_ARGB.toInt())
+        val lightLum = GlassPolicy.relativeLuminance(LIGHT_TITLE_ARGB.toInt())
+        return if (GlassPolicy.contrastRatio(darkLum, primaryLuminance) >=
+            GlassPolicy.contrastRatio(lightLum, primaryLuminance)
+        ) BriefingTextMode.DARK_TEXT else BriefingTextMode.LIGHT_TEXT
     }
 }

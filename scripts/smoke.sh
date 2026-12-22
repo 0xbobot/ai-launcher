@@ -1345,6 +1345,16 @@ glass_wallpaper_round() {
     log "glass: adb transport recovered via server restart"
   fi
   glass_relaunch_home
+  # 2026-12-22 浅色壁纸字色批：root 直换绕过系统颜色提取，补一步经
+  # WallpaperManager.setBitmap 正规设同一张图（debug 钩子），让
+  # getWallpaperColors 有真值，字色判档才有图可验；失败不拦取证。
+  adb shell mkdir -p "/sdcard/Android/data/$PKG/files" > /dev/null 2>&1 || true
+  adb push "$img" "/sdcard/Android/data/$PKG/files/wp.png" >> "$OUT/glass-wp-debug.txt" 2>&1 || true
+  adb shell am start -n "$PKG/.MainActivity" --es smoke_set_wallpaper "/sdcard/Android/data/$PKG/files/wp.png" > /dev/null 2>&1 || true
+  sleep 6
+  adb shell dumpsys wallpaper 2>/dev/null | grep -iE "color|extract" >> "$OUT/glass-wp-debug.txt" 2>&1 || true
+  adb logcat -d -s WallpaperColors 2>/dev/null | tail -5 >> "$OUT/glass-wp-debug.txt" 2>&1 || true
+  glass_relaunch_home
   shot "glass-$mode"
   glass_nextup_shot "glass-$mode-nextup"
   glass_bubble_shot "glass-bubble-$mode"
@@ -1372,11 +1382,13 @@ else
 fi
 if python3 scripts/gen_wallpaper.py sky /tmp/glass-sky.png > /dev/null 2>&1 && \
    python3 scripts/gen_wallpaper.py photo /tmp/glass-photo.png > /dev/null 2>&1 && \
-   python3 scripts/gen_wallpaper.py paper /tmp/glass-paper.png > /dev/null 2>&1; then
+   python3 scripts/gen_wallpaper.py paper /tmp/glass-paper.png > /dev/null 2>&1 && \
+   python3 scripts/gen_wallpaper.py dark /tmp/glass-dark.png > /dev/null 2>&1; then
   # sky 排第一：离第 14 段种子事件窗口最近，NextUp 取证成功率最高
   glass_wallpaper_round sky /tmp/glass-sky.png
   glass_wallpaper_round photo /tmp/glass-photo.png
   glass_wallpaper_round paper /tmp/glass-paper.png
+  glass_wallpaper_round dark /tmp/glass-dark.png
 else
   log "glass: wallpaper generation failed - set-based shots skipped"
 fi
