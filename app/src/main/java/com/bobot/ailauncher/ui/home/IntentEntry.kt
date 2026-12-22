@@ -152,9 +152,13 @@ fun IntentCapsuleField(
     // nextEvent 传 null（会议提醒是上下文派生，不进轮换）；按
     // filterExecutable 只留本机能做的能力，不许诺做不到的；顺序把 Bob 点的
     // 三条（导航／刷视频／聊天）放最前面，其余按池子原顺序。
+    // 本机能做的能力集一处算：静态池与个性动作过滤两处共用，按
+    // installedEpoch 记住（executableCapabilities 自带 load 与 epoch 缓存，
+    // 原先两处各算一份结果恒同）。
+    val executableIds = remember(installedEpoch) {
+        CapabilityRegistry.executableCapabilities(context).map { it.id }.toSet()
+    }
     val staticKeywordPool = remember(installedEpoch) {
-        CapabilityRegistry.load(context)
-        val executableIds = CapabilityRegistry.executableCapabilities(context).map { it.id }.toSet()
         val pool = SlotTemplates.buildExpandedExamples(
             CapabilityRegistry.find("daohang"),
             CapabilityRegistry.find("dache"),
@@ -175,7 +179,6 @@ fun IntentCapsuleField(
     val actionVersion by ActionUsageTracker.version.collectAsState()
     val (currentDow, currentHour) = ActionUsageTracker.currentDowHour()
     val keywordPool = remember(installedEpoch, currentDow, currentHour, actionVersion) {
-        val executableIds = CapabilityRegistry.executableCapabilities(context).map { it.id }.toSet()
         val personalized = ActionUsageTracker.topActions(context)
             .filter { it.capabilityId in executableIds }
             .map { action ->
