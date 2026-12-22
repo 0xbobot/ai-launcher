@@ -417,17 +417,17 @@ private fun HomeHost(
         val pickerHidden = remember(pickerHiddenVersion) { HiddenApps.getHidden(context) }
         LaunchedEffect(pickerInstalledEpoch, pickerHiddenVersion) { AppCatalog.ensure(context) }
         val pickerDockTick by UiPrefs.dockTick.collectAsState()
-        val pickerHasDock = remember(pickerCatalog, pickerDockTick, pickerHidden) {
-            val pinned = UiPrefs.getDockPinned(context)
-            if (pinned.isEmpty()) false
-            else {
-                val all = (pickerCatalog?.apps ?: emptyList()).associateBy { it.packageName }
-                pinned.mapNotNull { all[it] }.any { it.packageName !in pickerHidden }
-            }
+        // 目录包名集一处算：★/👁 出现条件两处共用（置顶里有已装且未隐藏的、
+        // 隐藏里有已装的），与原先逐处扫 pickerCatalog.apps 语义一致。
+        val pickerCatalogPackages = remember(pickerCatalog) {
+            (pickerCatalog?.apps ?: emptyList()).map { it.packageName }.toSet()
         }
-        val pickerHasHidden = remember(pickerCatalog, pickerHidden) {
-            if (pickerHidden.isEmpty()) false
-            else (pickerCatalog?.apps ?: emptyList()).any { it.packageName in pickerHidden }
+        val pickerHasDock = remember(pickerCatalogPackages, pickerDockTick, pickerHidden) {
+            UiPrefs.getDockPinned(context)
+                .any { it in pickerCatalogPackages && it !in pickerHidden }
+        }
+        val pickerHasHidden = remember(pickerCatalogPackages, pickerHidden) {
+            pickerHidden.any { it in pickerCatalogPackages }
         }
         // 折叠组（421 安静版）：首页 rail 字母也要排除折叠组成员（与应用中心
         // 同口径，避免点到无锚点的字母）；门与应用中心一致——压制规则
