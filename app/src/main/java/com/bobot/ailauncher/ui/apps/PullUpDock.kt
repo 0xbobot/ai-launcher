@@ -480,11 +480,14 @@ fun PullUpDock(
     // v0.35.0：用户置顶——排最前（按用户自定义顺序），后面用智能排序补齐并去重
     val dockTick by UiPrefs.dockTick.collectAsState()
     val pinnedPkgs = remember(dockTick) { UiPrefs.getDockPinned(context) }
+    // 成员判定五处共用一份 Set（top10 补齐、AI 页出现条件、洞察尾巴、
+    // 说明页两处行状态）；pinnedPkgs 本身保留顺序只供置顶排序。
+    val pinnedPkgSet = remember(pinnedPkgs) { pinnedPkgs.toSet() }
     val top10 = remember(allApps, usageTick, smartSort, dockTick, whyTick) {
         val pinned = pinnedPkgs.mapNotNull { pkg -> allApps.find { it.packageName == pkg } }
         val rest = AppUsageTracker.topApps(
             context,
-            allApps.filter { it.packageName !in pinnedPkgs },
+            allApps.filter { it.packageName !in pinnedPkgSet },
             10,
             smartSort
         )
@@ -535,7 +538,7 @@ fun PullUpDock(
     // 时不分页、把手单条，灯泡页也不出 AI tab。固定位变化走
     // dockTick、标记变化走 mappingTick，条件实时重算；当前停在
     // AI 页而条件消失时下面 pageCount 钳制安全回智能页。
-    val aiPageShown = aiPageVisible(aiApps.map { it.packageName }, pinnedPkgs)
+    val aiPageShown = aiPageVisible(aiApps.map { it.packageName }, pinnedPkgSet)
     val pageCount = if (aiPageShown) {
         dockPageCount(aiApps.size, dockPageCapacity(pagingTier == DockState.D2))
     } else 1
@@ -586,7 +589,7 @@ fun PullUpDock(
     // 同一份 top10 去掉固定位（固定位变动不触发）；D1/D2 共用同一 tail
     // 与 seenTail（不按档位分，避免切档误触发）。
     val insightTail = remember(top10, pinnedPkgs) {
-        top10.filter { it.packageName !in pinnedPkgs }.map { it.packageName }
+        top10.filter { it.packageName !in pinnedPkgSet }.map { it.packageName }
     }
     // 本地态与持久化镜像（只写 prefs 不触发重组，故点按／建基线时双写）。
     var insightSeenTail by remember { mutableStateOf(UiPrefs.getInsightSeenTail(context)) }
@@ -1785,7 +1788,7 @@ fun PullUpDock(
                                         }
                                         top10.forEach { app ->
                                             val reason = AppUsageTracker.dockReason(
-                                                pinned = app.packageName in pinnedPkgs,
+                                                pinned = app.packageName in pinnedPkgSet,
                                                 hwDayType = AppUsageTracker.hwDayTypeCount(
                                                     context, app.packageName, sheetDow, sheetHour
                                                 ),
@@ -1802,7 +1805,7 @@ fun PullUpDock(
                                             )
                                             WhySheetAppRow(
                                                 app = app,
-                                                pinned = app.packageName in pinnedPkgs,
+                                                pinned = app.packageName in pinnedPkgSet,
                                                 onTogglePin = {
                                                     val cur = UiPrefs.getDockPinned(context)
                                                     UiPrefs.setDockPinned(
