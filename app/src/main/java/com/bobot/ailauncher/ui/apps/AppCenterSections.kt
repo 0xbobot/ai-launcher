@@ -321,7 +321,7 @@ internal fun stickyPassedCount(
 }
 
 @Composable
-fun rememberAppCenterStickyTrail(
+internal fun rememberAppCenterStickyTrail(
     listState: LazyListState,
     sections: List<AppCenterStickySection>,
     density: Density,
@@ -390,7 +390,7 @@ private fun StickyTrailSlot(visible: Boolean, reduceMotion: Boolean, content: @C
  * 搜索态同高显示「共 N 个」、无轨。
  */
 @Composable
-fun AppCenterStickyTrailRow(
+internal fun AppCenterStickyTrailRow(
     trail: AppCenterStickyTrailState?,
     searching: Boolean,
     searchCount: Int,
