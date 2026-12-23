@@ -121,7 +121,7 @@ class AppCenterMagTest {
 
     @Test
     fun stickyTrail_capacityAndOverflow() {
-        // 滚过 ≤8 全摆，超 8 摆前 7 + 「+N」，字母永不被挤掉
+        // 滚过 ≤8 全摆，超 8 摆最新 7 + 「+N」，字母永不被挤掉
         assertEquals(0, stickyTrailShownCount(0))
         assertEquals(0, stickyTrailOverflowCount(0))
         assertEquals(8, stickyTrailShownCount(8))
@@ -130,6 +130,18 @@ class AppCenterMagTest {
         assertEquals(2, stickyTrailOverflowCount(9))
         assertEquals(7, stickyTrailShownCount(20))
         assertEquals(13, stickyTrailOverflowCount(20))
+    }
+
+    @Test
+    fun stickyTrail_visibleIndices_newestLeftmost() {
+        // 左端插入：左→右降序，最新在最左、第一个应用靠字母
+        assertEquals(emptyList<Int>(), stickyTrailVisibleIndices(0, 10))
+        assertEquals(listOf(0), stickyTrailVisibleIndices(1, 10))
+        assertEquals(listOf(2, 1, 0), stickyTrailVisibleIndices(3, 10))
+        assertEquals((7 downTo 0).toList(), stickyTrailVisibleIndices(8, 10))
+        // 超 8 只摆最新 7 个，更早的进 +N（字母旁）
+        assertEquals((8 downTo 2).toList(), stickyTrailVisibleIndices(9, 20))
+        assertEquals((19 downTo 13).toList(), stickyTrailVisibleIndices(20, 20))
     }
 
     @Test

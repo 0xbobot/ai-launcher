@@ -259,9 +259,12 @@ internal fun foldHeaderStyle(): FoldHeaderStyle =
  * 全程不变；列表在细行下沿被布局干净切断（同底色幕布，不透字，
  * 不用渐隐）。换组只换字母方块内容与图标轨内容：无整行淡入
  * 淡出、无金线生长、无背景 alpha 变化、无 overlay 顶走。
- * 字母方块占轨首位，滚上去的应用迷你图标逐个排在后面；行中心
- * 越过切断边即收进轨，反向下滑逐个退出，滑回上一组轨按位置
- * 恢复。图标不可点，只作进度指示。
+ * 插入方向按右手拇指弧（Bob 2026-12-23 晚）：字母先上去占
+ * 左首位，应用滚上去时插到最左边，字母和先到的应用被逐格推
+ * 右，字母最终在最右端；左→右是最新应用…第一个应用、字母。
+ * 往下滚反向：最左边的图标先掉下来放回列表，其余左移补位。
+ * 行中心越过切断边即收进轨，滑回上一组轨按位置恢复。图标
+ * 不可点，只作进度指示。
  */
 internal enum class AppCenterStickyBadge { Dock, Unread, Letter, Fold, Hidden }
 
@@ -280,7 +283,8 @@ internal data class AppCenterStickyTrailState(
     val passedCount: Int,
 )
 
-/** 轨容量：滚过 ≤8 全摆；超 8 摆前 7 个，其余收进「+N」。 */
+/** 轨容量：滚过 ≤8 全摆；超 8 摆最新 7 个，更早的收进「+N」
+ * （+N 在字母旁：它代表更早滚过的，时间上离字母最近）。 */
 internal fun stickyTrailShownCount(passedCount: Int): Int =
     if (passedCount <= AppCenterStickyTrailMaxIcons) passedCount.coerceAtLeast(0)
     else AppCenterStickyTrailMaxIcons - 1
@@ -288,6 +292,18 @@ internal fun stickyTrailShownCount(passedCount: Int): Int =
 internal fun stickyTrailOverflowCount(passedCount: Int): Int =
     if (passedCount <= AppCenterStickyTrailMaxIcons) 0
     else passedCount - (AppCenterStickyTrailMaxIcons - 1)
+
+/**
+ * 轨上可见应用下标，左→右降序（最新在最左、第一个应用靠字母）：
+ * 滚过 ≤8 时是 passed-1..0；超 8 时只摆最新 7 个。
+ */
+internal fun stickyTrailVisibleIndices(passedCount: Int, appCount: Int): List<Int> {
+    val passed = passedCount.coerceIn(0, appCount)
+    if (passed == 0) return emptyList()
+    val oldestShown = if (passed <= AppCenterStickyTrailMaxIcons) 0
+        else passed - (AppCenterStickyTrailMaxIcons - 1)
+    return (passed - 1 downTo oldestShown).toList()
+}
 
 /** 当前组：组标已到达/越过切断边的最后一组；还没到第一组时取第一组。 */
 internal fun stickySectionIndexAt(headerIndices: List<Int>, firstVisibleIndex: Int): Int {
@@ -349,8 +365,10 @@ internal fun rememberAppCenterStickyTrail(
     return state
 }
 
-/** 轨内单个槽位：只动自己（缩放＋淡入/退出），宽度随进度收放，
- * 其余图标靠布局平移补位；首次组合直接贴合目标值，换组不闪。 */
+/** 轨内单个槽位：只动自己（缩放＋淡入/退出），宽度随进度收放；
+ * 左端插入时槽宽展开把字母与先到的图标逐格推右，往下滚槽宽
+ * 收起其余左移补位，平移克制无过冲。首次组合直接贴合目标值，
+ * 换组不闪。 */
 @Composable
 private fun StickyTrailSlot(visible: Boolean, reduceMotion: Boolean, content: @Composable () -> Unit) {
     val progress by animateFloatAsState(
@@ -422,8 +440,55 @@ internal fun AppCenterStickyTrailRow(
             return@Row
         }
         val section = trail?.section ?: return@Row
-        // 徽章方块：与迷你图标同规格，浅金底深金字/图标，无阴影；
-        // 换组只换内容，方块本身样式位置不变。
+        val passed = trail.passedCount
+        val visibleIndices = stickyTrailVisibleIndices(passed, section.apps.size).toSet()
+        // 左端插入：渲染降序下标（最新在最左），另带上下各一个候选
+        // 槽（下一个待收、刚被 +N 收起的最早一个）让进出都走槽宽
+        // 收放动画，其余图标被推右/左移补位，不跳位。
+        val renderTop = minOf(passed, section.apps.lastIndex)
+        val renderBottom = maxOf(0, passed - AppCenterStickyTrailMaxIcons - 1)
+        if (section.apps.isNotEmpty()) {
+            for (index in renderTop downTo renderBottom) {
+                val app = section.apps[index]
+                key(section.id, app.packageName) {
+                    StickyTrailSlot(visible = index in visibleIndices, reduceMotion = reduceMotion) {
+                        AppIconImage(
+                            drawable = app.icon,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(AppCenterStickyTrailIconDp.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                    }
+                }
+            }
+        }
+        // +N 在字母旁（右端）：代表更早滚过的，时间上离字母最近。
+        val overflow = stickyTrailOverflowCount(passed)
+        key(section.id, "overflow") {
+            StickyTrailSlot(visible = overflow > 0, reduceMotion = reduceMotion) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(min = AppCenterStickyTrailIconDp.dp)
+                        .height(AppCenterStickyTrailIconDp.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(AILauncherColors.current.Divider.copy(alpha = 0.6f))
+                        .padding(horizontal = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "+$overflow",
+                        fontSize = AILauncherType.Caption.fontSize,
+                        lineHeight = AILauncherType.Caption.lineHeight,
+                        color = AILauncherColors.current.Body,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        // 徽章方块：与迷你图标同规格，浅金底深金字/图标，无阴影。
+        // 先上去占左首位，应用逐个从左边插进来把它推到最右端；
+        // 换组只换内容，方块样式不变。未读/星标/折叠/隐藏同理。
         Box(
             modifier = Modifier
                 .size(AppCenterStickyTrailIconDp.dp)
@@ -460,45 +525,6 @@ internal fun AppCenterStickyTrailRow(
                     color = AILauncherColors.current.Accent,
                     maxLines = 1
                 )
-            }
-        }
-        Spacer(modifier = Modifier.width(AppCenterStickyTrailGapDp.dp))
-        val passed = trail.passedCount
-        val shown = stickyTrailShownCount(passed)
-        // 前 8 个应用各占一槽：滚过几个亮几个，超 8 时第 8 槽让给 +N。
-        section.apps.take(AppCenterStickyTrailMaxIcons).forEachIndexed { index, app ->
-            key(section.id, app.packageName) {
-                StickyTrailSlot(visible = index < shown, reduceMotion = reduceMotion) {
-                    AppIconImage(
-                        drawable = app.icon,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(AppCenterStickyTrailIconDp.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                    )
-                }
-            }
-        }
-        val overflow = stickyTrailOverflowCount(passed)
-        key(section.id, "overflow") {
-            StickyTrailSlot(visible = overflow > 0, reduceMotion = reduceMotion) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(min = AppCenterStickyTrailIconDp.dp)
-                        .height(AppCenterStickyTrailIconDp.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(AILauncherColors.current.Divider.copy(alpha = 0.6f))
-                        .padding(horizontal = 2.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "+$overflow",
-                        fontSize = AILauncherType.Caption.fontSize,
-                        lineHeight = AILauncherType.Caption.lineHeight,
-                        color = AILauncherColors.current.Body,
-                        maxLines = 1
-                    )
-                }
             }
         }
     }
