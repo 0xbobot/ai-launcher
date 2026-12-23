@@ -2313,24 +2313,7 @@ private fun CommonSuggestRow(
         },
         onAdopt = onAdopt,
         onIgnore = onIgnore
-    ) {
-        if (app != null) {
-            AppIconImage(
-                drawable = app.icon,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Outlined.Lightbulb,
-                contentDescription = null,
-                tint = AILauncherColors.current.Hint,
-                modifier = Modifier.size(40.dp)
-            )
-        }
-    }
+    ) { SuggestRowIcon(app) }
 }
 
 /** AI 页建议行：采纳 = 标记进列表，忽略 = 记下不再推。 */
@@ -2347,23 +2330,30 @@ private fun AiSuggestRow(
         adoptText = "采纳",
         onAdopt = onAdopt,
         onIgnore = onIgnore
-    ) {
-        if (app != null) {
-            AppIconImage(
-                drawable = app.icon,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Outlined.Lightbulb,
-                contentDescription = null,
-                tint = AILauncherColors.current.Hint,
-                modifier = Modifier.size(40.dp)
-            )
-        }
+    ) { SuggestRowIcon(app) }
+}
+
+/**
+ * 建议行尾图标（常用/AI 两类建议行共用）：有对应应用显应用图标，
+ * 没有显灯泡占位；规格两处原一字相同，收成一处防改一漏一。
+ */
+@Composable
+private fun SuggestRowIcon(app: AppInfo?) {
+    if (app != null) {
+        AppIconImage(
+            drawable = app.icon,
+            contentDescription = null,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+        )
+    } else {
+        Icon(
+            imageVector = Icons.Outlined.Lightbulb,
+            contentDescription = null,
+            tint = AILauncherColors.current.Hint,
+            modifier = Modifier.size(40.dp)
+        )
     }
 }
 
