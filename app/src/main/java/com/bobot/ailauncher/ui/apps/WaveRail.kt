@@ -77,19 +77,19 @@ internal enum class RailSide { LEFT, RIGHT }
 
 /**
  * rail 人体工学占比（Bob 2026-12-23「字母导航要按人体工学的位置排放，
- * 不要拉太高了」）：整列底对齐不变，高度收进拇指自然弧——
- * 竖屏 0.85→0.68（顶边从屏高约 25% 沉到约 37%，落在下 2/3 区；
- * 典型 28 项槽高约 18dp 仍 ≥17.4 全字母门槛，项目更多时按既有
- * 规则切凝缩，不裁字）；横屏 0.95→0.84（顶边下沉约 37dp，凝缩
- * 槽高约 24dp 仍装得下段标签）。四处同改：应用中心竖屏/横屏、
- * 首页选择器竖屏/横屏（+竖屏左侧隐形触发区同值同底距，触摸映射
- * 与可见 rail 严格对齐）。
+ * 不要拉太高了」＋同日晚「竖屏下尽量别收」）：整列底对齐，高度收进
+ * 拇指自然弧但竖屏不凝缩——竖屏占比 0.78、底距 56dp，rail 高约
+ * 572dp，满配 32 项槽高约 17.9dp 仍 ≥17.4 全字母门槛，顶边约屏高
+ * 31% 仍在拇指可达区（0.68 版高约 488dp、29 项即凝缩，已作废）；
+ * 字体 1.3 时门槛 22.6dp 物理装不下，仍按既有规则凝缩。横屏
+ * 0.84 不动。四处同改：应用中心竖屏/横屏、首页选择器竖屏/横屏
+ * （+竖屏左侧隐形触发区同值同底距，触摸映射与可见 rail 严格对齐）。
  */
-internal const val RAIL_FRACTION_PORTRAIT = 0.68f
+internal const val RAIL_FRACTION_PORTRAIT = 0.78f
 internal const val RAIL_FRACTION_LANDSCAPE = 0.84f
 
-/** rail 底距（竖屏）：整列底边距容器底 72dp，避手势条、落拇指区。 */
-internal const val RAIL_BOTTOM_INSET_DP = 72
+/** rail 底距（竖屏）：整列底边距容器底 56dp，避手势条、落拇指区。 */
+internal const val RAIL_BOTTOM_INSET_DP = 56
 
 /**
  * rail 纵向落位纯函数（JVM 单测锁）：容器高×占比＝rail 高（可见 rail

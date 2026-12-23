@@ -513,20 +513,65 @@ fun AppCenterContent(
         )?.let { anchor -> listState.scrollToItem(anchor) }
     }
 
-    // v0.41.8：手动吸顶状态见 rememberAppCenterStuckState（AppCenterSections.kt）。
-    val stuckState = rememberAppCenterStuckState(
+    // 吸顶图标轨段表（Bob 2026-12-23 B 同材质连片＋字母入轨）：
+    // 段序与列表一致（星标→未读→字母→折叠→隐藏），组标 index 与
+    // letterAnchors/foldHeaderIndex/hiddenHeaderIndex 同口径。
+    val stickySections = remember(
+        dockApps, unreadApps, unreadVisible, azGroups, letterAnchors,
+        foldVisible, foldExpandedState, foldMembers, foldHeaderIndex,
+        hiddenApps, hiddenUnlocked, inactiveTargets, hiddenHeaderIndex,
+        dockSectionSize, unreadSectionSize
+    ) {
+        buildList {
+            if (dockApps.isNotEmpty()) add(
+                AppCenterStickySection(
+                    badge = AppCenterStickyBadge.Dock,
+                    headerIndex = 0,
+                    appStartIndex = 1,
+                    apps = dockApps,
+                )
+            )
+            if (unreadVisible) add(
+                AppCenterStickySection(
+                    badge = AppCenterStickyBadge.Unread,
+                    headerIndex = unreadFirstIndex,
+                    appStartIndex = unreadFirstIndex + 1,
+                    apps = unreadApps,
+                )
+            )
+            azGroups.forEach { (letter, apps) ->
+                val anchor = letterAnchors[letter] ?: return@forEach
+                add(
+                    AppCenterStickySection(
+                        badge = AppCenterStickyBadge.Letter,
+                        letter = letter,
+                        headerIndex = anchor,
+                        appStartIndex = anchor + 1,
+                        apps = apps,
+                    )
+                )
+            }
+            if (foldVisible) add(
+                AppCenterStickySection(
+                    badge = AppCenterStickyBadge.Fold,
+                    headerIndex = foldHeaderIndex,
+                    appStartIndex = foldHeaderIndex + 1,
+                    apps = if (foldExpandedState) foldMembers else emptyList(),
+                )
+            )
+            if (hiddenApps.isNotEmpty() || inactiveTargets.isNotEmpty()) add(
+                AppCenterStickySection(
+                    badge = AppCenterStickyBadge.Hidden,
+                    headerIndex = hiddenHeaderIndex,
+                    appStartIndex = hiddenHeaderIndex + 1,
+                    apps = if (hiddenUnlocked) hiddenApps else emptyList(),
+                )
+            )
+        }
+    }
+    val stickyTrail = rememberAppCenterStickyTrail(
         listState = listState,
-        azGroups = azGroups,
-        letters = letters,
-        letterAnchors = letterAnchors,
-        foldVisible = foldVisible,
-        foldHeaderIndex = foldHeaderIndex,
-        hiddenApps = hiddenApps,
-        hiddenUnlocked = hiddenUnlocked,
-        dockApps = dockApps,
-        unreadVisible = unreadVisible,
-        unreadFirstIndex = unreadFirstIndex,
-        reduceMotion = reduceMotion,
+        sections = stickySections,
         density = density
     )
     // v0.41.31（Bob）：打开应用中心默认从 A（首个字母组）开始，不显示 Dock 分区；
@@ -1061,6 +1106,16 @@ fun AppCenterContent(
             onHeaderSwipeRightState = onHeaderSwipeRightState,
             density = density
         )
+        // 常驻细行（竖屏）：样式固定不闪，只更新徽章与图标轨内容；
+        // 横屏不做轨（8 列网格一行滚过 8 个，轨立刻爆满）。
+        if (!isLandscapeAc) {
+            AppCenterStickyTrailRow(
+                trail = stickyTrail,
+                searching = searching,
+                searchCount = displayResults?.size ?: 0,
+                reduceMotion = reduceMotion
+            )
+        }
 
         // v0.68.62（Bob）：横屏双栏——左索引右网格，竖屏用原单列
         if (isLandscapeAc) {
@@ -1197,7 +1252,7 @@ fun AppCenterContent(
                 // A-Z 列表（v0.41.0 B 方案）
                 // v0.41.8：每组 = 应用行 + 组间间距（字母不再独占一行，Bob）。
                 // 每组首行左侧留白放幽灵字母（正向 padding，不用负 offset）；
-                // 首行刚开始滚出就由悬停 overlay 接管（手动吸顶，见 stuckLetter）
+                // 滚上去的应用收进常驻细行的图标轨（见 AppCenterStickyTrailRow）
                 // 应用中心升级：catalog 为空时显示加载弱提示（替代空列表）
                 if (catalog == null) {
                     item(key = "catalog-loading") {
@@ -1219,13 +1274,11 @@ fun AppCenterContent(
                     onClearUnreadNotifications = onClearUnreadNotifications,
                     onDisableAppNotifications = onDisableUnreadNotifications,
                     unreadVisible = unreadVisible,
-                    stuckUnread = stuckState.stuckUnread,
                     actions = rowActions,
                     entranceBase = dockSectionSize
                 )
                 AppCenterLetterGroupsSection(
                     azGroups = azGroups,
-                    stuckLetter = stuckState.stuckLetter,
                     isLandscapeAc = isLandscapeAc,
                     actions = rowActions,
                     entranceBase = dockSectionSize + unreadSectionSize
@@ -1251,12 +1304,6 @@ fun AppCenterContent(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
                 } // else 非搜索态：分类区 + A-Z 列表
             }
-            AppCenterStuckOverlays(
-                stuckState = stuckState,
-                searching = searching,
-                hiddenUnlocked = hiddenUnlocked,
-                isLandscapeAc = isLandscapeAc
-            )
             AppCenterRailSection(
                 listState = listState,
                 letters = letters,

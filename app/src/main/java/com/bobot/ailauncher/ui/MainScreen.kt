@@ -481,7 +481,7 @@ private fun HomeHost(
         val acListHpx by UiPrefs.appCenterListHeightPx.collectAsState()
         val pickerRailHeight = if (!isLandscapePicker) {
             acListHpx?.let { px ->
-                with(pickerDensity) { (px - 70.dp.toPx()).toDp().coerceAtLeast(0.dp) }
+                with(pickerDensity) { (px - 54.dp.toPx()).toDp().coerceAtLeast(0.dp) }
             }
         } else null
         // picker 滑到收藏/隐藏/字母任一处都只开一次 D3（三分支共用，
@@ -566,7 +566,7 @@ private fun HomeHost(
                     }
                 },
                 visible = pickerActive,
-                // 横屏刘海避让（见 HomeHost 根部注释）：横屏容器跟随高 + 右侧让位 + 底距 0dp（与应用中心横屏同锚点）；竖屏底距 70dp、避让不动。
+                // 横屏刘海避让（见 HomeHost 根部注释）：横屏容器跟随高 + 右侧让位 + 底距 0dp（与应用中心横屏同锚点）；竖屏底距 56dp、避让不动。
                 // 字母导航精修（Bob 2026-10-25）：与应用中心同一套字（RailLabel token），
                 // 透明度 1.0，三条导航观感统一；全字母/凝缩按尺寸自适应。
                 letterAlpha = 1f,
@@ -574,8 +574,8 @@ private fun HomeHost(
                 // 同为 48dp（此前默认 44dp，modifier 上 56dp 被列宽覆盖、
                 // 属于死码，随之删除）；横屏占比跟应用中心横屏同为 0.95，
                 // 竖屏 0.85；竖屏高度不再写死 400dp，改等高（见上：railHeight＝
-                // 应用中心列表容器实测高−70dp，与应用中心竖屏 rail 根高相等；
-                // 底距 70dp 不动）。行距亦严格一致：首页项目表改用与应用中心
+                // 应用中心列表容器实测高−54dp，与应用中心竖屏 rail 根高相等；
+                // 底距 56dp 不动）。行距亦严格一致：首页项目表改用与应用中心
                 // 同一套构造（见上 homeItems），块高与项目数双相等，行高＝块高
                 // ／项目数随之相等；横屏底距 0dp 与应用中心横屏同锚点。
                 railHeight = pickerRailHeight,
@@ -584,7 +584,7 @@ private fun HomeHost(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(
-                        bottom = if (isLandscapePicker) 0.dp else 72.dp,
+                        bottom = if (isLandscapePicker) 0.dp else 56.dp,
                         end = if (isLandscapePicker) pickerCutoutRight else 0.dp
                     )
             )

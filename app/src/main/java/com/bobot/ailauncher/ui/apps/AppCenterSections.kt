@@ -17,6 +17,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -68,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -88,6 +92,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -110,7 +115,6 @@ import com.bobot.ailauncher.ui.components.AppIconImage
 import com.bobot.ailauncher.ui.home.IntentCapsuleField
 import com.bobot.ailauncher.ui.theme.AILauncherColors
 import com.bobot.ailauncher.ui.theme.AILauncherType
-import com.bobot.ailauncher.ui.theme.PetMotion
 import com.bobot.ailauncher.ui.theme.confirmHaptic
 import com.bobot.ailauncher.ui.theme.tickHaptic
 import kotlinx.coroutines.CoroutineScope
@@ -135,7 +139,7 @@ internal const val AppCenterGhostMarkerAlpha = 0.35f
  * A 杂志排版（Bob 2026-12-23 选 A＋动效＋rail 人体工学）几何口径，
  * 纯常量供单测锁：行高 56（图标 40＋上下 8）、图标左轴 52
  * （段 padding start 36＋行内 16）、组标行 36、组标左轴 24 与
- * 搜索胶囊左缘对齐、金线 16、行右缩进 56 避 rail（48 宽＋8 呼吸）。
+ * 搜索胶囊左缘对齐、行右缩进 56 避 rail（48 宽＋8 呼吸）。
  */
 internal const val AppCenterRowHeightDp = 56
 internal const val AppCenterRowIconDp = 40
@@ -144,40 +148,32 @@ internal const val AppCenterRowEndDp = 56
 internal const val AppCenterIconAxisDp = AppCenterRowStartDp + 16
 internal const val AppCenterGroupHeaderHeightDp = 36
 internal const val AppCenterGroupLabelStartDp = 24
-internal const val AppCenterGoldLineDp = 16
+/** 吸顶图标轨（Bob 2026-12-23 B 同材质连片＋字母入轨）：细行高 34
+ * 常驻不变，字母方块与迷你图标同规格 22dp、间距 6，轨共 9 格
+ * （字母占首位＋最多 8 个图标，超了前 7 个＋「+N」）。 */
+internal const val AppCenterStickyTrailHeightDp = 34
+internal const val AppCenterStickyTrailIconDp = 22
+internal const val AppCenterStickyTrailGapDp = 6
+internal const val AppCenterStickyTrailMaxIcons = 8
 
 /** 入场级联：只首屏前 11 项、每项错峰 28ms、260ms 淡入上移 10dp。 */
 internal fun appCenterEntranceDelayMs(order: Int): Long =
     order.coerceIn(0, 10) * 28L
 
 /**
- * 组标行（A 杂志排版）：15sp 衬线标签/16dp 线性图标＋16dp 金线＋
- * 细分隔线，未读/星标/字母/折叠/隐藏同一套语言。吸顶 overlay 复用
- * 同组件（stuck=true 时金线 0→16dp 生长 240ms、底色半透暖白盖住
- * 滚过的行）；列表内金线静止全长，不抢戏。
+ * 组标行：只留字母/图标（Bob 2026-12-23：金线与长白线都删，
+ * 多组同屏几条横线太乱；靠留白分段）。未读信封后不标计数。
  */
 @Composable
 internal fun AppCenterGroupHeader(
     label: String? = null,
     icon: ImageVector? = null,
-    trailing: String? = null,
-    stuck: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val goldWidth by animateFloatAsState(
-        targetValue = AppCenterGoldLineDp.toFloat(),
-        animationSpec = tween(if (stuck) 240 else 0, easing = FastOutSlowInEasing),
-        label = "groupGoldLine"
-    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(AppCenterGroupHeaderHeightDp.dp)
-            .then(
-                if (stuck) Modifier.background(
-                    AILauncherColors.current.Background.copy(alpha = 0.94f)
-                ) else Modifier
-            )
             .padding(
                 start = AppCenterGroupLabelStartDp.dp,
                 end = AppCenterRowEndDp.dp
@@ -200,28 +196,6 @@ internal fun AppCenterGroupHeader(
                 fontWeight = FontWeight.SemiBold,
                 color = AILauncherColors.current.Title.copy(alpha = 0.72f),
                 maxLines = 1
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .width(goldWidth.dp)
-                .height(2.dp)
-                .background(AILauncherColors.current.Accent)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(1.dp)
-                .background(AILauncherColors.current.Divider.copy(alpha = 0.9f))
-        )
-        if (trailing != null) {
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = trailing,
-                fontSize = AILauncherType.Caption.fontSize,
-                color = AILauncherColors.current.Hint
             )
         }
     }
@@ -279,275 +253,255 @@ internal fun foldHeaderStyle(): FoldHeaderStyle =
     FoldHeaderStyle(AILauncherType.Caption.fontSize, 4.sp)
 
 /**
- * 手动吸顶状态（v0.41.8）：当前组首行刚开始滚出顶部（offset>0），悬停 overlay
- * 就接管显示；下一组首行接近顶部时把悬停字母往上顶走（Bob：滚动悬停/顶走）。
- * 原 AppCenterContent 542–774 行整段移出，只拆方法：remember /
- * derivedStateOf / animateFloatAsState 的 key 与依赖一字不动。
+ * 吸顶图标轨（Bob 2026-12-23 定版 B 同材质连片＋字母入轨，追加
+ * 硬要求：滚动时置顶栏样式不要变、不要闪，只更新字母和后面的
+ * 应用）。细行容器常驻在搜索胶囊与列表之间，高度/背景/位置
+ * 全程不变；列表在细行下沿被布局干净切断（同底色幕布，不透字，
+ * 不用渐隐）。换组只换字母方块内容与图标轨内容：无整行淡入
+ * 淡出、无金线生长、无背景 alpha 变化、无 overlay 顶走。
+ * 字母方块占轨首位，滚上去的应用迷你图标逐个排在后面；行中心
+ * 越过切断边即收进轨，反向下滑逐个退出，滑回上一组轨按位置
+ * 恢复。图标不可点，只作进度指示。
  */
-data class AppCenterStuckState(
-    val stuckLetter: Char?,
-    val stuckPushPx: Float,
-    val animatedPushPx: Float,
-    val stuckHidden: Boolean,
-    val stuckFold: Boolean,
-    val foldPushPx: Float,
-    val animatedFoldPushPx: Float,
-    val stuckDock: Boolean,
-    val dockPushPx: Float,
-    val animatedDockPushPx: Float,
-    val stuckLetterAlpha: Float,
-    val stuckDockAlpha: Float,
-    val stuckHiddenAlpha: Float,
-    val stuckFoldAlpha: Float,
-    val stuckUnread: Boolean,
+internal enum class AppCenterStickyBadge { Dock, Unread, Letter, Fold, Hidden }
+
+internal data class AppCenterStickySection(
+    val badge: AppCenterStickyBadge,
+    val letter: Char? = null,
+    val headerIndex: Int,
+    val appStartIndex: Int,
+    val apps: List<AppInfo>,
+) {
+    val id: String get() = if (badge == AppCenterStickyBadge.Letter) "letter:$letter" else badge.name
+}
+
+internal data class AppCenterStickyTrailState(
+    val section: AppCenterStickySection,
+    val passedCount: Int,
 )
 
+/** 轨容量：滚过 ≤8 全摆；超 8 摆前 7 个，其余收进「+N」。 */
+internal fun stickyTrailShownCount(passedCount: Int): Int =
+    if (passedCount <= AppCenterStickyTrailMaxIcons) passedCount.coerceAtLeast(0)
+    else AppCenterStickyTrailMaxIcons - 1
+
+internal fun stickyTrailOverflowCount(passedCount: Int): Int =
+    if (passedCount <= AppCenterStickyTrailMaxIcons) 0
+    else passedCount - (AppCenterStickyTrailMaxIcons - 1)
+
+/** 当前组：组标已到达/越过切断边的最后一组；还没到第一组时取第一组。 */
+internal fun stickySectionIndexAt(headerIndices: List<Int>, firstVisibleIndex: Int): Int {
+    if (headerIndices.isEmpty()) return -1
+    var current = 0
+    headerIndices.forEachIndexed { i, header ->
+        if (header <= firstVisibleIndex) current = i
+    }
+    return current
+}
+
+/**
+ * 已滚过数：应用行 index 在首个可见项之前的全算；首个可见项正是
+ * 应用行且已滚过行中心（offset > 行高一半）时它也收进轨。
+ */
+internal fun stickyPassedCount(
+    firstVisibleIndex: Int,
+    firstVisibleOffsetPx: Int,
+    appStartIndex: Int,
+    appCount: Int,
+    rowHeightPx: Float,
+): Int {
+    if (appCount <= 0) return 0
+    var passed = firstVisibleIndex - appStartIndex
+    if (firstVisibleIndex in appStartIndex until appStartIndex + appCount &&
+        firstVisibleOffsetPx > rowHeightPx / 2f
+    ) {
+        passed += 1
+    }
+    return passed.coerceIn(0, appCount)
+}
+
 @Composable
-fun rememberAppCenterStuckState(
+fun rememberAppCenterStickyTrail(
     listState: LazyListState,
-    azGroups: List<Pair<Char, List<AppInfo>>>,
-    letters: List<Char>,
-    letterAnchors: Map<Char, Int>,
-    foldVisible: Boolean,
-    foldHeaderIndex: Int,
-    hiddenApps: List<AppInfo>,
-    hiddenUnlocked: Boolean,
-    dockApps: List<AppInfo>,
-    unreadVisible: Boolean,
-    unreadFirstIndex: Int,
-    reduceMotion: Boolean,
+    sections: List<AppCenterStickySection>,
     density: Density,
-): AppCenterStuckState {
-    // v0.41.8：手动吸顶——当前组首行刚开始滚出顶部（offset>0），悬停 overlay
-    // 就接管显示；下一组首行接近顶部时把悬停字母往上顶走（Bob：滚动悬停/顶走）
-    val stuckLetter: Char? by remember(azGroups, foldVisible, foldHeaderIndex) {
+): AppCenterStickyTrailState? {
+    val rowHeightPx = with(density) { AppCenterRowHeightDp.dp.toPx() }
+    val state by remember(sections, rowHeightPx) {
         derivedStateOf {
+            if (sections.isEmpty()) return@derivedStateOf null
             val firstIdx = listState.firstVisibleItemIndex
-            // 折叠组（419）：滚进折叠段（含其后）后不显示字母幽灵，改由
-            // 折叠幽灵接管（折叠段后是隐藏区，隐藏幽灵另有分支）。
-            if (foldVisible && firstIdx >= foldHeaderIndex) return@derivedStateOf null
-            val current = letterAnchors.entries
-                .filter { it.value <= firstIdx }
-                .maxByOrNull { it.value }
-                ?.key ?: return@derivedStateOf null
-            // 427（Bob：A 先隐藏再弹出来）：首行刚开始滚出（offset>0）就接管，
-            // 不再等首行完全滚出——行内字母在 offset 44dp 已被完全裁掉
-            // （60dp 行、字母顶边 16dp、高约 28dp），旧条件到 60dp 才接管，
-            // 中间 16dp 两个字母都不显示，overlay 又是硬出现，所以闪；
-            // 提前接管后 overlay 落在行内字母原位（offset==0 时行内字母顶边
-            // 正好 16dp），行内字母随行滑走，顺滑吸顶。offset==0 时仍不悬停
-            // （行内字母正在原位显示）。
-            val anchor = letterAnchors[current] ?: 0
-            if (firstIdx > anchor) current
-            else if (firstIdx == anchor && listState.firstVisibleItemScrollOffset > 0) current
-            else null
+            val section = sections[
+                stickySectionIndexAt(sections.map { it.headerIndex }, firstIdx)
+            ]
+            AppCenterStickyTrailState(
+                section = section,
+                passedCount = stickyPassedCount(
+                    firstVisibleIndex = firstIdx,
+                    firstVisibleOffsetPx = listState.firstVisibleItemScrollOffset,
+                    appStartIndex = section.appStartIndex,
+                    appCount = section.apps.size,
+                    rowHeightPx = rowHeightPx,
+                ),
+            )
         }
     }
-    // 顶走位移：下一组首行进入顶部区域时，悬停字母被往上顶（负值）；
-    // 读 firstVisibleItemScrollOffset 订阅逐像素滚动，保证顶走动画跟手。
-    // 外层 Box 有 clipToBounds，顶出去的部分会被裁掉，不会跑到搜索栏上面（Bob）
-    val stuckPushPx: Float by remember(azGroups, hiddenApps, hiddenUnlocked, foldVisible, foldHeaderIndex) {
-        derivedStateOf {
-            val cur = stuckLetter ?: return@derivedStateOf 0f
-            @Suppress("UNUSED_EXPRESSION")
-            listState.firstVisibleItemScrollOffset
-            val order = letters
-            val next = order.getOrNull(order.indexOf(cur) + 1)
-            // v0.41.28（Bob）：隐藏分组头也要顶走悬停字母——最后一个字母后面是隐藏头，
-            // 用 key 找隐藏头 item，否则幽灵眼睛会和 Z 重叠
-            val off = if (next != null) {
-                val nextAnchor = letterAnchors[next] ?: return@derivedStateOf 0f
-                listState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.index == nextAnchor }
-                    ?.offset?.toFloat() ?: return@derivedStateOf 0f
-            } else if (foldVisible) {
-                // 折叠组（419）：最后一个字母后面是折叠组头（不是隐藏头），
-                // 组头接近顶部时把悬停字母顶走
-                listState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.index == foldHeaderIndex }
-                    ?.offset?.toFloat() ?: return@derivedStateOf 0f
+    return state
+}
+
+/** 轨内单个槽位：只动自己（缩放＋淡入/退出），宽度随进度收放，
+ * 其余图标靠布局平移补位；首次组合直接贴合目标值，换组不闪。 */
+@Composable
+private fun StickyTrailSlot(visible: Boolean, reduceMotion: Boolean, content: @Composable () -> Unit) {
+    val progress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = when {
+                reduceMotion -> 0
+                visible -> 180
+                else -> 140
+            },
+            easing = FastOutSlowInEasing
+        ),
+        label = "stickyTrailSlot"
+    )
+    if (progress <= 0f && !visible) return
+    Box(
+        modifier = Modifier
+            .width(((AppCenterStickyTrailIconDp + AppCenterStickyTrailGapDp) * progress).dp)
+            .height(AppCenterStickyTrailIconDp.dp)
+            .clipToBounds(),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier.graphicsLayer {
+                alpha = progress
+                val scale = 0.6f + 0.4f * progress
+                scaleX = scale
+                scaleY = scale
+            }
+        ) { content() }
+    }
+}
+
+/**
+ * 常驻细行：容器样式固定（高度 34、透明底贴页面底色、左缘与
+ * 搜索胶囊对齐），滚动全程不重建不闪，只更新徽章与图标内容。
+ * 搜索态同高显示「共 N 个」、无轨。
+ */
+@Composable
+fun AppCenterStickyTrailRow(
+    trail: AppCenterStickyTrailState?,
+    searching: Boolean,
+    searchCount: Int,
+    reduceMotion: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(AppCenterStickyTrailHeightDp.dp)
+            .padding(start = AppCenterGroupLabelStartDp.dp, end = AppCenterRowEndDp.dp)
+            .semantics {
+                contentDescription = when {
+                    searching -> appCenterCountText(searchCount)
+                    trail == null -> ""
+                    trail.section.badge == AppCenterStickyBadge.Letter ->
+                        "${trail.section.letter} 区已滑过 ${trail.passedCount} 个"
+                    else -> "已滑过 ${trail.passedCount} 个"
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (searching) {
+            Text(
+                text = appCenterCountText(searchCount),
+                fontSize = AILauncherType.Caption.fontSize,
+                color = AILauncherColors.current.Hint,
+                maxLines = 1
+            )
+            return@Row
+        }
+        val section = trail?.section ?: return@Row
+        // 徽章方块：与迷你图标同规格，浅金底深金字/图标，无阴影；
+        // 换组只换内容，方块本身样式位置不变。
+        Box(
+            modifier = Modifier
+                .size(AppCenterStickyTrailIconDp.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(AILauncherColors.current.AccentSoft)
+                .border(
+                    width = 1.dp,
+                    color = AILauncherColors.current.Accent.copy(alpha = 0.35f),
+                    shape = RoundedCornerShape(6.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            val badgeIcon = when (section.badge) {
+                AppCenterStickyBadge.Dock -> Icons.Filled.Star
+                AppCenterStickyBadge.Unread -> Icons.Filled.MailOutline
+                AppCenterStickyBadge.Fold -> Icons.Filled.Layers
+                AppCenterStickyBadge.Hidden -> Icons.Filled.VisibilityOff
+                AppCenterStickyBadge.Letter -> null
+            }
+            if (badgeIcon != null) {
+                Icon(
+                    imageVector = badgeIcon,
+                    contentDescription = null,
+                    tint = AILauncherColors.current.Accent,
+                    modifier = Modifier.size(14.dp).semantics { invisibleToUser() }
+                )
             } else {
-                if (hiddenApps.isEmpty()) return@derivedStateOf 0f
-                // v0.41.32：隐藏头已并入第一行，找第一个隐藏 item
-                val firstHiddenKey = "gh:hidden"
-                listState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.key == firstHiddenKey }
-                    ?.offset?.toFloat() ?: return@derivedStateOf 0f
+                Text(
+                    text = section.letter?.toString() ?: "",
+                    fontFamily = FontFamily.Serif,
+                    fontSize = AILauncherType.Caption.fontSize,
+                    lineHeight = AILauncherType.Caption.lineHeight,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AILauncherColors.current.Accent,
+                    maxLines = 1
+                )
             }
-            val pushZonePx = with(density) { (AppCenterGroupHeaderHeightDp + 4).dp.toPx() }
-            if (off < pushZonePx) off - pushZonePx else 0f
         }
-    }
-    // v0.41.30（Bob）：顶走位移动画化——字母切换时不跳变，推到位置停住不弹回
-    // 应用中心升级：减动态开启时直接贴合
-    val animatedPushPx by animateFloatAsState(
-        targetValue = stuckPushPx,
-        animationSpec = if (reduceMotion) tween(0) else PetMotion.PadStandard,
-        label = "stuckPush"
-    )
-    // v0.41.28（Bob）：隐藏分组的幽灵眼也要悬停——隐藏头刚开始滚出
-    // 就接管（427，同字母：等整行滚出才接管会在行内眼被裁掉后留 12dp
-    // 左右的无幽灵窗口）；幽灵眼接管悬停，直到滚出隐藏分组
-    val stuckHidden: Boolean by remember(hiddenApps, hiddenUnlocked) {
-        derivedStateOf {
-            if (hiddenApps.isEmpty()) return@derivedStateOf false
-            val vis = listState.layoutInfo.visibleItemsInfo
-            // v0.41.32：隐藏头已并入第一行
-            val firstKey = "gh:hidden"
-            val first = vis.firstOrNull { it.key == firstKey }
-            val firstGone = first == null || first.offset < 0
-            val hiddenVisible = vis.any {
-                it.key == "gh:hidden" || it.key == "hidden-locked" ||
-                it.key == "hide-inactive" || it.key == "sp:hidden" ||
-                (it.key is String && (it.key as String).startsWith("h:"))
+        Spacer(modifier = Modifier.width(AppCenterStickyTrailGapDp.dp))
+        val passed = trail.passedCount
+        val shown = stickyTrailShownCount(passed)
+        // 前 8 个应用各占一槽：滚过几个亮几个，超 8 时第 8 槽让给 +N。
+        section.apps.take(AppCenterStickyTrailMaxIcons).forEachIndexed { index, app ->
+            key(section.id, app.packageName) {
+                StickyTrailSlot(visible = index < shown, reduceMotion = reduceMotion) {
+                    AppIconImage(
+                        drawable = app.icon,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(AppCenterStickyTrailIconDp.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                    )
+                }
             }
-            firstGone && hiddenVisible
         }
-    }
-    // 折叠组（419）：折叠段幽灵——组头刚开始滚出就接管（427，同字母），
-    // 直到滚出折叠段；与 stuckHidden 同理（组头已走＋段内仍有可见项）
-    val stuckFold: Boolean by remember(foldVisible, foldHeaderIndex) {
-        derivedStateOf {
-            if (!foldVisible) return@derivedStateOf false
-            val vis = listState.layoutInfo.visibleItemsInfo
-            val first = vis.firstOrNull { it.key == "fold-header" }
-            val firstGone = first == null || first.offset < 0
-            val foldInView = vis.any {
-                it.key == "fold-header" || it.key == "fold-foot" ||
-                    (it.key is String && (it.key as String).startsWith("f:"))
+        val overflow = stickyTrailOverflowCount(passed)
+        key(section.id, "overflow") {
+            StickyTrailSlot(visible = overflow > 0, reduceMotion = reduceMotion) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(min = AppCenterStickyTrailIconDp.dp)
+                        .height(AppCenterStickyTrailIconDp.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(AILauncherColors.current.Divider.copy(alpha = 0.6f))
+                        .padding(horizontal = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "+$overflow",
+                        fontSize = AILauncherType.Caption.fontSize,
+                        lineHeight = AILauncherType.Caption.lineHeight,
+                        color = AILauncherColors.current.Body,
+                        maxLines = 1
+                    )
+                }
             }
-            firstGone && foldInView
         }
     }
-    // 折叠组（419）：折叠幽灵被隐藏头顶走（与字母顶走逻辑一致）；
-    // 无隐藏应用时不顶（幽灵随滚出自然消失，沿用隐藏为空时的旧口径）
-    val foldPushPx: Float by remember(foldVisible, hiddenApps, hiddenUnlocked) {
-        derivedStateOf {
-            if (!stuckFold) return@derivedStateOf 0f
-            if (hiddenApps.isEmpty()) return@derivedStateOf 0f
-            @Suppress("UNUSED_EXPRESSION")
-            listState.firstVisibleItemScrollOffset
-            val firstHiddenKey = "gh:hidden"
-            val off = listState.layoutInfo.visibleItemsInfo
-                .firstOrNull { it.key == firstHiddenKey }
-                ?.offset?.toFloat() ?: return@derivedStateOf 0f
-            val pushZonePx = with(density) { (AppCenterGroupHeaderHeightDp + 4).dp.toPx() }
-            if (off < pushZonePx) off - pushZonePx else 0f
-        }
-    }
-    val animatedFoldPushPx by animateFloatAsState(
-        targetValue = foldPushPx,
-        animationSpec = if (reduceMotion) tween(0) else PetMotion.PadStandard,
-        label = "foldPush"
-    )
-    // v0.41.31（Bob）：Dock 分区幽灵 ★ 悬停——第一行刚开始滚出就接管
-    // （427，同字母），直到滚出 Dock 分区；与 stuckHidden 同理
-    // v0.41.32：dock 头已并入第一行
-    val stuckDock: Boolean by remember(dockApps) {
-        derivedStateOf {
-            if (dockApps.isEmpty()) return@derivedStateOf false
-            val vis = listState.layoutInfo.visibleItemsInfo
-            // v0.41.32：dock 头已并入第一行
-            val firstKey = "gh:dock"
-            val first = vis.firstOrNull { it.key == firstKey }
-            val firstGone = first == null || first.offset < 0
-            val dockVisible = vis.any {
-                it.key == "gh:dock" ||
-                (it.key is String && (it.key as String).startsWith("d:"))
-            }
-            firstGone && dockVisible
-        }
-    }
-    // v0.41.31：Dock 悬停被 A 顶走（与字母顶走逻辑一致）
-    val dockPushPx: Float by remember(dockApps, azGroups, unreadVisible, unreadFirstIndex) {
-        derivedStateOf {
-            if (!stuckDock) return@derivedStateOf 0f
-            @Suppress("UNUSED_EXPRESSION")
-            listState.firstVisibleItemScrollOffset
-            // 未读组在时，Dock 悬停由未读首行顶走（未读组紧跟 Dock 之后；
-            // 464 起组头已删，顶走锚点就是未读第一行）；
-            // 否则仍由首个字母组顶走（旧口径）。
-            val off = if (unreadVisible) {
-                listState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.index == unreadFirstIndex }
-                    ?.offset?.toFloat() ?: return@derivedStateOf 0f
-            } else {
-                val firstLetter = letters.firstOrNull() ?: return@derivedStateOf 0f
-                val anchor = letterAnchors[firstLetter] ?: return@derivedStateOf 0f
-                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == anchor }
-                    ?.offset?.toFloat() ?: return@derivedStateOf 0f
-            }
-            val pushZonePx = with(density) { (AppCenterGroupHeaderHeightDp + 4).dp.toPx() }
-            if (off < pushZonePx) off - pushZonePx else 0f
-        }
-    }
-    val animatedDockPushPx by animateFloatAsState(
-        targetValue = dockPushPx,
-        animationSpec = if (reduceMotion) tween(0) else PetMotion.PadStandard,
-        label = "dockPush"
-    )
-    // 427：悬停幽灵淡入——接管点提前到“刚开始滚出”后，overlay 出现时
-    // 行内幽灵还在视口内滑走；alpha 从 0 淡入（与 stuckPushPx 同一
-    // PetMotion.PadStandard），不硬弹出来。减动态时直接贴合
-    // （沿用既有口径）。alpha 状态提在分支外，使分支挂载时已有 0 的
-    // 初值可淡入；分支卸载即瞬时消失（此时行内幽灵正在原位显示，
-    // 或下一分支已接管，看不出）。
-    val stuckLetterAlpha by animateFloatAsState(
-        targetValue = if (stuckLetter != null) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else PetMotion.PadStandard,
-        label = "stuckLetterAlpha"
-    )
-    val stuckDockAlpha by animateFloatAsState(
-        targetValue = if (stuckDock) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else PetMotion.PadStandard,
-        label = "stuckDockAlpha"
-    )
-    val stuckHiddenAlpha by animateFloatAsState(
-        targetValue = if (stuckHidden) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else PetMotion.PadStandard,
-        label = "stuckHiddenAlpha"
-    )
-    val stuckFoldAlpha by animateFloatAsState(
-        targetValue = if (stuckFold) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else PetMotion.PadStandard,
-        label = "stuckFoldAlpha"
-    )
-    // 未读组：未读段幽灵——首行刚开始滚出就隐藏行内信封（427，同字母/折叠），
-    // 直到滚出未读段；与 stuckFold 同理（首行已走＋段内仍有可见项）。
-    // 464 起组头已删（Bob：组头“未读 · N 个”不重要），吸顶“未读”标题
-    // 一并取消，stuckUnread 不再交接给任何吸顶标题，只作行内信封的
-    // 隐藏信号：首行完整可见时信封在，首行一开始滚出信封即消失
-    // （不留吸顶标题占位，也不与 Dock ★ 悬停重叠）。
-    val stuckUnread: Boolean by remember(unreadVisible, unreadFirstIndex) {
-        derivedStateOf {
-            if (!unreadVisible) return@derivedStateOf false
-            val vis = listState.layoutInfo.visibleItemsInfo
-            val first = vis.firstOrNull { it.index == unreadFirstIndex }
-            val firstGone = first == null || first.offset < 0
-            val unreadInView = vis.any {
-                it.key == "gh:unread" ||
-                    (it.key is String && (it.key as String).startsWith("u:"))
-            }
-            firstGone && unreadInView
-        }
-    }
-    return AppCenterStuckState(
-        stuckLetter = stuckLetter,
-        stuckPushPx = stuckPushPx,
-        animatedPushPx = animatedPushPx,
-        stuckHidden = stuckHidden,
-        stuckFold = stuckFold,
-        foldPushPx = foldPushPx,
-        animatedFoldPushPx = animatedFoldPushPx,
-        stuckDock = stuckDock,
-        dockPushPx = dockPushPx,
-        animatedDockPushPx = animatedDockPushPx,
-        stuckLetterAlpha = stuckLetterAlpha,
-        stuckDockAlpha = stuckDockAlpha,
-        stuckHiddenAlpha = stuckHiddenAlpha,
-        stuckFoldAlpha = stuckFoldAlpha,
-        stuckUnread = stuckUnread,
-    )
 }
 
 /**
@@ -786,14 +740,7 @@ fun LazyListScope.AppCenterSearchResultsSection(
             }
         }
     } else {
-        // 搜索计数新落点（A 杂志排版删标题后）：结果段首行组标式计数，
-        // 与组标同一套语言；计数只在搜索态出现口径不变。
-        item(key = "search-count") {
-            AppCenterGroupHeader(
-                label = appCenterCountText(results.size),
-                modifier = Modifier.appCenterEntrance(0, actions.entranceEnabled)
-            )
-        }
+        // 搜索计数在常驻细行（AppCenterStickyTrailRow），列表内不重复。
         items(results, key = { "s:${it.packageName}" }) { app ->
             // v0.68.53（Bob）：生长式——长按行直接在下方展开快捷卡，
             // 同一张圆角卡（20.dp），不重复图标标题，像从行里长出来
@@ -1091,7 +1038,6 @@ fun LazyListScope.AppCenterUnreadSection(
     // onClearUnreadNotifications 同款）。
     onDisableAppNotifications: (String) -> Unit = {},
     unreadVisible: Boolean,
-    stuckUnread: Boolean,
     actions: AppCenterRowActions,
     entranceBase: Int = 0,
 ) {
@@ -1103,11 +1049,10 @@ fun LazyListScope.AppCenterUnreadSection(
     // N==0 时整组不出现，列表仍从 A 开始。搜索态不走这里（搜索
     // 结果分支在上），取消搜索后落点见 LaunchedEffect(searching)。
     if (unreadVisible) {
-        // A 杂志排版：未读组标行（信封＋金线＋分隔＋计数，替代组间 spacer）
+        // 未读组标行（只留信封，Bob：后面不标计数）
         item(key = "gh:unread") {
             AppCenterGroupHeader(
                 icon = Icons.Filled.MailOutline,
-                trailing = unreadApps.size.toString(),
                 modifier = Modifier.appCenterEntrance(entranceBase, actions.entranceEnabled)
             )
         }
@@ -1227,7 +1172,6 @@ fun LazyListScope.AppCenterUnreadSection(
  */
 fun LazyListScope.AppCenterLetterGroupsSection(
     azGroups: List<Pair<Char, List<AppInfo>>>,
-    stuckLetter: Char?,
     isLandscapeAc: Boolean,
     actions: AppCenterRowActions,
     entranceBase: Int = 0,
@@ -1236,7 +1180,7 @@ fun LazyListScope.AppCenterLetterGroupsSection(
     azGroups.forEach { (letter, apps) ->
         val headerOrder = entranceOrder
         entranceOrder += apps.size + 1
-        // A 杂志排版：字母组标行（15sp 衬线＋金线＋分隔，替代组间 spacer，
+        // 字母组标行（只留字母，替代组间 spacer，
         // 段占位与锚点数不变，锚点指向组标行）
         item(key = "gh:$letter") {
             AppCenterGroupHeader(
@@ -1324,7 +1268,7 @@ fun LazyListScope.AppCenterFoldSection(
     // 应用行尾箭头，两者不是同一元素）。
     if (foldVisible) {
         item(key = "fold-header") {
-            // A 杂志排版：折叠组头并入组标语言（标签＋金线＋分隔），
+            // 折叠组头并入组标语言（只留标签），
             // 整行 48dp 可点收展，chevron 在分隔线右端。
             Box(
                 modifier = Modifier
@@ -1452,7 +1396,7 @@ fun LazyListScope.AppCenterHiddenSection(
     // 智能 v3：一键隐藏按钮与隐藏块并列——隐藏为空但 N>0 时也进门
     // （即首次清理时可见）；锁门仍只看 hiddenApps（见下）。
     if (hiddenApps.isNotEmpty() || inactiveTargets.isNotEmpty()) {
-        // A 杂志排版：隐藏组标行（眼图标＋金线＋分隔）
+        // 隐藏组标行（只留眼图标）
         item(key = "gh:hidden") {
             AppCenterGroupHeader(icon = Icons.Filled.VisibilityOff)
         }
@@ -1614,61 +1558,6 @@ fun LazyListScope.AppCenterHiddenSection(
             }
         }
         item(key = "sp:hidden") { Spacer(modifier = Modifier.height(16.dp)) }
-    }
-}
-
-/**
- * 吸顶覆盖层（原 2178–2249 行）：Dock ★ / 隐藏眼 / 折叠“不常用” /
- * 字母幽灵。464 起未读组无吸顶标题（组头已删，Bob 2026-11-08 18:37），
- * 未读段不参与吸顶 overlay；行内信封的隐藏仍由 stuckUnread 控制。
- * BoxScope：overlay 用 align(TopStart) 定位。
- * stuckState 在函数内一次性解构，段内引用名与原来一致。
- */
-@Composable
-fun BoxScope.AppCenterStuckOverlays(
-    stuckState: AppCenterStuckState,
-    searching: Boolean,
-    hiddenUnlocked: Boolean,
-    isLandscapeAc: Boolean,
-) {
-    val (
-        stuckLetter, stuckPushPx, animatedPushPx, stuckHidden, stuckFold,
-        foldPushPx, animatedFoldPushPx, stuckDock, dockPushPx, animatedDockPushPx,
-        stuckLetterAlpha, stuckDockAlpha, stuckHiddenAlpha, stuckFoldAlpha,
-        stuckUnread
-    ) = stuckState
-    // A 杂志排版吸顶：组标行整行吸顶（与列表内同一组件），金线生长
-    // 240ms、下一组组标接近时整行被顶走（push 位移既有弹簧）。
-    // 未读段同理吸顶（信封组标），不再无吸顶。
-    if (!searching && !isLandscapeAc) {
-        val stuckModifier = { pushPx: Float, alpha: Float ->
-            Modifier
-                .align(Alignment.TopStart)
-                .graphicsLayer { this.alpha = alpha }
-                .offset { IntOffset(0, pushPx.roundToInt()) }
-        }
-        when {
-            stuckDock -> AppCenterGroupHeader(
-                icon = Icons.Filled.Star, stuck = true,
-                modifier = stuckModifier(animatedDockPushPx, stuckDockAlpha)
-            )
-            stuckUnread -> AppCenterGroupHeader(
-                icon = Icons.Filled.MailOutline, stuck = true,
-                modifier = stuckModifier(0f, 1f)
-            )
-            stuckHidden -> AppCenterGroupHeader(
-                icon = Icons.Filled.VisibilityOff, stuck = true,
-                modifier = stuckModifier(0f, stuckHiddenAlpha)
-            )
-            stuckFold -> AppCenterGroupHeader(
-                label = "不常用", stuck = true,
-                modifier = stuckModifier(animatedFoldPushPx, stuckFoldAlpha)
-            )
-            stuckLetter != null -> AppCenterGroupHeader(
-                label = stuckLetter.toString(), stuck = true,
-                modifier = stuckModifier(animatedPushPx, stuckLetterAlpha)
-            )
-        }
     }
 }
 
@@ -1870,7 +1759,7 @@ fun BoxScope.AppCenterRailSection(
             onEyePull = onEyePull,
             // 应用中心升级（Bob 定稿①）：竖屏与横屏同款——段标签走
             // RailLabel token、透明度 1.0，全字母/凝缩按尺寸自适应
-            // （railFraction 仍 0.85；高度改跟随列表容器，bottom 72dp 保留）
+            // （railFraction 0.78 全字母；高度跟随列表容器，bottom 56dp）
             railHeight = null,
             railFraction = RAIL_FRACTION_PORTRAIT,
             letterAlpha = 1f,
