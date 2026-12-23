@@ -122,4 +122,41 @@ class SmartCardInProgressTest {
         // 没有时间段起点的卡（账单等）永不加前缀。
         assertEquals("事实", withInProgressPrefix("事实", 0L, end, start))
     }
+
+    // -- displayableSmartCards：渲染时按当前时间过滤（陈旧列表也不画过期卡）
+
+    @Test
+    fun displayableDropsExpiredCalendarCard() {
+        val c = card(SmartCardKind.CALENDAR, start, end)
+        assertEquals(listOf(c.id), displayableSmartCards(listOf(c), start).map { it.id })
+        assertTrue(displayableSmartCards(listOf(c), end + 1).isEmpty())
+        assertTrue(displayableSmartCards(listOf(c), end + 3 * 60 * 60_000L).isEmpty())
+    }
+
+    @Test
+    fun displayableRecomputesInProgressPrefix() {
+        // 列表是开始前建的（无前缀），渲染时已开始：前缀按当前时间补上；
+        // 列表带前缀但已结束：整卡摘掉，不留无前缀的过期卡。
+        val c = card(SmartCardKind.CALENDAR, start, end)
+        val shown = displayableSmartCards(listOf(c), start + 30 * 60_000L).single()
+        assertEquals("进行中 · 事实", shown.fact)
+        val stale = c.copy(fact = "进行中 · 事实")
+        assertTrue(displayableSmartCards(listOf(stale), end + 1).isEmpty())
+    }
+
+    @Test
+    fun displayableKeepsNoDeadlineAndDropsNotYetAppeared() {
+        val guide = card(SmartCardKind.GUIDE, 0L, Long.MAX_VALUE)
+        assertEquals(
+            listOf(guide.id),
+            displayableSmartCards(listOf(guide), end + 86_400_000L).map { it.id }
+        )
+        val future = card(SmartCardKind.CALENDAR, start, end)
+            .copy(appearFromMs = start - 30 * 60_000L)
+        assertTrue(displayableSmartCards(listOf(future), start - 31 * 60_000L).isEmpty())
+        assertEquals(
+            listOf(future.id),
+            displayableSmartCards(listOf(future), start - 30 * 60_000L).map { it.id }
+        )
+    }
 }

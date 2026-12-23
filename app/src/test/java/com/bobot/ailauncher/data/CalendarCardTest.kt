@@ -344,4 +344,70 @@ class CalendarCardTest {
             calendarEventDetailUri(-3L)
         )
     }
+
+    @Test
+    fun calendarCardFact_crossDayEndWrapsToClockTime() {
+        // 跨天事件 23:00–次日 01:00：结束写钟点 01:00，不写 25:00；
+        // 截止点仍是次日 01:00 本身，次日 00:30 仍进行中、01:00 后过期。
+        val night = event(
+            "夜间值班", ms(2026, 11, 6, 23, 0), ms(2026, 11, 7, 1, 0)
+        )
+        assertEquals(
+            "今天 23:00–01:00 夜间值班",
+            calendarCardFact(night, ms(2026, 11, 6, 22, 0))
+        )
+        assertEquals(
+            "进行中 · 今天 23:00–01:00 夜间值班",
+            calendarCardFact(night, ms(2026, 11, 7, 0, 30))
+        )
+        val (_, deadlineMs) = calendarCardWindow(night)
+        assertEquals(ms(2026, 11, 7, 1, 0), deadlineMs)
+    }
+
+    @Test
+    fun recurringInstance_expiredAfterInstanceEnd() {
+        // 每日重复事件的当日实例（Instances 表展开后 begin/end 就是
+        // 当天这一场）：17:00–18:00，21:06 已过截止点，渲染过滤摘掉，
+        // 不等下一场实例（Bob 2026-12-23 实拍的「每日解答会」）。
+        val daily = event(
+            "ChatBI问题每日解答会",
+            ms(2026, 12, 23, 17, 0), ms(2026, 12, 23, 18, 0),
+            location = "https://meeting.feishu.cn/l/abc"
+        )
+        val (appearFromMs, deadlineMs) = calendarCardWindow(daily)
+        assertEquals(ms(2026, 12, 23, 16, 30), appearFromMs)
+        assertEquals(ms(2026, 12, 23, 18, 0), deadlineMs)
+        val card = SmartCard(
+            id = "cal|7|${daily.begin}",
+            kind = SmartCardKind.CALENDAR,
+            sourceLabel = "日历",
+            fact = calendarCardFact(daily, ms(2026, 12, 23, 16, 45)),
+            prep = null,
+            actionLabel = "加入会议",
+            sortMs = daily.begin,
+            deadlineMs = deadlineMs,
+            action = SmartCardAction.CalendarEvent(7L, null),
+            sourceKey = calendarCardSourceKey(daily),
+            appearFromMs = appearFromMs,
+            windowStartMs = daily.begin
+        )
+        // 会前 30 分钟出现、进行中带前缀、刚结束与结束三小时后都不画。
+        assertEquals(
+            listOf(card.id),
+            displayableSmartCards(listOf(card), ms(2026, 12, 23, 16, 30))
+                .map { it.id }
+        )
+        assertTrue(
+            displayableSmartCards(listOf(card), ms(2026, 12, 23, 17, 30))
+                .single().fact.startsWith("进行中 · ")
+        )
+        assertTrue(
+            displayableSmartCards(listOf(card), ms(2026, 12, 23, 18, 1))
+                .isEmpty()
+        )
+        assertTrue(
+            displayableSmartCards(listOf(card), ms(2026, 12, 23, 21, 6))
+                .isEmpty()
+        )
+    }
 }

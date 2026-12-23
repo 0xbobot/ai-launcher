@@ -1283,6 +1283,11 @@ object SmartCardRepository {
         }
         val meetingUrl = extractMeetingUrl(event)
         val (appearFromMs, deadlineMs) = calendarCardWindow(event)
+        // 已结束的实例不建卡（Bob 2026-12-23 实拍：17:00–18:00 的会
+        // 21:06 卡还在）：visibleSmartCards 本就会按截止点滤，这里在
+        // 构建层再拦一道，过期卡不进候选表、不进学习对账；渲染层
+        // displayableSmartCards 是最后一道（陈旧列表也不画过期卡）。
+        if (nowMs > deadlineMs) return null
         val sourceText = listOf(event.title, event.location, event.description)
             .filter { it.isNotBlank() }
             .joinToString("\n")

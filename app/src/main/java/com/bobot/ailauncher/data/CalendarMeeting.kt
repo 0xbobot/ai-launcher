@@ -305,7 +305,9 @@ fun calendarCardWindow(event: CalEvent): Pair<Long, Long> {
 fun calendarCardFact(event: CalEvent, nowMs: Long): String {
     val dayStart = startOfDayMs(event.begin)
     val startMin = ((event.begin - dayStart) / 60_000L).toInt()
-    val endMin = ((event.end - dayStart) / 60_000L).toInt()
+    // 跨天事件（23:00–次日 01:00）：结束分钟对 1440 取余写钟点，
+    // 不写「25:00」；截止点仍是 event.end 本身，过期判断不受影响。
+    val endMin = (((event.end - dayStart) / 60_000L) % (24 * 60)).toInt()
     val base = buildString {
         append(relativeDayLabel(dayStart, nowMs))
         append(" ")
@@ -327,7 +329,9 @@ fun calendarCardFact(event: CalEvent, nowMs: Long): String {
 fun calendarEventDetailLines(event: CalEvent, nowMs: Long): List<String> {
     val dayStart = startOfDayMs(event.begin)
     val startMin = ((event.begin - dayStart) / 60_000L).toInt()
-    val endMin = ((event.end - dayStart) / 60_000L).toInt()
+    // 跨天事件（23:00–次日 01:00）：结束分钟对 1440 取余写钟点，
+    // 不写「25:00」；截止点仍是 event.end 本身，过期判断不受影响。
+    val endMin = (((event.end - dayStart) / 60_000L) % (24 * 60)).toInt()
     val timeLine = withInProgressPrefix(
         "${relativeDayLabel(dayStart, nowMs)} ${formatTimeRange(startMin, endMin)}",
         event.begin, event.end, nowMs

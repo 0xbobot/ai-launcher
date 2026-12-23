@@ -11,6 +11,7 @@ import com.bobot.ailauncher.ui.smartcard.SmartCardStackTopGap
 import com.bobot.ailauncher.ui.smartcard.SmartCardSubtitleEndInset
 import com.bobot.ailauncher.ui.smartcard.SmartCardTitleRowHeight
 import com.bobot.ailauncher.ui.smartcard.smartCardFactAreaHeight
+import com.bobot.ailauncher.ui.smartcard.smartCardBodySnapHeightPx
 import com.bobot.ailauncher.ui.smartcard.smartCardHeight
 import com.bobot.ailauncher.ui.smartcard.smartCardTintAlpha
 import org.junit.Assert.assertEquals
@@ -156,5 +157,19 @@ class SmartCardRedesignTest {
     @Test
     fun stackTopGap_isOn8dpGrid() {
         assertEquals(0, SmartCardStackTopGap.value.toInt() % 8)
+    }
+
+    @Test
+    fun bodySnapHeight_wholeLinesOnly() {
+        // 竖屏正文区 80dp、行高 24：吸附到 72（正好 3 行），第三行
+        // 完整、第四行整行藏起，不露半行（Bob 2026-12-23 实拍）。
+        assertEquals(72f, smartCardBodySnapHeightPx(80f, 24f), 0.01f)
+        // 横屏 48dp 正好 2 行，不吸附。
+        assertEquals(48f, smartCardBodySnapHeightPx(48f, 24f), 0.01f)
+        // 字体放大 1.3：行高 31.2，80dp 只装 2 整行。
+        assertEquals(62.4f, smartCardBodySnapHeightPx(80f, 31.2f), 0.01f)
+        // 装不下一整行时原样返回，不把视口撑出卡片。
+        assertEquals(20f, smartCardBodySnapHeightPx(20f, 24f), 0.01f)
+        assertEquals(0f, smartCardBodySnapHeightPx(0f, 24f), 0.01f)
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,6 +76,7 @@ import com.bobot.ailauncher.data.CONNECTED_FEEDBACK_MS
 import com.bobot.ailauncher.data.ConnectedFeedback
 import com.bobot.ailauncher.data.GUIDE_VERSION
 import com.bobot.ailauncher.data.SmartCardKind
+import com.bobot.ailauncher.data.displayableSmartCards
 import com.bobot.ailauncher.data.buildConnectorStates
 import com.bobot.ailauncher.data.celebrationLevelText
 import com.bobot.ailauncher.data.connectedFeedback
@@ -126,6 +128,7 @@ import com.bobot.ailauncher.ui.theme.AILauncherType
 import com.bobot.ailauncher.ui.theme.rememberReduceMotion
 import kotlinx.coroutines.Job
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlinx.coroutines.launch
 
 /**
@@ -202,13 +205,22 @@ fun SmartCardStackHost(
     // 要重查日历／短信缓存／复盘卡，太贵）。必须放在提前返回之前——
     // collectAsState 调用在重组间顺序要稳定。
     val dlState by OtaDownloader.state.collectAsState()
+    // 分钟 ticker 的「现在」：渲染过滤（displayableSmartCards）与
+    // refresh 触发共用同一时间源，回桌面首帧就按当前时间画。
+    val nowMillis by rememberNowMillis()
     // 升级卡显示覆盖（第四十五批）：仓库建卡时的下载状态是快照，这里按
     // 实时下载状态重算事实／按钮／进度条；其余卡原样。id/kind/sourceKey/
     // sortMs/deadlineMs/action 不动（身份与排序只认仓库那张卡）。
     // remember 键挂 cards 与 dlState：下载进度每 200ms 推一次才重算，
     // 其余重组（分钟 ticker、通知变化）不重复读 prefs／文件。
-    val displayCards = remember(cards, dlState) {
-        cards.map { card ->
+    // 渲染时过期过滤（Bob 2026-12-23 实拍：已结束三小时的会议卡还在）：
+    // 仓库列表是上一次 refresh 的结果，回桌面首帧 refresh 还没跑、
+    // ticker 停摆或空重建保留上一轮时，过期卡会躺在列表里被画出来。
+    // 画之前按当前时间滤一遍（displayableSmartCards，含「进行中 · 」
+    // 前缀重算），过期卡任何一帧都不出现；仓库 refresh 照常每分钟
+    // 重算，存量过期卡升级后第一次组合即消失。
+    val displayCards = remember(cards, dlState, nowMillis) {
+        displayableSmartCards(cards, nowMillis).map { card ->
             if (card.kind != SmartCardKind.UPDATE) {
                 card
             } else {
@@ -234,7 +246,6 @@ fun SmartCardStackHost(
     LaunchedEffect(quietHero) {
         onQuietHeroChange(quietHero)
     }
-    val nowMillis by rememberNowMillis()
     // 冷启动就绪门（第二十五批，问题 1）：卡片叠层不在空桌面上单独先蹦——
     // 与 505 的 Dock 门同一信号（AppCatalog 快照到位才算首页首帧就绪）。
     // 505 的 Dock 只在 catalog != null 时画；卡片比时钟还早（1.75 秒先蹦、
@@ -466,7 +477,7 @@ fun SmartCardStackHost(
             }
         )
     }
-    if (cards.isNotEmpty()) {
+    if (displayCards.isNotEmpty()) {
         // 就绪门（第二十五批，问题 1）：首帧没齐之前不画叠层——有真卡也
         // 先等着，不在空桌面上单独先蹦；门开后（catalog 到位）与 Dock
         // 一起出现。return 照常：真卡在场时不落到引导卡分支。
@@ -861,6 +872,25 @@ fun shouldShowAppSubscript(card: SmartCard, hideActionRow: Boolean): Boolean =
 fun smartCardFactAreaHeight(cardHeight: Dp = SmartCardHeight): Dp =
     cardHeight - SmartCardContentPadding * 2 - SmartCardTitleRowHeight -
         SmartCardActionRowMinHeight - SmartCardRowGap * 2
+
+/**
+ * 正文视口高度按整行吸附（纯函数，单测锁死）：正文区 80dp、行高
+ * 24sp 时旧版底部直接裁，第三行只露上半截（Bob 2026-12-23 实拍：
+ * 准备清单第三行半截字）。视口高度向下吸附到整行倍数（80→72dp，
+ * 正好 3 行；横屏 48dp 正好 2 行不吸附），静止时最后一行完整、
+ * 下一行整行藏在视口外，竖滚仍可看全文。装不下一整行时（引导卡
+ * 横屏表头 48dp 挤压正文区）原样返回，不把视口撑出卡片。
+ */
+internal fun smartCardBodySnapHeightPx(
+    areaHeightPx: Float,
+    lineHeightPx: Float
+): Float {
+    if (areaHeightPx <= 0f || lineHeightPx <= 0f) {
+        return areaHeightPx.coerceAtLeast(0f)
+    }
+    val lines = floor(areaHeightPx / lineHeightPx)
+    return if (lines >= 1f) lines * lineHeightPx else areaHeightPx
+}
 
 // Stageshow 桌面优化 3.2（Bob 2026-11-21 定）：呼吸边整条拿掉——光晕常量
 // （SmartCardHaloColor／SmartCardHaloStroke／SmartCardHaloInset／
@@ -1830,81 +1860,117 @@ private fun SmartCardView(
         // verticalScroll 会与横拖抢斜向起手；maxValue>0 才挂，竖向
         // 锁定仍可滚正文，横向锁定切卡，互不抢。
         val factOverflow = factScrollState.maxValue > 0
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .then(
-                    if (factOverflow) Modifier.verticalScroll(factScrollState)
-                    else Modifier
-                )
+        // 正文整行裁切（Bob 2026-12-23 实拍：准备清单第三行只露半截）：
+        // 事实与准备清单合成一段文本、统一 Body 行高（准备清单只换小
+        // 字号与次要色），视口高度按整行吸附（smartCardBodySnapHeightPx，
+        // 竖屏 80→72dp 正好 3 行、横屏 48dp 正好 2 行），静止时不露
+        // 半行；全文仍在、溢出竖滚照常。下载进度条与「已建提醒」行
+        // 在文本视口下方，不占行网格。卡高、按钮区不动。
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // 结论句加粗（第四十八批「今天一览」重设计）：leadBold 时 fact
-                // 第一行（结论句）画 SemiBold、其余行 Medium；其余卡照常全 Medium。
-                val factText: AnnotatedString = if (card.leadBold) {
-                    buildAnnotatedString {
-                        val firstBreak = card.fact.indexOf('\n')
-                        val leadEnd = if (firstBreak < 0) card.fact.length else firstBreak
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                            append(card.fact.substring(0, leadEnd))
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                val density = LocalDensity.current
+                val lineHeightPx = with(density) {
+                    AILauncherType.Body.lineHeight.toPx()
+                }
+                val snappedHeight = with(density) {
+                    smartCardBodySnapHeightPx(
+                        maxHeight.toPx(), lineHeightPx
+                    ).toDp()
+                }
+                Box(
+                    modifier = Modifier
+                        .height(snappedHeight)
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .then(
+                            if (factOverflow) {
+                                Modifier.verticalScroll(factScrollState)
+                            } else Modifier
+                        )
+                ) {
+                    // 结论句加粗（第四十八批「今天一览」重设计）：leadBold
+                    // 时 fact 第一行（结论句）画 SemiBold、其余行 Medium；
+                    // 其余卡照常全 Medium。准备清单接在事实后一行，小一号、
+                    // 次要色，行高与事实统一（整行吸附的前提）。
+                    val bodyText: AnnotatedString = buildAnnotatedString {
+                        if (card.leadBold) {
+                            val firstBreak = card.fact.indexOf('\n')
+                            val leadEnd = if (firstBreak < 0) {
+                                card.fact.length
+                            } else firstBreak
+                            withStyle(
+                                SpanStyle(fontWeight = FontWeight.SemiBold)
+                            ) {
+                                append(card.fact.substring(0, leadEnd))
+                            }
+                            if (firstBreak >= 0) {
+                                withStyle(
+                                    SpanStyle(fontWeight = FontWeight.Medium)
+                                ) {
+                                    append(card.fact.substring(firstBreak))
+                                }
+                            }
+                        } else {
+                            append(card.fact)
                         }
-                        if (firstBreak >= 0) {
-                            withStyle(SpanStyle(fontWeight = FontWeight.Medium)) {
-                                append(card.fact.substring(firstBreak))
+                        card.prep?.let { prep ->
+                            append("\n")
+                            withStyle(
+                                SpanStyle(
+                                    fontSize = AILauncherType.Footnote.fontSize,
+                                    fontWeight = FontWeight.Normal,
+                                    color = AILauncherColors.current.Body
+                                )
+                            ) {
+                                append(prep)
                             }
                         }
                     }
-                } else {
-                    AnnotatedString(card.fact)
-                }
-                Text(
-                    text = factText,
-                    fontSize = AILauncherType.Body.fontSize,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = AILauncherType.Body.lineHeight,
-                    color = AILauncherColors.current.Title,
-                    modifier = if (onBodyClick != null) {
-                        Modifier.clickable(onClick = onBodyClick)
-                    } else Modifier
-                )
-                // 下载进度条（第四十五批）：升级卡下载中才有（card.progress
-                // 0..1），画在事实下方；事实本身已带「（xx%）」，这里只画条。
-                card.progress?.let { progress ->
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                card.prep?.let { prep ->
                     Text(
-                        text = prep,
-                        fontSize = AILauncherType.Footnote.fontSize,
-                        color = AILauncherColors.current.Body,
-                        lineHeight = AILauncherType.Footnote.lineHeight,
+                        text = bodyText,
+                        fontSize = AILauncherType.Body.fontSize,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = AILauncherType.Body.lineHeight,
+                        color = AILauncherColors.current.Title,
                         modifier = if (onBodyClick != null) {
                             Modifier.clickable(onClick = onBodyClick)
                         } else Modifier
                     )
                 }
-                // “已建提醒”（第十一批）：预约卡建完提醒后的一行小字，告诉用户
-                // 提醒已在系统日历里了、不用重复建；动作已换回看预约。
-                if (card.reminderCreated) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Check,
-                            contentDescription = null,
-                            tint = AILauncherColors.current.Hint,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "已建提醒",
-                            fontSize = AILauncherType.Footnote.fontSize,
-                            color = AILauncherColors.current.Hint
-                        )
-                    }
+            }
+            // 下载进度条（第四十五批）：升级卡下载中才有（card.progress
+            // 0..1），画在事实下方；事实本身已带「（xx%）」，这里只画条。
+            card.progress?.let { progress ->
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            // “已建提醒”（第十一批）：预约卡建完提醒后的一行小字，告诉用户
+            // 提醒已在系统日历里了、不用重复建；动作已换回看预约。
+            if (card.reminderCreated) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = AILauncherColors.current.Hint,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "已建提醒",
+                        fontSize = AILauncherType.Footnote.fontSize,
+                        color = AILauncherColors.current.Hint
+                    )
                 }
             }
         }

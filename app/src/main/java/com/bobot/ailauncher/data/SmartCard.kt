@@ -385,6 +385,33 @@ fun visibleSmartCards(
 }
 
 /**
+ * 渲染时可见卡片（纯函数）：宿主画卡前按当前时间再滤一遍——仓库列表
+ * 是上一次 refresh 的结果，回桌面首帧（refresh 的 LaunchedEffect 还没
+ * 跑）、分钟 ticker 停摆或空重建保留上一轮时，列表里可能还躺着已过
+ * 截止点的卡（Bob 2026-12-23 21:06 实拍：17:00–18:00 的会结束三小时
+ * 卡还在、还给「加入会议」）。渲染层认当前时间：过了截止点、还没到
+ * 出现窗口的一律不画；日历/预约卡的「进行中 · 」前缀也按当前时间
+ * 重算（与仓库 refresh 同一口径，withInProgressPrefix 幂等）。排序、
+ * 去重、沉底仍归仓库的 visibleSmartCards，这里只做时间过滤与前缀，
+ * 不改顺序。无截止点卡（引导/设默认/升级，deadlineMs=Long.MAX_VALUE）
+ * 不受影响。
+ */
+fun displayableSmartCards(cards: List<SmartCard>, nowMs: Long): List<SmartCard> =
+    cards
+        .filter { nowMs >= it.appearFromMs && !isCardExpired(it, nowMs) }
+        .map { card ->
+            if (card.kind == SmartCardKind.CALENDAR ||
+                card.kind == SmartCardKind.APPOINTMENT
+            ) {
+                card.copy(
+                    fact = withInProgressPrefix(
+                        card.fact, card.windowStartMs, card.deadlineMs, nowMs
+                    )
+                )
+            } else card
+        }
+
+/**
  * 空重建是否丢了不该丢的卡（纯函数，第二十二批，卡片瞬间消失修法）：
  * 上一轮有卡、本轮可见 0 张时用——上一轮的卡里只要还有一张既没被用户
  * 处理掉（不在 doneIds 里）、也没过截止点（isCardExpired 为假）、且
