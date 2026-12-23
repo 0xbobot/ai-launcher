@@ -28,6 +28,7 @@ import com.bobot.ailauncher.data.aggregateBadgeCounts
 import com.bobot.ailauncher.data.aggregateNumberMax
 import com.bobot.ailauncher.data.combineBadgeCounts
 import com.bobot.ailauncher.data.latestNotificationByPackage
+import com.bobot.ailauncher.data.pickNotificationBody
 import com.bobot.ailauncher.data.postNotificationAllowed
 
 /**
@@ -421,7 +422,21 @@ class LauncherNotificationService : NotificationListenerService() {
     private fun StatusBarNotification.toSimpleNotification(): SimpleNotification? {
         val extras = notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val rawText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        // 长通知全文（Bob 2026-12-23）：EXTRA_TEXT 常只是摘要，全文在
+        // EXTRA_BIG_TEXT / EXTRA_TEXT_LINES / MessagingStyle 里，一并取
+        // 后由 pickNotificationBody 选取，text 存选取后的正文。
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.map { it.toString() }.orEmpty()
+        val messagingText = try {
+            Notification.MessagingStyle
+                .extractMessagingStyleFromNotification(notification)
+                ?.messages?.lastOrNull()?.text?.toString()
+        } catch (_: Exception) {
+            null
+        }
+        val text = pickNotificationBody(rawText, bigText, textLines, messagingText)
         if (title.isBlank() && text.isBlank()) return null
         val appName = try {
             val ai = packageManager.getApplicationInfo(packageName, 0)
@@ -440,7 +455,8 @@ class LauncherNotificationService : NotificationListenerService() {
             // v0.67.2：带上通知 key，用于移除时精确匹配
             notifKey = key.orEmpty(),
             // v0.67.4：未接来电提取号码，用于显示+一键回拨
-            phoneNumber = extractPhoneNumber(title, text, packageName)
+            phoneNumber = extractPhoneNumber(title, text, packageName),
+            bigText = bigText
         )
     }
 

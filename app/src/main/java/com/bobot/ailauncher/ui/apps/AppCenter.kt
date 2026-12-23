@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.SystemClock
 import android.provider.Telephony
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -104,6 +106,7 @@ import com.bobot.ailauncher.data.SmsRepository
 import com.bobot.ailauncher.data.UserIntentMapping
 import com.bobot.ailauncher.data.deriveUnreadApps
 import com.bobot.ailauncher.data.groupAppsByLetter
+import com.bobot.ailauncher.data.marqueeTargetPkg
 import com.bobot.ailauncher.data.unreadRowText
 import com.bobot.ailauncher.data.withoutPkgs
 import com.bobot.ailauncher.service.LauncherNotificationService
@@ -1003,6 +1006,18 @@ fun AppCenterContent(
         }
     }
 
+    // 未读预览横向滚动（Bob 2026-12-23 选 B）：行量测回报溢出集，
+    // 只滚最上面一条；列表滚动/手指按下/减动态即停（marqueeTargetPkg）。
+    var previewOverflowPkgs by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var listPointerDown by remember { mutableStateOf(false) }
+    val previewMarqueePkg = marqueeTargetPkg(
+        orderedPkgs = unreadApps.map { it.packageName },
+        overflowPkgs = previewOverflowPkgs,
+        listScrolling = listState.isScrollInProgress,
+        pointerDown = listPointerDown,
+        reduceMotion = reduceMotion
+    )
+
     // 行动作公共参数（AppCenterSections.kt）：各列表段共用同一份。
     val rowActions = AppCenterRowActions(
         popupApp = popupApp,
@@ -1020,7 +1035,15 @@ fun AppCenterContent(
         onHideApp = ::hideApp,
         peekPkgs = peekPkgs,
         entranceEnabled = !entrancePlayed,
-        unreadHighlightPkgs = unreadHighlightPkgs
+        unreadHighlightPkgs = unreadHighlightPkgs,
+        previewMarqueePkg = previewMarqueePkg,
+        onPreviewOverflowChange = { pkg, overflowing ->
+            previewOverflowPkgs = if (overflowing) {
+                previewOverflowPkgs + pkg
+            } else {
+                previewOverflowPkgs - pkg
+            }
+        }
     )
 
 
@@ -1217,6 +1240,15 @@ fun AppCenterContent(
                     .fillMaxSize()
                     // 应用中心升级：composing 期间结果区降透明度至 0.6（Bob 定稿③）
                     .graphicsLayer { alpha = if (composingDim) 0.6f else 1f }
+                    // 手指按下观察（不消费）：按下即停未读预览横向滚动
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                listPointerDown = event.changes.any { it.pressed }
+                            }
+                        }
+                    }
                     .nestedScroll(nested),
                 // v0.41.7：列表不再统一 padding（之前字母头用负 offset 伸进左留白，
                 // 在某些行渲染异常）；改为每项各自加正向 padding——应用行保持

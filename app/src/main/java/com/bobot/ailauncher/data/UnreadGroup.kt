@@ -34,11 +34,58 @@ fun withoutPkgs(apps: List<AppInfo>, pkgs: Set<String>): List<AppInfo> =
  * 预览，让用户查看清理）。纯函数，供单测；UI 层只做 remember 派生。
  */
 
-/** 截断约 60 字（纯函数）：先单行化（换行→空格、去首尾空白），超长取前 60 字 + "…"。 */
-fun truncatePreview(text: String, maxChars: Int = 60): String {
+/** 预览数据上限（Bob 2026-12-23 选横向滚动）：放宽到约 200 字，
+ * 单行先省略显示，溢出的最上面一条停留后横向慢滚读全文。 */
+const val PREVIEW_MAX_CHARS = 200
+
+/** 截断（纯函数）：先单行化（换行→空格、去首尾空白），超长取前 maxChars 字 + "…"。 */
+fun truncatePreview(text: String, maxChars: Int = PREVIEW_MAX_CHARS): String {
     val single = text.replace('\n', ' ').replace('\r', ' ').trim()
     if (single.length <= maxChars) return single
     return single.take(maxChars).trimEnd() + "…"
+}
+
+/**
+ * 通知正文选取（纯函数，Bob 2026-12-23：长通知全文在 bigText 里，
+ * 只读 EXTRA_TEXT 拿到的是摘要）。text 为空、或明显是摘要（以省略号结尾、
+ * 或是更长候选的前缀/被其包含）时用更长的候选（bigText / textLines /
+ * MessagingStyle 最新一条）；否则保留 text，不拿无关长文顶掉正文。
+ */
+fun pickNotificationBody(
+    text: String,
+    bigText: String? = null,
+    textLines: List<String> = emptyList(),
+    messagingText: String? = null
+): String {
+    val t = text.trim()
+    val candidates = listOfNotNull(
+        bigText?.trim()?.takeIf { it.isNotEmpty() },
+        textLines.map { it.trim() }.filter { it.isNotEmpty() }
+            .takeIf { it.isNotEmpty() }?.joinToString(" · "),
+        messagingText?.trim()?.takeIf { it.isNotEmpty() }
+    )
+    val longest = candidates.maxByOrNull { it.length } ?: return t
+    if (t.isEmpty()) return longest
+    if (longest.length <= t.length) return t
+    val core = t.removeSuffix("…").removeSuffix("...").trimEnd()
+    val looksSummary = t.endsWith("…") || t.endsWith("...") ||
+        (core.isNotEmpty() && longest.contains(core))
+    return if (looksSummary) longest else t
+}
+
+/**
+ * 横向滚动目标（纯函数，Bob 2026-12-23 选 B）：只滚最上面一条溢出的
+ * 预览，其余静止；列表滚动中、手指按下、减动态时不滚。
+ */
+fun marqueeTargetPkg(
+    orderedPkgs: List<String>,
+    overflowPkgs: Set<String>,
+    listScrolling: Boolean,
+    pointerDown: Boolean,
+    reduceMotion: Boolean
+): String? {
+    if (listScrolling || pointerDown || reduceMotion) return null
+    return orderedPkgs.firstOrNull { it in overflowPkgs }
 }
 
 /** 通知预览（纯函数）：标题 + 正文一起组装——两者都非空且不同时显示

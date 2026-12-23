@@ -543,6 +543,10 @@ data class AppCenterRowActions(
     val entranceEnabled: Boolean = false,
     // 未读新到高亮包名（调用点算差集，约 1.2s 后清；行内暖金底衰减）
     val unreadHighlightPkgs: Set<String> = emptySet(),
+    // 未读预览横向滚动目标包（Bob 2026-12-23 选 B）：调用点按
+    // marqueeTargetPkg 选最上面一条溢出的，null 即不滚
+    val previewMarqueePkg: String? = null,
+    val onPreviewOverflowChange: (String, Boolean) -> Unit = { _, _ -> },
 )
 
 /**
@@ -1127,6 +1131,10 @@ fun LazyListScope.AppCenterUnreadSection(
                             compact = true,
                             displayLabel = unreadDisplayNames[app.packageName],
                             preview = unreadPreviews[app.packageName],
+                            previewMarquee = actions.previewMarqueePkg == app.packageName,
+                            onPreviewOverflow = { overflowing ->
+                                actions.onPreviewOverflowChange(app.packageName, overflowing)
+                            },
                             swipeActionsEnabled = false,
                             // 置顶图钉（Bob 2026-12-20）：未读行才画，
                             // 是否置顶由行内 isPinned 判，非置顶不画。

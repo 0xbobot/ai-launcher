@@ -58,6 +58,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import com.bobot.ailauncher.ui.theme.tickHaptic
@@ -124,6 +129,11 @@ internal fun AppRow(
     // 小图钉表明它也是置顶的。调用方只给未读行传 true，其余行不画；
     // 是否置顶仍读本行已有的 isPinned（dock_pinned 单一来源）。
     showPinnedMark: Boolean = false,
+    // 未读预览横向滚动（Bob 2026-12-23 选 B）：调用方只给最上面一条溢出
+    // 的预览传 true（列表静止/无手指按下/非减动态时）；溢出与否由本行
+    // 量测后经 onPreviewOverflow 回报。滚动只动预览文字，不劫持手势。
+    previewMarquee: Boolean = false,
+    onPreviewOverflow: ((Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -396,14 +406,11 @@ internal fun AppRow(
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (preview != null) {
-                        Text(
-                            text = preview,
-                            fontSize = AILauncherType.Caption.fontSize,
-                            lineHeight = AILauncherType.Caption.lineHeight,
+                        UnreadPreviewText(
+                            preview = preview,
                             color = AILauncherColors.current.Hint.copy(alpha = contentAlpha),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
+                            marquee = previewMarquee,
+                            onOverflow = onPreviewOverflow
                         )
                     }
                 }
@@ -687,4 +694,85 @@ internal fun rememberIsPinned(packageName: String): Boolean {
 internal fun rememberBadgeCount(packageName: String): Int {
     val badgeCounts by NotificationRepository.badgeCounts.collectAsState()
     return badgeCounts[packageName] ?: 0
+}
+
+/**
+ * 未读预览单行文字（Bob 2026-12-23 选 B 横向滚动）：平时单行省略；
+ * 本行被选为滚动目标且文字溢出时，停留约 1.2 秒后以约每秒 2 字慢滚
+ * 到尾，停约 2 秒回头循环。目标撤销（列表滚动/手指按下/换目标）立即
+ * 回到开头静止。溢出量测用 TextMeasurer 测整行宽与容器宽之差，
+ * 经 onOverflow 回报调用方选最上面一条。
+ */
+@Composable
+private fun UnreadPreviewText(
+    preview: String,
+    color: Color,
+    marquee: Boolean,
+    onOverflow: ((Boolean) -> Unit)?
+) {
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(
+        fontSize = AILauncherType.Caption.fontSize,
+        lineHeight = AILauncherType.Caption.lineHeight
+    )
+    var containerWidthPx by remember { mutableStateOf(0) }
+    val textWidthPx = remember(preview, style) {
+        measurer.measure(preview, style, softWrap = false, maxLines = 1).size.width
+    }
+    val overflowPx = (textWidthPx - containerWidthPx).coerceAtLeast(0)
+    val overflowing = containerWidthPx > 0 && overflowPx > 0
+    LaunchedEffect(overflowing) { onOverflow?.invoke(overflowing) }
+
+    val offsetX = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    LaunchedEffect(marquee, preview, overflowPx) {
+        if (!marquee || overflowPx <= 0) {
+            offsetX.snapTo(0f)
+            return@LaunchedEffect
+        }
+        // 约每秒 2 字：Caption 12sp 一字约 12dp，滚速约 24dp/秒
+        val speedPxPerSec = with(density) { 24.dp.toPx() }
+        while (true) {
+            offsetX.snapTo(0f)
+            delay(1200)
+            offsetX.animateTo(
+                targetValue = -overflowPx.toFloat(),
+                animationSpec = tween(
+                    durationMillis = (overflowPx / speedPxPerSec * 1000).toInt()
+                        .coerceAtLeast(1),
+                    easing = LinearEasing
+                )
+            )
+            delay(2000)
+        }
+    }
+    if (marquee && overflowing) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clipToBounds()
+                .onSizeChanged { containerWidthPx = it.width }
+        ) {
+            Text(
+                text = preview,
+                style = style,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Visible,
+                modifier = Modifier.offset(x = with(density) { offsetX.value.toDp() })
+            )
+        }
+    } else {
+        Text(
+            text = preview,
+            style = style,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { containerWidthPx = it.width }
+        )
+    }
 }

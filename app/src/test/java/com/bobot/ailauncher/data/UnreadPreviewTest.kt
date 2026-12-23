@@ -27,15 +27,17 @@ class UnreadPreviewTest {
     @Test
     fun `truncatePreview - short text is unchanged`() {
         assertEquals("你好", truncatePreview("你好"))
-        assertEquals("a".repeat(60), truncatePreview("a".repeat(60)))
+        assertEquals("a".repeat(200), truncatePreview("a".repeat(200)))
     }
 
     @Test
-    fun `truncatePreview - long text is cut to 60 chars plus ellipsis`() {
-        val long = "这是一条很长的未读消息正文，用来验证预览行截断约六十个字之后会加上省略号，超过六十字的部分会被截掉，这句是凑字数的尾巴，再补几个字凑满六十以上。"
+    fun `truncatePreview - long text is cut to 200 chars plus ellipsis`() {
+        val long = "字".repeat(250)
         val cut = truncatePreview(long)
-        assertEquals(long.take(60).trimEnd() + "…", cut)
-        assertEquals(61, cut.length)
+        assertEquals(long.take(200).trimEnd() + "…", cut)
+        assertEquals(201, cut.length)
+        // 70 字长文不再被数据层砍掉，横向滚动能读全文
+        assertEquals("y".repeat(70), truncatePreview("y".repeat(70)))
     }
 
     @Test
@@ -85,11 +87,10 @@ class UnreadPreviewTest {
     }
 
     @Test
-    fun `notificationPreviewText - long title plus text is truncated to 60`() {
-        val long = "x".repeat(70)
-        assertEquals("x".repeat(60) + "…", notificationPreviewText(notif("com.example.chat", text = long)))
-        val joined = notificationPreviewText(notif("com.example.chat", title = "标题", text = "y".repeat(70)))
-        assertEquals(("标题 · " + "y".repeat(70)).take(60).trimEnd() + "…", joined)
+    fun `notificationPreviewText - long text kept to 200 for marquee`() {
+        val long = "x".repeat(250)
+        assertEquals("x".repeat(200) + "…", notificationPreviewText(notif("com.example.chat", text = long)))
+        assertEquals("y".repeat(70), notificationPreviewText(notif("com.example.chat", text = "y".repeat(70))))
     }
 
     // ---------- 短信预览 ----------
@@ -104,7 +105,7 @@ class UnreadPreviewTest {
     @Test
     fun `smsPreviewText - body is truncated like a notification`() {
         assertEquals("短信正文", smsPreviewText("短信正文"))
-        assertEquals("y".repeat(60) + "…", smsPreviewText("y".repeat(70)))
+        assertEquals("y".repeat(70), smsPreviewText("y".repeat(70)))
     }
 
     // ---------- 未读行文案（行名取标题、预览只留正文） ----------
@@ -241,5 +242,56 @@ class UnreadPreviewTest {
         assertEquals(2, out.size)
         assertEquals("a2", out["com.example.a"]?.text)
         assertEquals("b1", out["com.example.b"]?.text)
+    }
+
+    // ---------- 正文选取（bigText 全文，Bob 2026-12-23） ----------
+
+    @Test
+    fun `pickNotificationBody - empty text uses bigText`() {
+        assertEquals("全文内容在这里", pickNotificationBody("", bigText = "全文内容在这里"))
+        assertEquals("全文", pickNotificationBody("  ", bigText = "全文"))
+    }
+
+    @Test
+    fun `pickNotificationBody - summary text uses longer bigText`() {
+        val big = "安排17-18点时间参与，打开视频会议链接入会，在问题收集表提交问题"
+        assertEquals(big, pickNotificationBody("安排17-18点时间参与…", bigText = big))
+        assertEquals(big, pickNotificationBody("安排17-18点时间参与", bigText = big))
+    }
+
+    @Test
+    fun `pickNotificationBody - unrelated bigText does not replace text`() {
+        assertEquals("正文", pickNotificationBody("正文", bigText = "完全无关的一段更长的文字内容"))
+    }
+
+    @Test
+    fun `pickNotificationBody - textLines and messaging are candidates`() {
+        assertEquals(
+            "第一行 · 第二行更长一些",
+            pickNotificationBody("", textLines = listOf("第一行", "第二行更长一些"))
+        )
+        assertEquals("最新一条消息全文", pickNotificationBody("", messagingText = "最新一条消息全文"))
+        assertEquals("只有正文", pickNotificationBody("只有正文"))
+    }
+
+    // ---------- 横向滚动目标（只滚最上面一条溢出的） ----------
+
+    @Test
+    fun `marqueeTargetPkg - first overflowing wins`() {
+        assertEquals(
+            "b",
+            marqueeTargetPkg(listOf("a", "b", "c"), setOf("b", "c"), false, false, false)
+        )
+        assertNull(marqueeTargetPkg(listOf("a"), setOf("z"), false, false, false))
+        assertNull(marqueeTargetPkg(emptyList(), setOf("a"), false, false, false))
+    }
+
+    @Test
+    fun `marqueeTargetPkg - scrolling pointer or reduce motion stops`() {
+        val pkgs = listOf("a", "b")
+        val overflow = setOf("a", "b")
+        assertNull(marqueeTargetPkg(pkgs, overflow, true, false, false))
+        assertNull(marqueeTargetPkg(pkgs, overflow, false, true, false))
+        assertNull(marqueeTargetPkg(pkgs, overflow, false, false, true))
     }
 }

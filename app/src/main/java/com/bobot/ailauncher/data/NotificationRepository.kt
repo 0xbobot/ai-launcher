@@ -18,7 +18,10 @@ data class SimpleNotification(
     // v0.67.2：通知 key，用于 onNotificationRemoved 精确匹配清除
     val notifKey: String = "",
     // v0.67.4：未接来电号码，用于显示+一键回拨
-    val phoneNumber: String = ""
+    val phoneNumber: String = "",
+    // 长通知全文（EXTRA_BIG_TEXT 等，Bob 2026-12-23）：text 已是选取后的
+    // 正文（pickNotificationBody），bigText 留原始长文备查/后续用
+    val bigText: String = ""
 )
 
 /** 通知仓库单例：由 LauncherNotificationService 写入，首页读取展示 */
