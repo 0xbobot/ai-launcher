@@ -177,7 +177,7 @@ class VersionCardTest {
     @Test
     fun `beta on with newer test version names it`() {
         assertEquals(
-            "开着，下次升级会升到测试版 v1.3.57。",
+            "开着，下次升级会升到测试版 v1.3.57",
             betaPlanHint(
                 betaOptIn = true,
                 latestTestVersion = info(514, "1.3.57"),
@@ -190,7 +190,7 @@ class VersionCardTest {
     @Test
     fun `beta on already latest test version`() {
         assertEquals(
-            "开着，已经是最新测试版了。",
+            "开着，已经是最新测试版了",
             betaPlanHint(
                 betaOptIn = true,
                 latestTestVersion = info(514, "1.3.57"),
@@ -203,7 +203,7 @@ class VersionCardTest {
     @Test
     fun `beta off with newer formal version names it`() {
         assertEquals(
-            "关着，下次升级只会升到正式版 v1.1.0。",
+            "关着，下次升级只会升到正式版 v1.1.0",
             betaPlanHint(
                 betaOptIn = false,
                 latestTestVersion = info(514, "1.3.57"),
@@ -216,7 +216,7 @@ class VersionCardTest {
     @Test
     fun `beta off already latest formal version`() {
         assertEquals(
-            "关着，已经是最新正式版了。",
+            "关着，已经是最新正式版了",
             betaPlanHint(
                 betaOptIn = false,
                 latestTestVersion = info(514, "1.3.57"),
@@ -230,7 +230,7 @@ class VersionCardTest {
     fun `unknown version falls back to generic sentence`() {
         // 开着但测试轨道版本号未知 → 兜底（正式轨道版本号再全也不用）
         assertEquals(
-            "开着收测试版，关掉只收正式版。",
+            "开着收测试版，关掉只收正式版",
             betaPlanHint(
                 betaOptIn = true,
                 latestTestVersion = null,
@@ -240,7 +240,7 @@ class VersionCardTest {
         )
         // 关着但正式轨道版本号未知 → 兜底（测试轨道版本号再全也不用）
         assertEquals(
-            "开着收测试版，关掉只收正式版。",
+            "开着收测试版，关掉只收正式版",
             betaPlanHint(
                 betaOptIn = false,
                 latestTestVersion = info(514, "1.3.57"),

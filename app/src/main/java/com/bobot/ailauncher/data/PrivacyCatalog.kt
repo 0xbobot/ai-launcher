@@ -61,7 +61,7 @@ data class PrivacySummary(
     val total: Int,
 ) {
     val label: String
-        get() = "$connected/$total 项已接入"
+        get() = "$connected/$total 已接入"
 }
 /** 纯逻辑摘要，供设置页和 JVM 测试复用。 */
 fun privacySummary(connectedById: Map<String, Boolean>): PrivacySummary {

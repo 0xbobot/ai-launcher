@@ -41,7 +41,7 @@ class PrivacyCatalogTest {
         )
         assertEquals(3, summary.connected)
         assertEquals(5, summary.total)
-        assertEquals("3/5 项已接入", summary.label)
+        assertEquals("3/5 已接入", summary.label)
     }
 
     @Test
@@ -49,7 +49,7 @@ class PrivacyCatalogTest {
         val summary = privacySummary(emptyMap())
         assertEquals(0, summary.connected)
         assertEquals(5, summary.total)
-        assertEquals("0/5 项已接入", summary.label)
+        assertEquals("0/5 已接入", summary.label)
     }
 
     @Test
@@ -58,6 +58,6 @@ class PrivacyCatalogTest {
             privacyDescriptors().associate { it.id to true }
         )
         assertEquals(5, summary.connected)
-        assertEquals("5/5 项已接入", summary.label)
+        assertEquals("5/5 已接入", summary.label)
     }
 }

@@ -3,9 +3,15 @@
 package com.bobot.ailauncher.ui.settings
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -27,6 +34,7 @@ import androidx.compose.ui.draw.shadow
 import com.bobot.ailauncher.ui.theme.statusBarsTopPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.HorizontalDivider
@@ -192,18 +200,18 @@ fun betaPlanHint(
     currentVersionCode: Int,
 ): String {
     if (betaOptIn) {
-        val test = latestTestVersion ?: return "开着收测试版，关掉只收正式版。"
+        val test = latestTestVersion ?: return "开着收测试版，关掉只收正式版"
         return if (test.versionCode > currentVersionCode) {
-            "开着，下次升级会升到测试版 v${test.versionName}。"
+            "开着，下次升级会升到测试版 v${test.versionName}"
         } else {
-            "开着，已经是最新测试版了。"
+            "开着，已经是最新测试版了"
         }
     }
-    val formal = latestFormalVersion ?: return "开着收测试版，关掉只收正式版。"
+    val formal = latestFormalVersion ?: return "开着收测试版，关掉只收正式版"
     return if (formal.versionCode > currentVersionCode) {
-        "关着，下次升级只会升到正式版 v${formal.versionName}。"
+        "关着，下次升级只会升到正式版 v${formal.versionName}"
     } else {
-        "关着，已经是最新正式版了。"
+        "关着，已经是最新正式版了"
     }
 }
 
@@ -306,23 +314,37 @@ fun SettingsScreen() {
                 }
             }
 
-            // 两大组：桌面 / 智能（2026-11-23 Bob 定 v3-B）。横屏两张卡并排等高，
-            // 竖屏同一分组纵向堆叠；组内行与展开态原样保留。
+            // 四张卡：桌面 / 智能 / 隐私与权限 / 关于（2026-12-23 Bob 选
+            // 方案 A 分组折叠）。竖屏纵向堆叠；横屏桌面与智能并排、
+            // 隐私与关于并排（顶对齐，隐私展开只推自己卡内下方行）。
             item {
                 if (isLandscape) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp)
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            .padding(horizontal = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        DesktopGroupCard(modifier = Modifier.weight(1f).fillMaxHeight())
-                        SmartGroupCard(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            hideOnBlur = hideOnBlur,
-                            fieldFocusMods = { index -> fieldFocusMods(index) }
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            DesktopGroupCard(modifier = Modifier.weight(1f).fillMaxHeight())
+                            SmartGroupCard(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                hideOnBlur = hideOnBlur,
+                                fieldFocusMods = { index -> fieldFocusMods(index) }
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            PrivacyGroupCard(modifier = Modifier.weight(1f))
+                            AboutGroupCard(modifier = Modifier.weight(1f))
+                        }
                     }
                 } else {
                     Column(
@@ -337,17 +359,10 @@ fun SettingsScreen() {
                             hideOnBlur = hideOnBlur,
                             fieldFocusMods = { index -> fieldFocusMods(index) }
                         )
+                        PrivacyGroupCard(modifier = Modifier.fillMaxWidth())
+                        AboutGroupCard(modifier = Modifier.fillMaxWidth())
                     }
                 }
-            }
-
-            // #52 第一批：隐私中心独立成卡，不把权限状态藏在“智能”设置里。
-            // 所有来源都从同一目录展示用途、读取范围和保存位置；未授权时只显示
-            // 可操作的“去接上”，不把缺失权限伪装成已连接。
-            item {
-                PrivacyGroupCard(modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp))
             }
 
             // 落款：只留手写体 bobot 词标（Bob 2026-11-07 发来的图，
@@ -380,6 +395,7 @@ fun SettingsScreen() {
 private fun SettingsGroupCard(
     modifier: Modifier = Modifier,
     title: String,
+    trailing: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
@@ -389,39 +405,58 @@ private fun SettingsGroupCard(
         modifier = modifier.shadow(8.dp, RoundedCornerShape(20.dp), spotColor = AILauncherColors.current.Title.copy(alpha = 0.08f))
     ) {
         Column {
-            Text(
-                text = title,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = AILauncherType.Title.fontSize,
-                letterSpacing = 2.sp,
-                color = AILauncherColors.current.Title,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = AILauncherType.Title.fontSize,
+                    letterSpacing = 2.sp,
+                    color = AILauncherColors.current.Title,
+                    modifier = Modifier.weight(1f)
+                )
+                if (trailing != null) {
+                    Text(
+                        text = trailing,
+                        fontSize = AILauncherType.Footnote.fontSize,
+                        color = AILauncherColors.current.Hint
+                    )
+                }
+            }
             content()
         }
     }
 }
 
-/** 桌面组：版本（检查更新 + 加入测试计划）。默认桌面状态与入口在隐私中心（#52，Bob 2026-12-14 定收掉重复区）。 */
+/** 桌面卡：检查更新 + 加入测试计划。默认桌面状态与入口在隐私与权限卡（#52）。 */
 @Composable
 private fun DesktopGroupCard(modifier: Modifier = Modifier) {
-    SettingsGroupCard(modifier = modifier, title = "桌面") {
-        SettingsGroupSubLabel("版本")
+    SettingsGroupCard(modifier = modifier, title = SETTINGS_GROUP_TITLES[0]) {
         VersionSectionBody()
     }
 }
 
-/** 智能组：智能（习惯开关 + 大模型）+ 关于（分享给朋友 + 联系我）。来源状态与入口在隐私中心（#52）。 */
+/** 智能卡：习惯开关 + 大模型。来源状态与入口在隐私与权限卡（#52）。 */
 @Composable
 private fun SmartGroupCard(
     modifier: Modifier = Modifier,
     hideOnBlur: Modifier,
     fieldFocusMods: (Int) -> Modifier
 ) {
-    SettingsGroupCard(modifier = modifier, title = "智能") {
+    SettingsGroupCard(modifier = modifier, title = SETTINGS_GROUP_TITLES[1]) {
         SmartSectionBody(hideOnBlur = hideOnBlur, fieldFocusMods = fieldFocusMods)
-        SettingsGroupSubLabel("关于")
+    }
+}
+
+/** 关于卡：分享给朋友 + 联系我（2026-12-23 从智能卡里独立出来）。 */
+@Composable
+private fun AboutGroupCard(modifier: Modifier = Modifier) {
+    SettingsGroupCard(modifier = modifier, title = SETTINGS_GROUP_TITLES[3]) {
         AboutSectionBody()
     }
 }
@@ -459,30 +494,15 @@ private fun PrivacyGroupCard(modifier: Modifier = Modifier) {
         PrivacyRowState(
             descriptor = descriptor,
             granted = byId[descriptor.id] == true,
-            actionText = when (descriptor.id) {
-                "default_launcher", "notification", "calendar", "message" ->
-                    if (byId[descriptor.id] == true) "管理" else "去接上"
-                else -> null
-            },
+            actionText = privacyActionText(descriptor.id, byId[descriptor.id] == true),
         )
     }
 
-    SettingsGroupCard(modifier = modifier, title = "隐私与权限") {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "每项能力都可以单独管理。没有接入时，AI Launcher 不读取对应来源。",
-                fontSize = AILauncherType.Footnote.fontSize,
-                color = AILauncherColors.current.Hint,
-                lineHeight = 18.sp,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = summary.label,
-                fontSize = AILauncherType.BodyLarge.fontSize,
-                fontWeight = FontWeight.Medium,
-                color = AILauncherColors.current.Title,
-            )
-        }
+    SettingsGroupCard(
+        modifier = modifier,
+        title = SETTINGS_GROUP_TITLES[2],
+        trailing = summary.label
+    ) {
         rows.forEachIndexed { index, row ->
             if (index > 0) SettingsDivider()
             PrivacyRow(
@@ -522,7 +542,7 @@ private fun PrivacyGroupCard(modifier: Modifier = Modifier) {
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "清除 AI Launcher 在本机记录的结构化习惯，不会撤销系统权限。",
+                    text = "清除本机记录，不撤销系统权限",
                     fontSize = AILauncherType.Footnote.fontSize,
                     color = AILauncherColors.current.Hint,
                     lineHeight = 18.sp,
@@ -532,7 +552,7 @@ private fun PrivacyGroupCard(modifier: Modifier = Modifier) {
                 Text(
                     text = "清除",
                     fontSize = AILauncherType.Callout.fontSize,
-                    color = AILauncherColors.current.Accent,
+                    color = AILauncherColors.current.Body,
                 )
             }
         }
@@ -602,52 +622,117 @@ private fun PrivacyGroupCard(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * 隐私一行（2026-12-23 方案 A 分组折叠）：状态勾 + 名字 + 动作 + 展开箭头，
+ * 点行展开用途/读取/保存（PrivacyCatalog 原文，一次点按可达，不删披露）。
+ * 未接入动作是金色主操作「去接上」，已接入「管理」灰字；展开动画只动
+ * 本行下方内容。行高 ≥56dp、动作按钮 ≥48dp 触控。
+ */
 @Composable
 private fun PrivacyRow(state: PrivacyRowState, onAction: () -> Unit) {
-    Column(modifier = Modifier.padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = state.descriptor.title,
-                    fontSize = AILauncherType.Body.fontSize,
-                    fontWeight = FontWeight.Medium,
-                    color = AILauncherColors.current.Title,
+    val view = LocalView.current
+    var expanded by remember { mutableStateOf(false) }
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable {
+                    view.tickHaptic()
+                    expanded = !expanded
+                }
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (state.granted) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .background(AILauncherColors.current.AccentSoft, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = "已接入",
+                        tint = AILauncherColors.current.Accent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .border(1.dp, AILauncherColors.current.Hint, CircleShape)
+                        .semantics { invisibleToUser() }
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = state.descriptor.title,
+                fontSize = AILauncherType.Body.fontSize,
+                fontWeight = FontWeight.Medium,
+                color = AILauncherColors.current.Title,
+                modifier = Modifier.weight(1f)
+            )
+            if (state.actionText != null) {
+                TextButton(
+                    onClick = onAction,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = state.actionText,
+                        fontSize = AILauncherType.Callout.fontSize,
+                        fontWeight = if (state.granted) FontWeight.Normal else FontWeight.SemiBold,
+                        color = if (state.granted) AILauncherColors.current.Body
+                            else AILauncherColors.current.Accent,
+                    )
+                }
+            }
+            Icon(
+                if (expanded) Icons.Filled.KeyboardArrowUp
+                else Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (expanded) "收起" else "展开",
+                tint = AILauncherColors.current.Hint,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            Column(
+                modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 16.dp)
+            ) {
                 Text(
                     text = state.descriptor.purpose,
                     fontSize = AILauncherType.Footnote.fontSize,
                     color = AILauncherColors.current.Body,
                     lineHeight = 18.sp,
                 )
-            }
-            if (state.actionText != null) {
-                TextButton(onClick = onAction) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "读取：${state.descriptor.dataScope}",
+                    fontSize = AILauncherType.Caption.fontSize,
+                    color = AILauncherColors.current.Hint,
+                    lineHeight = 17.sp,
+                )
+                Text(
+                    text = "保存：${state.descriptor.storage}",
+                    fontSize = AILauncherType.Caption.fontSize,
+                    color = AILauncherColors.current.Hint,
+                    lineHeight = 17.sp,
+                )
+                if (!state.granted) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = state.actionText,
-                        fontSize = AILauncherType.Callout.fontSize,
-                        color = AILauncherColors.current.Accent,
+                        text = "未接入（可选）",
+                        fontSize = AILauncherType.Caption.fontSize,
+                        color = AILauncherColors.current.Hint,
                     )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "读取：${state.descriptor.dataScope}",
-            fontSize = AILauncherType.Caption.fontSize,
-            color = AILauncherColors.current.Hint,
-            lineHeight = 17.sp,
-        )
-        Text(
-            text = "保存：${state.descriptor.storage}",
-            fontSize = AILauncherType.Caption.fontSize,
-            color = AILauncherColors.current.Hint,
-            lineHeight = 17.sp,
-        )
-        SettingsStatusRow(
-            ok = state.granted,
-            text = if (state.granted) "已接入" else "未接入（可选）",
-        )
     }
 }
 
@@ -1012,7 +1097,7 @@ private fun SmartSectionBody(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "只记在这台手机上。关掉就按原来的顺序排。",
+                    text = "只记在这台手机上，关掉按原顺序排",
                     fontSize = AILauncherType.Footnote.fontSize,
                     color = AILauncherColors.current.Hint,
                     lineHeight = 18.sp
@@ -1090,7 +1175,7 @@ private fun SmartSectionBody(
                     contentPadding = PaddingValues(0.dp)
                 ) {
                     Text(
-                        text = "去 DeepSeek 开放平台注册 / 查看 Key",
+                        text = "去 DeepSeek 开放平台注册或查看密钥",
                         fontSize = AILauncherType.Caption.fontSize,
                         color = AILauncherColors.current.Accent
                     )
@@ -1168,6 +1253,16 @@ private fun SmartSectionBody(
     }
 }
 
+/** 设置页四张卡的标题与顺序（2026-12-23 Bob 选方案 A 分组折叠）：桌面/智能/隐私与权限/关于，删组内子标签。 */
+val SETTINGS_GROUP_TITLES = listOf("桌面", "智能", "隐私与权限", "关于")
+
+/** 隐私行右侧动作（纯函数）：未接入给金色主操作「去接上」，已接入给灰字「管理」；大模型请求无行内动作（在智能卡里配）。 */
+fun privacyActionText(id: String, granted: Boolean): String? = when (id) {
+    "default_launcher", "notification", "calendar", "message" ->
+        if (granted) "管理" else "去接上"
+    else -> null
+}
+
 /** 联系邮箱（2026-11-23 Bob 定：关于区“联系我”行的收件地址）。 */
 const val CONTACT_EMAIL = "0xbobot@gmail.com"
 
@@ -1238,47 +1333,11 @@ private fun AboutRow(title: String, onClick: () -> Unit) {
 }
 
 
-/** 设置页状态行（隐私中心行用）：16dp 对勾＋8dp 间隔＋Footnote 状态文；
- * 接上／已设为默认走 Success 色，否则 Hint 色。 */
-@Composable
-private fun SettingsStatusRow(ok: Boolean, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            Icons.Filled.Check,
-            contentDescription = null,
-            tint = if (ok) AILauncherColors.current.Success
-                else AILauncherColors.current.Hint,
-            modifier = Modifier
-                .size(16.dp)
-                .semantics { invisibleToUser() }
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = text,
-            fontSize = AILauncherType.Footnote.fontSize,
-            color = if (ok) AILauncherColors.current.Success
-                else AILauncherColors.current.Hint
-        )
-    }
-}
-
 /** 设置页细分隔线（版本区/智能区/关于区三处同款）：横向 16.dp + 主题 Divider 色。 */
 @Composable
 private fun SettingsDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 16.dp),
         color = AILauncherColors.current.Divider
-    )
-}
-
-/** 组内小标签（版本 / 关于）：v3-B 稿同一口径（13sp 半粗、标题色）。 */
-@Composable
-private fun SettingsGroupSubLabel(text: String) {
-    Text(
-        text = text,
-        fontSize = AILauncherType.Footnote.fontSize,
-        fontWeight = FontWeight.SemiBold,
-        color = AILauncherColors.current.Title,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
     )
 }
