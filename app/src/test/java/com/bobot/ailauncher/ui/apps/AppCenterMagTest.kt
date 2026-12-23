@@ -143,4 +143,3 @@ class AppCenterMagTest {
         assertEquals(false, stickyEntryPassed(10, 36f, 10, 10))
     }
 }
-}
