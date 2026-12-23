@@ -87,6 +87,19 @@ internal enum class RailDisplayMode { FULL, CONDENSED }
 internal const val RAIL_GLYPH_NEEDED_SP = 17.4f
 
 /**
+ * rail 字母绘制字号倍率（Bob 2026-12-24「字幕导航怎么又变回去了」）：
+ * 导航字母是定位符号、不是正文，与系统 fontScale 解耦固定 1.0 绘制。
+ * 此前字母随系统字号放大，fontScale 1.3 时字形盒 22.10dp、门槛
+ * 22.62dp，竖屏 rail 高约 572dp、29 项槽高约 19.7dp 装不下，
+ * 判定切凝缩段——Bob 已定竖屏尽量别收。解耦后判定与绘制同口径
+ * （门槛恒 17.4dp、盒高恒 16.38dp），竖屏满配 32 项槽高约
+ * 17.9dp 仍全字母且不裁字（槽高≥盒高，565/566 教训守住）；
+ * 横屏槽高约 10dp 仍凝缩，段标签同固定字号不裁。
+ * 四处 rail 共用 WaveRail 绘制，一处解耦四处同效。
+ */
+internal const val RAIL_LABEL_FONT_SCALE = 1f
+
+/**
  * 模式判断纯函数（JVM 单测覆盖）：[availableHeightDp] 为 rail 实际
  * 可用高度实测（容器高×占比，dp），[itemCount] 为未过滤全量项目数
  * （有应用字母＋非字母图标槽，无分隔槽；搜索过滤不进项目表，

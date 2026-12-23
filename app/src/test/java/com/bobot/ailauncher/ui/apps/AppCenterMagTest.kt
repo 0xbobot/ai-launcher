@@ -80,10 +80,16 @@ class AppCenterMagTest {
             RailDisplayMode.FULL,
             railDisplayMode(height, itemCount = 32, fontScale = 1f)
         )
-        // 字体 1.3 门槛 22.6dp 物理装不下，仍按既有规则凝缩
+        // 字母与系统字号解耦固定绘制（2026-12-24）：系统字体 1.3
+        // 时判定仍按固定倍率，竖屏满配全字母不凝缩
+        assertEquals(1f, RAIL_LABEL_FONT_SCALE)
         assertEquals(
-            RailDisplayMode.CONDENSED,
-            railDisplayMode(height, itemCount = 32, fontScale = 1.3f)
+            RailDisplayMode.FULL,
+            railDisplayMode(height, itemCount = 32, fontScale = RAIL_LABEL_FONT_SCALE)
+        )
+        assertEquals(
+            RailDisplayMode.FULL,
+            railDisplayMode(height, itemCount = 29, fontScale = RAIL_LABEL_FONT_SCALE)
         )
     }
 

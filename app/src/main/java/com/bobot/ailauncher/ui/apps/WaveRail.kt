@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,7 +82,8 @@ internal enum class RailSide { LEFT, RIGHT }
  * 拇指自然弧但竖屏不凝缩——竖屏占比 0.78、底距 56dp，rail 高约
  * 572dp，满配 32 项槽高约 17.9dp 仍 ≥17.4 全字母门槛，顶边约屏高
  * 31% 仍在拇指可达区（0.68 版高约 488dp、29 项即凝缩，已作废）；
- * 字体 1.3 时门槛 22.6dp 物理装不下，仍按既有规则凝缩。横屏
+ * 字母与系统字号解耦固定绘制（RAIL_LABEL_FONT_SCALE，2026-12-24），
+ * 系统字体放大也不凝缩。横屏
  * 0.84 不动。四处同改：应用中心竖屏/横屏、首页选择器竖屏/横屏
  * （+竖屏左侧隐形触发区同值同底距，触摸映射与可见 rail 严格对齐）。
  */
@@ -484,13 +486,14 @@ internal fun WaveRail(
         val (railTopPx0, railHpx) = railPlacement(hPx, railFraction, items.size, visible, maxRowHpx)
         // 尺寸自适应（Bob 2026-12-05）：按 rail 实际可用高度（容器高×
         // 占比实测）与未过滤全量项目数判模式——全字母槽高装得下字形
-        // 所需高度（RAIL_GLYPH_NEEDED_SP×字号倍率，spike 实测盒高
-        // +余量）就每字母一槽，装不下切凝缩段锚点；横竖屏同一条
-        // 规则。项目表不含搜索过滤，搜索不触发模式切换。
+        // 所需高度就每字母一槽，装不下切凝缩段锚点；横竖屏同一条
+        // 规则。字母固定字号绘制（RAIL_LABEL_FONT_SCALE 与系统
+        // fontScale 解耦，2026-12-24），判定同口径传固定倍率，
+        // 系统字体放大竖屏也不凝缩。项目表不含搜索过滤。
         val displayMode = railDisplayMode(
             availableHeightDp = rawRailHpx / density.density,
             itemCount = items.size,
-            fontScale = density.fontScale,
+            fontScale = RAIL_LABEL_FONT_SCALE,
             neededHeightSp = RAIL_GLYPH_NEEDED_SP,
         )
         val slots = remember(items, displayMode) {
@@ -791,6 +794,14 @@ internal fun WaveRail(
                                 animationSpec = tween(if (reduceMotion) 0 else 180),
                                 label = "railSegGold"
                             )
+                            // 固定字号绘制：LocalDensity fontScale 钉 1.0，
+                            // 与模式判定同口径，系统字体放大不撑盒不裁字
+                            CompositionLocalProvider(
+                                LocalDensity provides androidx.compose.ui.unit.Density(
+                                    density.density,
+                                    RAIL_LABEL_FONT_SCALE,
+                                )
+                            ) {
                             Text(
                                 text = slot.label,
                                 style = labelStyle,
@@ -798,14 +809,14 @@ internal fun WaveRail(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 // 显式高度沿 566 口径保留不动：凝缩槽 32dp 起、
-                                // 全字母槽 ≥ 门槛 17.4dp×字号倍率，段落盒
-                                // 16.38dp（字号 1.3 时 22.10dp）都装得下，
+                                // 全字母槽 ≥ 门槛 17.4dp，固定字号段落盒
+                                // 16.38dp 都装得下，
                                 // 字形完整不被裁（spike 渲染验证）；改此高度
                                 // 会挪动已认可的凝缩段标签纵向位置。
                                 modifier = Modifier
                                     .height(
                                         (labelStyle.lineHeight.value *
-                                            density.fontScale).dp
+                                            RAIL_LABEL_FONT_SCALE).dp
                                     )
                                     .graphicsLayer {
                                         translationX =
@@ -813,6 +824,7 @@ internal fun WaveRail(
                                         translationY = d * spreadPx * g
                                     }
                             )
+                            }
                         }
                         is RailDisplaySlot.Icon -> {
                             val item = slot.item
