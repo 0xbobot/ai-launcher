@@ -580,6 +580,7 @@ private fun HomeHost(
                 // ／项目数随之相等；横屏底距 0dp 与应用中心横屏同锚点。
                 railHeight = pickerRailHeight,
                 railFraction = if (isLandscapePicker) RAIL_FRACTION_LANDSCAPE else RAIL_FRACTION_PORTRAIT,
+                forceFullLetters = !isLandscapePicker,
                 railWidth = 48.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)

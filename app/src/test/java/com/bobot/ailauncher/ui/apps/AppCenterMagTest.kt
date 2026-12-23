@@ -94,6 +94,56 @@ class AppCenterMagTest {
     }
 
     @Test
+    fun railForceFull_realDeviceHeight_neverCondensed() {
+        // Bob 真机实测（2026-12-24）：显示放大屏高约 803dp，rail 高
+        // 约 496dp，29 项槽高 17.07dp < 17.4 门槛——660 只解耦字号
+        // 仍凝缩。竖屏强制全字母后任何项数都不折叠。
+        assertEquals(
+            RailDisplayMode.CONDENSED,
+            railDisplayMode(496f, itemCount = 29, fontScale = 1f)
+        )
+        assertEquals(
+            RailDisplayMode.FULL,
+            railDisplayMode(496f, itemCount = 29, fontScale = 1f, forceFull = true)
+        )
+        assertEquals(
+            RailDisplayMode.FULL,
+            railDisplayMode(496f, itemCount = 32, fontScale = 1.3f, forceFull = true)
+        )
+        // 横屏不强制：矮容器仍凝缩
+        assertEquals(
+            RailDisplayMode.CONDENSED,
+            railDisplayMode(286f, itemCount = 29, fontScale = 1f, forceFull = false)
+        )
+    }
+
+    @Test
+    fun railLabelFontSp_fitsSlotNoClip() {
+        // 槽高充足回 14sp；真机槽高 16.5dp 时约 13.2sp，盒高
+        // 1.17×字号 < 槽高不裁；极矮槽夹 11sp 下限
+        assertEquals(14f, railLabelFontSp(20f), 0.01f)
+        assertEquals(13.25f, railLabelFontSp(16.5f), 0.01f)
+        assertTrue(railLabelFontSp(16.5f) * 1.17f < 16.5f)
+        assertTrue(railLabelFontSp(15.5f) * 1.17f < 15.5f)
+        assertEquals(11f, railLabelFontSp(10f), 0.01f)
+        assertEquals(14f, railLabelFontSp(0f), 0.01f)
+    }
+
+    @Test
+    fun railFocus_othersHide_focusCentered() {
+        // 聚焦其他隐藏：聚焦 1、邻居渐淡、远处近乎隐藏
+        assertEquals(1f, railFocusAlpha(0), 0.001f)
+        assertEquals(0.55f, railFocusAlpha(1), 0.001f)
+        assertEquals(0.55f, railFocusAlpha(-1), 0.001f)
+        assertEquals(0.28f, railFocusAlpha(2), 0.001f)
+        assertEquals(0.10f, railFocusAlpha(5), 0.001f)
+        // 聚焦居中：偏移后聚焦槽中心 = rail 垂直中心
+        val offset = railFocusOffsetPx(100f, railTopPx = 140f, railHeightPx = 496f)
+        assertEquals(140f + 496f / 2f, 100f + offset, 0.01f)
+        assertEquals(0f, railFocusOffsetPx(388f, 140f, 496f), 0.01f)
+    }
+
+    @Test
     fun railPlacement_fewItems_rowCapNotStretched() {
         // 字母少时行高封顶 32dp，整列靠下收紧不拉满
         val (top, height) = railPlacement(733f, RAIL_FRACTION_PORTRAIT, 10, true, 32f)

@@ -112,7 +112,14 @@ internal fun railDisplayMode(
     itemCount: Int,
     fontScale: Float,
     neededHeightSp: Float = RAIL_GLYPH_NEEDED_SP,
+    forceFull: Boolean = false,
 ): RailDisplayMode {
+    // 竖屏强制全字母（Bob 2026-12-24「没有变化还是折叠的」）：660 只把
+    // 字号解耦，高度假设仍错——真机显示放大后屏高约 803dp、列表容器
+    // 约 692dp、rail 容器约 636dp、rail 高约 496dp，29 项槽高 17.07dp
+    // 仍 < 17.4 门槛照样凝缩。竖屏不再按高度判凝缩，字号随槽高适配
+    // （railLabelFontSp）保证不裁；横屏 forceFull=false 维持凝缩。
+    if (forceFull) return RailDisplayMode.FULL
     if (itemCount <= 0 || availableHeightDp <= 0f) return RailDisplayMode.FULL
     val slotHeightDp = availableHeightDp / itemCount
     val neededDp = neededHeightSp * fontScale
@@ -122,6 +129,38 @@ internal fun railDisplayMode(
         RailDisplayMode.CONDENSED
     }
 }
+
+/**
+ * 全字母标签字号随槽高适配（纯函数，JVM 单测锁）：段落盒高约
+ * 1.17×字号（14sp→16.38dp 实测），字号取 (槽高−1)/1.17 夹
+ * [11, 14]sp——槽高 16.5dp 时 13.2sp、盒高约 15.5dp 装得下不裁；
+ * 槽高充足时回 14sp token 值。凝缩段标签槽高大，不走此适配。
+ */
+internal fun railLabelFontSp(slotHeightDp: Float): Float =
+    if (slotHeightDp <= 0f) 14f
+    else ((slotHeightDp - 1f) / 1.17f).coerceIn(11f, 14f)
+
+/**
+ * scrub 聚焦淡出（Bob 2026-12-24 借鉴参考：聚焦某字母时其他先
+ * 隐藏）：距聚焦槽的槽距 → 不透明度倍率。聚焦 1、邻居 ±1 为
+ * 0.55、±2 为 0.28、其余 0.10 近乎隐藏但留方位感；松手恢复。
+ */
+internal fun railFocusAlpha(slotDistance: Int): Float = when (kotlin.math.abs(slotDistance)) {
+    0 -> 1f
+    1 -> 0.55f
+    2 -> 0.28f
+    else -> 0.10f
+}
+
+/**
+ * scrub 聚焦居中偏移（纯函数）：整列平移使聚焦槽中心对准 rail
+ * 垂直中心，聚焦字始终在中间（Bob 2026-12-24）；松手偏移回 0。
+ */
+internal fun railFocusOffsetPx(
+    activeSlotCenterY: Float,
+    railTopPx: Float,
+    railHeightPx: Float,
+): Float = (railTopPx + railHeightPx / 2f) - activeSlotCenterY
 
 /**
  * 项目表 → 显示槽（纯函数，JVM 单测覆盖见 RailItemsTest）。

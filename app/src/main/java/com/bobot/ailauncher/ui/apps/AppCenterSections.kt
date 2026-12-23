@@ -1865,6 +1865,7 @@ fun BoxScope.AppCenterRailSection(
             // （railFraction 0.78 全字母；高度跟随列表容器，bottom 56dp）
             railHeight = null,
             railFraction = RAIL_FRACTION_PORTRAIT,
+            forceFullLetters = true,
             letterAlpha = 1f,
             railWidth = 48.dp,
             modifier = Modifier
@@ -1884,6 +1885,7 @@ fun BoxScope.AppCenterRailSection(
             // 人体工学同步：隐形触发区与可见 rail 同占比同底距，
             // 触摸映射严格对齐（此前整高 0.85、顶边差约 11dp）
             railFraction = RAIL_FRACTION_PORTRAIT,
+            forceFullLetters = true,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(bottom = RAIL_BOTTOM_INSET_DP.dp)
