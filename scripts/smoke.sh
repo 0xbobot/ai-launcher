@@ -3476,16 +3476,30 @@ fi
 # 见 GuideCards；默认桌面已设，不出设默认卡）。落点断言认引导卡
 # 动作行（打开*提醒/回拨）、「我知道了」或设默认桌面卡，截错页判 FAIL。
 # （首轮实证：pm clear 后先出设默认桌面卡，它就是开屏引导的第一张）
+# 时序（2026-12-23 修，nightly 12-21/12-23 两次复发）：固定 sleep 5 后
+# 只 dump 一次，慢腿上引导卡还没出、紧接着截图里却完整呈现，属脚本
+# dump 太早。改轮询等待：最多 10 次 dump、间隔 1 秒，等到引导文案
+# 再断言；超时才判失败，最后一轮 dump 与截图保留现场。
 log "ux-evidence: segment 33 onboarding start"
 adb shell pm clear "$PKG" > /dev/null 2>&1 || true
 sleep 1
 adb shell am start -n "$PKG/.MainActivity" > /dev/null 2>&1 || true
 sleep 5
-ux_dump ux_onboard
+UX_ONBOARD_FOUND=0
+for i in $(seq 1 10); do
+  ux_dump ux_onboard
+  if grep -qE '打开(通知提醒|电话回拨|短信提醒|日历提醒)|我知道了|设为默认桌面' "$OUT/ux_onboard.xml" 2> /dev/null; then
+    UX_ONBOARD_FOUND=1
+    log "ux-evidence: onboarding guide found on dump attempt $i/10"
+    break
+  fi
+  [ "$i" -lt 10 ] && sleep 1
+done
 shot "onboarding-first-launch"
-if grep -qE '打开(通知提醒|电话回拨|短信提醒|日历提醒)|我知道了|设为默认桌面' "$OUT/ux_onboard.xml" 2> /dev/null; then
+if [ "$UX_ONBOARD_FOUND" = "1" ]; then
   ok "ux-onboarding-guide"
 else
+  log "ux-evidence: onboarding guide not found after 10 dumps, last dump kept in ux_onboard.xml"
   ng "ux-onboarding-guide"
 fi
 log "ux-evidence: segment 33 done"
