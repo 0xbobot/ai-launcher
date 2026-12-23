@@ -430,7 +430,7 @@ class LauncherNotificationService : NotificationListenerService() {
         val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
             ?.map { it.toString() }.orEmpty()
         val messagingText = try {
-            Notification.MessagingStyle
+            androidx.core.app.NotificationCompat.MessagingStyle
                 .extractMessagingStyleFromNotification(notification)
                 ?.messages?.lastOrNull()?.text?.toString()
         } catch (_: Exception) {
