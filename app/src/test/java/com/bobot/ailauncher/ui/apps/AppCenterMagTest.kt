@@ -130,20 +130,6 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun railFocus_othersHide_focusCentered() {
-        // 聚焦其他隐藏：聚焦 1、邻居渐淡、远处近乎隐藏
-        assertEquals(1f, railFocusAlpha(0), 0.001f)
-        assertEquals(0.55f, railFocusAlpha(1), 0.001f)
-        assertEquals(0.55f, railFocusAlpha(-1), 0.001f)
-        assertEquals(0.28f, railFocusAlpha(2), 0.001f)
-        assertEquals(0.10f, railFocusAlpha(5), 0.001f)
-        // 聚焦居中：偏移后聚焦槽中心 = rail 垂直中心
-        val offset = railFocusOffsetPx(100f, railTopPx = 140f, railHeightPx = 496f)
-        assertEquals(140f + 496f / 2f, 100f + offset, 0.01f)
-        assertEquals(0f, railFocusOffsetPx(388f, 140f, 496f), 0.01f)
-    }
-
-    @Test
     fun railPlacement_fewItems_rowCapNotStretched() {
         // 字母少时行高封顶 32dp，整列靠下收紧不拉满
         val (top, height) = railPlacement(733f, RAIL_FRACTION_PORTRAIT, 10, true, 32f)

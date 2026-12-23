@@ -141,28 +141,6 @@ internal fun railLabelFontSp(slotHeightDp: Float): Float =
     else ((slotHeightDp - 1f) / 1.17f).coerceIn(11f, 14f)
 
 /**
- * scrub 聚焦淡出（Bob 2026-12-24 借鉴参考：聚焦某字母时其他先
- * 隐藏）：距聚焦槽的槽距 → 不透明度倍率。聚焦 1、邻居 ±1 为
- * 0.55、±2 为 0.28、其余 0.10 近乎隐藏但留方位感；松手恢复。
- */
-internal fun railFocusAlpha(slotDistance: Int): Float = when (kotlin.math.abs(slotDistance)) {
-    0 -> 1f
-    1 -> 0.55f
-    2 -> 0.28f
-    else -> 0.10f
-}
-
-/**
- * scrub 聚焦居中偏移（纯函数）：整列平移使聚焦槽中心对准 rail
- * 垂直中心，聚焦字始终在中间（Bob 2026-12-24）；松手偏移回 0。
- */
-internal fun railFocusOffsetPx(
-    activeSlotCenterY: Float,
-    railTopPx: Float,
-    railHeightPx: Float,
-): Float = (railTopPx + railHeightPx / 2f) - activeSlotCenterY
-
-/**
  * 项目表 → 显示槽（纯函数，JVM 单测覆盖见 RailItemsTest）。
  *
  * 规则（Bob 2026-12-05 条款 + 合理选择，收据注明）：
