@@ -149,12 +149,11 @@ internal const val AppCenterIconAxisDp = AppCenterRowStartDp + 16
 internal const val AppCenterGroupHeaderHeightDp = 36
 internal const val AppCenterGroupLabelStartDp = 24
 /** 吸顶图标轨（Bob 2026-12-23 B 同材质连片＋字母入轨）：细行高 34
- * 常驻不变，字母方块与迷你图标同规格 22dp、间距 6，轨共 9 格
- * （字母占首位＋最多 8 个图标，超了前 7 个＋「+N」）。 */
+ * 常驻不变，徽章方块与迷你图标同规格 22dp、间距 6，轨容量
+ * 9 格连续流，超量从右端丢弃。 */
 internal const val AppCenterStickyTrailHeightDp = 34
 internal const val AppCenterStickyTrailIconDp = 22
 internal const val AppCenterStickyTrailGapDp = 6
-internal const val AppCenterStickyTrailMaxIcons = 8
 
 /** 入场级联：只首屏前 11 项、每项错峰 28ms、260ms 淡入上移 10dp。 */
 internal fun appCenterEntranceDelayMs(order: Int): Long =
@@ -261,10 +260,11 @@ internal fun foldHeaderStyle(): FoldHeaderStyle =
  * 淡出、无金线生长、无背景 alpha 变化、无 overlay 顶走。
  * 插入方向按右手拇指弧（Bob 2026-12-23 晚）：字母先上去占
  * 左首位，应用滚上去时插到最左边，字母和先到的应用被逐格推
- * 右，字母最终在最右端；左→右是最新应用…第一个应用、字母。
- * 往下滚反向：最左边的图标先掉下来放回列表，其余左移补位。
- * 行中心越过切断边即收进轨，滑回上一组轨按位置恢复。图标
- * 不可点，只作进度指示。
+ * 右。轨是连续流：A、B 切换不清空，新组字母与应用继续从左端
+ * 插入，旧的逐格挤右，超出 9 格从右端丢弃（不用 +N）；应用
+ * 不多时轨里可同时有 A、B、C 几个字母和它们的应用。往下滚
+ * 反向：最左边的元素先掉下来放回列表，其余左移补位。行中心
+ * 越过切断边即收进轨。图标不可点，只作进度指示。
  */
 internal enum class AppCenterStickyBadge { Dock, Unread, Letter, Fold, Hidden }
 
@@ -278,87 +278,83 @@ internal data class AppCenterStickySection(
     val id: String get() = if (badge == AppCenterStickyBadge.Letter) "letter:$letter" else badge.name
 }
 
-internal data class AppCenterStickyTrailState(
+/** 轨上一个元素：组徽章或应用，同一条连续流（Bob 2026-12-23
+ * 晚：A、B 切换不清空，字母与应用继续从左端插入，旧的被逐格
+ * 挤右，超出 9 格从右端丢弃；应用不多时轨里可同时有 A、B、C
+ * 几个字母和它们的应用）。 */
+internal data class AppCenterStickyTrailEntry(
     val section: AppCenterStickySection,
-    val passedCount: Int,
+    val app: AppInfo? = null,
+) {
+    val id: String get() = if (app == null) "${section.id}:badge"
+        else "${section.id}:${app.packageName}"
+}
+
+internal data class AppCenterStickyTrailState(
+    /** 全部已滚过的流元素（时间序，旧→新）。 */
+    val passedEntries: List<AppCenterStickyTrailEntry>,
+    /** 下一个待收的元素（渲染候选槽，进出动画用），没有时 null。 */
+    val nextEntry: AppCenterStickyTrailEntry?,
 )
 
-/** 轨容量：滚过 ≤8 全摆；超 8 摆最新 7 个，更早的收进「+N」
- * （+N 在字母旁：它代表更早滚过的，时间上离字母最近）。 */
-internal fun stickyTrailShownCount(passedCount: Int): Int =
-    if (passedCount <= AppCenterStickyTrailMaxIcons) passedCount.coerceAtLeast(0)
-    else AppCenterStickyTrailMaxIcons - 1
+/** 轨容量 9 格：可见窗口是最近 9 个，左→右最新→最旧。 */
+internal const val AppCenterStickyTrailCapacity = 9
 
-internal fun stickyTrailOverflowCount(passedCount: Int): Int =
-    if (passedCount <= AppCenterStickyTrailMaxIcons) 0
-    else passedCount - (AppCenterStickyTrailMaxIcons - 1)
-
-/**
- * 轨上可见应用下标，左→右降序（最新在最左、第一个应用靠字母）：
- * 滚过 ≤8 时是 passed-1..0；超 8 时只摆最新 7 个。
- */
-internal fun stickyTrailVisibleIndices(passedCount: Int, appCount: Int): List<Int> {
-    val passed = passedCount.coerceIn(0, appCount)
-    if (passed == 0) return emptyList()
-    val oldestShown = if (passed <= AppCenterStickyTrailMaxIcons) 0
-        else passed - (AppCenterStickyTrailMaxIcons - 1)
-    return (passed - 1 downTo oldestShown).toList()
-}
-
-/** 当前组：组标已到达/越过切断边的最后一组；还没到第一组时取第一组。 */
-internal fun stickySectionIndexAt(headerIndices: List<Int>, firstVisibleIndex: Int): Int {
-    if (headerIndices.isEmpty()) return -1
-    var current = 0
-    headerIndices.forEachIndexed { i, header ->
-        if (header <= firstVisibleIndex) current = i
-    }
-    return current
+/** 可见窗口在流中的下标（左→右降序）：最近 9 个，超量右端丢弃。 */
+internal fun stickyTrailWindowIndices(passedCount: Int): List<Int> {
+    if (passedCount <= 0) return emptyList()
+    val oldest = maxOf(0, passedCount - AppCenterStickyTrailCapacity)
+    return (passedCount - 1 downTo oldest).toList()
 }
 
 /**
- * 已滚过数：应用行 index 在首个可见项之前的全算；首个可见项正是
- * 应用行且已滚过行中心（offset > 行高一半）时它也收进轨。
+ * 元素是否已收进轨：item 在首个可见项之前全算；正是首个可见项
+ * 且已滚过自身一半（行中心越过切断边）也算。
  */
-internal fun stickyPassedCount(
+internal fun stickyEntryPassed(
+    itemIndex: Int,
+    itemHeightPx: Float,
     firstVisibleIndex: Int,
     firstVisibleOffsetPx: Int,
-    appStartIndex: Int,
-    appCount: Int,
-    rowHeightPx: Float,
-): Int {
-    if (appCount <= 0) return 0
-    var passed = firstVisibleIndex - appStartIndex
-    if (firstVisibleIndex in appStartIndex until appStartIndex + appCount &&
-        firstVisibleOffsetPx > rowHeightPx / 2f
-    ) {
-        passed += 1
-    }
-    return passed.coerceIn(0, appCount)
-}
+): Boolean =
+    itemIndex < firstVisibleIndex ||
+        (itemIndex == firstVisibleIndex && firstVisibleOffsetPx > itemHeightPx / 2f)
 
 @Composable
 internal fun rememberAppCenterStickyTrail(
     listState: LazyListState,
     sections: List<AppCenterStickySection>,
     density: Density,
-): AppCenterStickyTrailState? {
+): AppCenterStickyTrailState {
+    val headerHeightPx = with(density) { AppCenterGroupHeaderHeightDp.dp.toPx() }
     val rowHeightPx = with(density) { AppCenterRowHeightDp.dp.toPx() }
-    val state by remember(sections, rowHeightPx) {
+    // 流元素表：每组徽章（组标行）＋其应用（行序），与列表同序。
+    val stream = remember(sections) {
+        buildList {
+            sections.forEach { section ->
+                add(section.headerIndex to AppCenterStickyTrailEntry(section))
+                section.apps.forEachIndexed { i, app ->
+                    add(
+                        (section.appStartIndex + i) to
+                            AppCenterStickyTrailEntry(section, app)
+                    )
+                }
+            }
+        }
+    }
+    val state by remember(stream, headerHeightPx, rowHeightPx) {
         derivedStateOf {
-            if (sections.isEmpty()) return@derivedStateOf null
             val firstIdx = listState.firstVisibleItemIndex
-            val section = sections[
-                stickySectionIndexAt(sections.map { it.headerIndex }, firstIdx)
-            ]
+            val offset = listState.firstVisibleItemScrollOffset
+            var passedEnd = 0
+            for ((itemIndex, entry) in stream) {
+                val h = if (entry.app == null) headerHeightPx else rowHeightPx
+                if (stickyEntryPassed(itemIndex, h, firstIdx, offset)) passedEnd++
+                else break
+            }
             AppCenterStickyTrailState(
-                section = section,
-                passedCount = stickyPassedCount(
-                    firstVisibleIndex = firstIdx,
-                    firstVisibleOffsetPx = listState.firstVisibleItemScrollOffset,
-                    appStartIndex = section.appStartIndex,
-                    appCount = section.apps.size,
-                    rowHeightPx = rowHeightPx,
-                ),
+                passedEntries = stream.take(passedEnd).map { it.second },
+                nextEntry = stream.getOrNull(passedEnd)?.second,
             )
         }
     }
@@ -409,7 +405,7 @@ private fun StickyTrailSlot(visible: Boolean, reduceMotion: Boolean, content: @C
  */
 @Composable
 internal fun AppCenterStickyTrailRow(
-    trail: AppCenterStickyTrailState?,
+    trail: AppCenterStickyTrailState,
     searching: Boolean,
     searchCount: Int,
     reduceMotion: Boolean,
@@ -423,9 +419,7 @@ internal fun AppCenterStickyTrailRow(
                 contentDescription = when {
                     searching -> appCenterCountText(searchCount)
                     trail == null -> ""
-                    trail.section.badge == AppCenterStickyBadge.Letter ->
-                        "${trail.section.letter} 区已滑过 ${trail.passedCount} 个"
-                    else -> "已滑过 ${trail.passedCount} 个"
+                    else -> "已滑过 ${trail.passedEntries.count { it.app != null }} 个应用"
                 }
             },
         verticalAlignment = Alignment.CenterVertically
@@ -439,93 +433,80 @@ internal fun AppCenterStickyTrailRow(
             )
             return@Row
         }
-        val section = trail?.section ?: return@Row
-        val passed = trail.passedCount
-        val visibleIndices = stickyTrailVisibleIndices(passed, section.apps.size).toSet()
-        // 左端插入：渲染降序下标（最新在最左），另带上下各一个候选
-        // 槽（下一个待收、刚被 +N 收起的最早一个）让进出都走槽宽
-        // 收放动画，其余图标被推右/左移补位，不跳位。
-        val renderTop = minOf(passed, section.apps.lastIndex)
-        val renderBottom = maxOf(0, passed - AppCenterStickyTrailMaxIcons - 1)
-        if (section.apps.isNotEmpty()) {
-            for (index in renderTop downTo renderBottom) {
-                val app = section.apps[index]
-                key(section.id, app.packageName) {
-                    StickyTrailSlot(visible = index in visibleIndices, reduceMotion = reduceMotion) {
-                        AppIconImage(
-                            drawable = app.icon,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(AppCenterStickyTrailIconDp.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                        )
-                    }
+        // 连续流渲染：可见窗口最近 9 个（最新最左），另带上下各
+        // 一个候选槽（下一个待收在最左、刚被挤出右端的在最右），
+        // 进出都走槽宽收放，其余元素被推右/左移补位，不跳位。
+        val passed = trail.passedEntries
+        val window = stickyTrailWindowIndices(passed.size).toSet()
+        val renderIndices = buildList {
+            if (trail.nextEntry != null) add(passed.size) // 候选：下一个
+            addAll(passed.indices.reversed().filter {
+                it >= passed.size - AppCenterStickyTrailCapacity - 1
+            })
+        }
+        for (index in renderIndices) {
+            val entry = if (index == passed.size) trail.nextEntry!! else passed[index]
+            key(entry.id) {
+                StickyTrailSlot(visible = index in window, reduceMotion = reduceMotion) {
+                    StickyTrailEntryContent(entry)
                 }
             }
         }
-        // +N 在字母旁（右端）：代表更早滚过的，时间上离字母最近。
-        val overflow = stickyTrailOverflowCount(passed)
-        key(section.id, "overflow") {
-            StickyTrailSlot(visible = overflow > 0, reduceMotion = reduceMotion) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(min = AppCenterStickyTrailIconDp.dp)
-                        .height(AppCenterStickyTrailIconDp.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(AILauncherColors.current.Divider.copy(alpha = 0.6f))
-                        .padding(horizontal = 2.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "+$overflow",
-                        fontSize = AILauncherType.Caption.fontSize,
-                        lineHeight = AILauncherType.Caption.lineHeight,
-                        color = AILauncherColors.current.Body,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-        // 徽章方块：与迷你图标同规格，浅金底深金字/图标，无阴影。
-        // 先上去占左首位，应用逐个从左边插进来把它推到最右端；
-        // 换组只换内容，方块样式不变。未读/星标/折叠/隐藏同理。
-        Box(
+    }
+}
+
+/** 轨元素内容：徽章方块（浅金底深金字/图标）或应用迷你图标，
+ * 同规格 22dp 圆角 6；样式固定，换内容不换样式。 */
+@Composable
+private fun StickyTrailEntryContent(entry: AppCenterStickyTrailEntry) {
+    val app = entry.app
+    if (app != null) {
+        AppIconImage(
+            drawable = app.icon,
+            contentDescription = null,
             modifier = Modifier
                 .size(AppCenterStickyTrailIconDp.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(AILauncherColors.current.AccentSoft)
-                .border(
-                    width = 1.dp,
-                    color = AILauncherColors.current.Accent.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(6.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            val badgeIcon = when (section.badge) {
-                AppCenterStickyBadge.Dock -> Icons.Filled.Star
-                AppCenterStickyBadge.Unread -> Icons.Filled.MailOutline
-                AppCenterStickyBadge.Fold -> Icons.Filled.Layers
-                AppCenterStickyBadge.Hidden -> Icons.Filled.VisibilityOff
-                AppCenterStickyBadge.Letter -> null
-            }
-            if (badgeIcon != null) {
-                Icon(
-                    imageVector = badgeIcon,
-                    contentDescription = null,
-                    tint = AILauncherColors.current.Accent,
-                    modifier = Modifier.size(14.dp).semantics { invisibleToUser() }
-                )
-            } else {
-                Text(
-                    text = section.letter?.toString() ?: "",
-                    fontFamily = FontFamily.Serif,
-                    fontSize = AILauncherType.Caption.fontSize,
-                    lineHeight = AILauncherType.Caption.lineHeight,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AILauncherColors.current.Accent,
-                    maxLines = 1
-                )
-            }
+        )
+        return
+    }
+    val section = entry.section
+    Box(
+        modifier = Modifier
+            .size(AppCenterStickyTrailIconDp.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(AILauncherColors.current.AccentSoft)
+            .border(
+                width = 1.dp,
+                color = AILauncherColors.current.Accent.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(6.dp)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        val badgeIcon = when (section.badge) {
+            AppCenterStickyBadge.Dock -> Icons.Filled.Star
+            AppCenterStickyBadge.Unread -> Icons.Filled.MailOutline
+            AppCenterStickyBadge.Fold -> Icons.Filled.Layers
+            AppCenterStickyBadge.Hidden -> Icons.Filled.VisibilityOff
+            AppCenterStickyBadge.Letter -> null
+        }
+        if (badgeIcon != null) {
+            Icon(
+                imageVector = badgeIcon,
+                contentDescription = null,
+                tint = AILauncherColors.current.Accent,
+                modifier = Modifier.size(14.dp).semantics { invisibleToUser() }
+            )
+        } else {
+            Text(
+                text = section.letter?.toString() ?: "",
+                fontFamily = FontFamily.Serif,
+                fontSize = AILauncherType.Caption.fontSize,
+                lineHeight = AILauncherType.Caption.lineHeight,
+                fontWeight = FontWeight.SemiBold,
+                color = AILauncherColors.current.Accent,
+                maxLines = 1
+            )
         }
     }
 }

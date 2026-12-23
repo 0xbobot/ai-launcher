@@ -22,7 +22,7 @@ class AppCenterMagTest {
         assertEquals(34, AppCenterStickyTrailHeightDp)
         assertEquals(22, AppCenterStickyTrailIconDp)
         assertEquals(6, AppCenterStickyTrailGapDp)
-        assertEquals(8, AppCenterStickyTrailMaxIcons)
+        assertEquals(9, AppCenterStickyTrailCapacity)
         // 行高 = 图标 40 + 上下各 8；触控 ≥48
         assertEquals(AppCenterRowHeightDp, AppCenterRowIconDp + 16)
         assertTrue(AppCenterRowHeightDp >= 48)
@@ -120,53 +120,27 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun stickyTrail_capacityAndOverflow() {
-        // 滚过 ≤8 全摆，超 8 摆最新 7 + 「+N」，字母永不被挤掉
-        assertEquals(0, stickyTrailShownCount(0))
-        assertEquals(0, stickyTrailOverflowCount(0))
-        assertEquals(8, stickyTrailShownCount(8))
-        assertEquals(0, stickyTrailOverflowCount(8))
-        assertEquals(7, stickyTrailShownCount(9))
-        assertEquals(2, stickyTrailOverflowCount(9))
-        assertEquals(7, stickyTrailShownCount(20))
-        assertEquals(13, stickyTrailOverflowCount(20))
+    fun stickyTrail_window_continuousStreamDropRight() {
+        // 连续流容量 9 格：左→右最新→最旧，超量右端丢弃，不用 +N
+        assertEquals(emptyList<Int>(), stickyTrailWindowIndices(0))
+        assertEquals(listOf(0), stickyTrailWindowIndices(1))
+        assertEquals(listOf(2, 1, 0), stickyTrailWindowIndices(3))
+        assertEquals((8 downTo 0).toList(), stickyTrailWindowIndices(9))
+        assertEquals((9 downTo 1).toList(), stickyTrailWindowIndices(10))
+        assertEquals((19 downTo 11).toList(), stickyTrailWindowIndices(20))
     }
 
     @Test
-    fun stickyTrail_visibleIndices_newestLeftmost() {
-        // 左端插入：左→右降序，最新在最左、第一个应用靠字母
-        assertEquals(emptyList<Int>(), stickyTrailVisibleIndices(0, 10))
-        assertEquals(listOf(0), stickyTrailVisibleIndices(1, 10))
-        assertEquals(listOf(2, 1, 0), stickyTrailVisibleIndices(3, 10))
-        assertEquals((7 downTo 0).toList(), stickyTrailVisibleIndices(8, 10))
-        // 超 8 只摆最新 7 个，更早的进 +N（字母旁）
-        assertEquals((8 downTo 2).toList(), stickyTrailVisibleIndices(9, 20))
-        assertEquals((19 downTo 13).toList(), stickyTrailVisibleIndices(20, 20))
+    fun stickyEntryPassed_centerCrossing() {
+        // item 在首个可见项之前：已收；正是首个且滚过一半：收；
+        // 刚开始滚：还没；还在下面：没
+        assertTrue(stickyEntryPassed(10, 56f, 11, 0))
+        assertTrue(stickyEntryPassed(11, 56f, 11, 29))
+        assertEquals(false, stickyEntryPassed(11, 56f, 11, 20))
+        assertEquals(false, stickyEntryPassed(12, 56f, 11, 50))
+        // 组标行高 36 同口径
+        assertTrue(stickyEntryPassed(10, 36f, 10, 19))
+        assertEquals(false, stickyEntryPassed(10, 36f, 10, 10))
     }
-
-    @Test
-    fun stickyPassedCount_rowCenterCrossing() {
-        // 组标 index 10、应用 11..15（5 个），行高 56
-        // 还在组标：0；首行滚过一半：1；首行刚开始滚：0
-        assertEquals(0, stickyPassedCount(10, 0, 11, 5, 56f))
-        assertEquals(0, stickyPassedCount(11, 20, 11, 5, 56f))
-        assertEquals(1, stickyPassedCount(11, 29, 11, 5, 56f))
-        assertEquals(3, stickyPassedCount(13, 40, 11, 5, 56f))
-        // 已到下一组组标：本组全滚过
-        assertEquals(5, stickyPassedCount(16, 0, 11, 5, 56f))
-        // 反向滑回组标：归零，轨按位置恢复
-        assertEquals(0, stickyPassedCount(10, 30, 11, 5, 56f))
-        assertEquals(0, stickyPassedCount(12, 0, 11, 0, 56f))
-    }
-
-    @Test
-    fun stickySectionIndex_lastHeaderPassed() {
-        val headers = listOf(0, 5, 12, 20)
-        assertEquals(0, stickySectionIndexAt(headers, 0))
-        assertEquals(0, stickySectionIndexAt(headers, 4))
-        assertEquals(1, stickySectionIndexAt(headers, 5))
-        assertEquals(2, stickySectionIndexAt(headers, 19))
-        assertEquals(3, stickySectionIndexAt(headers, 99))
-        assertEquals(-1, stickySectionIndexAt(emptyList(), 0))
-    }
+}
 }
