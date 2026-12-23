@@ -46,21 +46,18 @@ class DockSuggestionStore(private val context: Context) {
     }
 
     /** 已忽略的 dedupeKey 集合（复核门用）。 */
-    fun ignoredKeys(): Set<String> {
-        return prefs.getStringSet(KEY_SUPPRESSED_KEYS, emptySet()).orEmpty()
+    fun ignoredKeys(): Set<String> =
+        currentSuppressedKeys()
             .filter { !it.startsWith("pin:") && !it.startsWith("unpin:") }
             .toSet()
-    }
 
-    fun suppressedPinPkgs(): Set<String> {
-        return prefs.getStringSet(KEY_SUPPRESSED_KEYS, emptySet()).orEmpty()
-            .filter { it.startsWith("pin:") }.map { it.removePrefix("pin:") }.toSet()
-    }
+    fun suppressedPinPkgs(): Set<String> = suppressedPkgs("pin:")
 
-    fun suppressedUnpinPkgs(): Set<String> {
-        return prefs.getStringSet(KEY_SUPPRESSED_KEYS, emptySet()).orEmpty()
-            .filter { it.startsWith("unpin:") }.map { it.removePrefix("unpin:") }.toSet()
-    }
+    fun suppressedUnpinPkgs(): Set<String> = suppressedPkgs("unpin:")
+
+    private fun suppressedPkgs(prefix: String): Set<String> =
+        currentSuppressedKeys()
+            .filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet()
 
     /** 候选指纹与上次相同且有可展示的上次结果 → 返回它（不重新调模型）。 */
     fun cachedResult(fingerprint: String): List<DockSuggestion>? {
