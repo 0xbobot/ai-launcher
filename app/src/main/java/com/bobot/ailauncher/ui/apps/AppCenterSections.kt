@@ -75,6 +75,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -142,8 +143,9 @@ internal const val AppCenterGhostMarkerAlpha = 0.35f
 /**
  * A 杂志排版（Bob 2026-12-23 选 A＋动效＋rail 人体工学）几何口径，
  * 纯常量供单测锁：行高 56（图标 40＋上下 8）、图标左轴 52
- * （段 padding start 36＋行内 16）、组标行 36、组标左轴 24 与
- * 搜索胶囊左缘对齐、行右缩进 56 避 rail（48 宽＋8 呼吸）。
+ * （段 padding start 36＋行内 16）、组标行 36、组标左轴与图标列
+ * 左轴同为 52（Bob 2026-12-23 晚：组标字母/图标左边缘与应用
+ * 图标对齐，不偏左悬着）、行右缩进 56 避 rail（48 宽＋8 呼吸）。
  */
 internal const val AppCenterRowHeightDp = 56
 internal const val AppCenterRowIconDp = 40
@@ -151,7 +153,7 @@ internal const val AppCenterRowStartDp = 36
 internal const val AppCenterRowEndDp = 56
 internal const val AppCenterIconAxisDp = AppCenterRowStartDp + 16
 internal const val AppCenterGroupHeaderHeightDp = 36
-internal const val AppCenterGroupLabelStartDp = 24
+internal const val AppCenterGroupLabelStartDp = AppCenterIconAxisDp
 /** 吸顶图标轨（Bob 2026-12-23 B 同材质连片＋字母入轨）：细行高 34
  * 常驻不变，徽章方块与迷你图标同规格 22dp、间距 6，轨容量
  * 9 格连续流，超量从右端丢弃。轨首格左边缘与下方应用行图标列
@@ -171,11 +173,24 @@ internal fun stickyTrailSlotXDp(position: Int): Int =
 
 /**
  * 轨动画时长（Bob 2026-12-23 晚：动画不要明显、让步垂直滚动、
- * 不要抢焦）：单步进出 360ms 柔和缓动；一次跳过多个元素
- * （快速滚动/rail 跳转）直接贴合不逐个演；减动态贴合。
+ * 不要抢焦）：慢滚单步进出 360ms 柔和缓动；一次跳过多个元素
+ * （rail 跳转）直接贴合；减动态贴合。快速 fling 时元素是一个
+ * 一个逐帧越过切断边的，每步 delta 都只是 1，只看 delta 不贴合，
+ * 360ms 动画被反复改目标、元素积压在半路，间距错乱还带淡入
+ * 残影（658 真机录屏）——所以再看频率：距上次变化不足
+ * [StickyTrailFastStepMs] 就判定在快速滚动，整排贴合到槽位，
+ * 不逐个演。停稳后的下一步恢复柔和动画。
  */
-internal fun stickyTrailAnimDurationMs(passedDelta: Int, reduceMotion: Boolean): Int =
-    if (reduceMotion || kotlin.math.abs(passedDelta) > 1) 0 else 360
+internal const val StickyTrailFastStepMs = 180L
+
+internal fun stickyTrailAnimDurationMs(
+    passedDelta: Int,
+    reduceMotion: Boolean,
+    msSinceLastPassedChange: Long = Long.MAX_VALUE,
+): Int =
+    if (reduceMotion || kotlin.math.abs(passedDelta) > 1 ||
+        msSinceLastPassedChange < StickyTrailFastStepMs
+    ) 0 else 360
 
 /** 入场级联：只首屏前 11 项、每项错峰 28ms、260ms 淡入上移 10dp。 */
 internal fun appCenterEntranceDelayMs(order: Int): Long =
@@ -452,11 +467,22 @@ internal fun AppCenterStickyTrailRow(
     onJumpToSection: (AppCenterStickySection) -> Unit,
 ) {
     val passed = trail.passedEntries
-    // 一次跳过多个元素（快速滚动/rail 跳转）贴合不逐个演。
+    // 批量跳过或快速 fling 逐帧单步（变化间隔过短）都贴合不逐个演，
+    // 否则 360ms 动画积压、轨元素半路错位（见 stickyTrailAnimDurationMs）。
     var prevPassedCount by remember { mutableIntStateOf(passed.size) }
+    var lastPassedChangeMs by remember { mutableLongStateOf(0L) }
     val passedDelta = passed.size - prevPassedCount
-    SideEffect { prevPassedCount = passed.size }
-    val durationMs = stickyTrailAnimDurationMs(passedDelta, reduceMotion)
+    val nowMs = android.os.SystemClock.uptimeMillis()
+    val msSinceLastChange = if (passedDelta == 0 || lastPassedChangeMs == 0L) {
+        Long.MAX_VALUE
+    } else {
+        nowMs - lastPassedChangeMs
+    }
+    SideEffect {
+        if (passedDelta != 0) lastPassedChangeMs = nowMs
+        prevPassedCount = passed.size
+    }
+    val durationMs = stickyTrailAnimDurationMs(passedDelta, reduceMotion, msSinceLastChange)
     Box(
         modifier = Modifier
             .fillMaxWidth()

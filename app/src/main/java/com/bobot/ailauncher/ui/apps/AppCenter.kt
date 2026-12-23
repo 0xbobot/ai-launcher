@@ -1142,6 +1142,9 @@ fun AppCenterContent(
                     scope.launch { listState.animateScrollToItem(section.headerIndex) }
                 }
             )
+            // 轨与列表留 8dp 呼吸：快速滚动时首行半截不再贴着轨图标，
+            // 免得读成轨与列表行叠印（658 真机录屏）。
+            Spacer(Modifier.height(8.dp))
         }
 
         // v0.68.62（Bob）：横屏双栏——左索引右网格，竖屏用原单列

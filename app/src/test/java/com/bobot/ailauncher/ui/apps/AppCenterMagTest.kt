@@ -17,7 +17,8 @@ class AppCenterMagTest {
         // 图标左轴 = 段 padding 36 + 行内 16 = 52（旧 88）
         assertEquals(52, AppCenterIconAxisDp)
         assertEquals(36, AppCenterGroupHeaderHeightDp)
-        assertEquals(24, AppCenterGroupLabelStartDp)
+        assertEquals(52, AppCenterGroupLabelStartDp)
+        assertEquals(AppCenterIconAxisDp, AppCenterGroupLabelStartDp)
         // 吸顶图标轨：细行 34 常驻，徽章/图标 22、间距 6、最多 8 图标
         assertEquals(34, AppCenterStickyTrailHeightDp)
         assertEquals(22, AppCenterStickyTrailIconDp)
@@ -165,5 +166,11 @@ class AppCenterMagTest {
         assertEquals(0, stickyTrailAnimDurationMs(2, false))
         assertEquals(0, stickyTrailAnimDurationMs(-5, false))
         assertEquals(0, stickyTrailAnimDurationMs(1, true))
+        // 快速 fling 逐帧单步：变化间隔过短整排贴合，不积压错位；
+        // 停稳后（间隔够长）单步恢复柔和动画
+        assertEquals(0, stickyTrailAnimDurationMs(1, false, 16L))
+        assertEquals(0, stickyTrailAnimDurationMs(-1, false, 179L))
+        assertEquals(360, stickyTrailAnimDurationMs(1, false, 180L))
+        assertEquals(360, stickyTrailAnimDurationMs(-1, false, 1000L))
     }
 }
