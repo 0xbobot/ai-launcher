@@ -357,7 +357,7 @@ class CalendarCardTest {
             calendarCardFact(night, ms(2026, 11, 6, 22, 0))
         )
         assertEquals(
-            "进行中 · 今天 23:00–01:00 夜间值班",
+            "进行中 · 12月6日 23:00–01:00 夜间值班",
             calendarCardFact(night, ms(2026, 11, 7, 0, 30))
         )
         val (_, deadlineMs) = calendarCardWindow(night)
