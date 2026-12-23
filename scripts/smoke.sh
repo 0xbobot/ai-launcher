@@ -1383,11 +1383,13 @@ fi
 if python3 scripts/gen_wallpaper.py sky /tmp/glass-sky.png > /dev/null 2>&1 && \
    python3 scripts/gen_wallpaper.py photo /tmp/glass-photo.png > /dev/null 2>&1 && \
    python3 scripts/gen_wallpaper.py paper /tmp/glass-paper.png > /dev/null 2>&1 && \
+   python3 scripts/gen_wallpaper.py gold /tmp/glass-gold.png > /dev/null 2>&1 && \
    python3 scripts/gen_wallpaper.py dark /tmp/glass-dark.png > /dev/null 2>&1; then
   # sky 排第一：离第 14 段种子事件窗口最近，NextUp 取证成功率最高
   glass_wallpaper_round sky /tmp/glass-sky.png
   glass_wallpaper_round photo /tmp/glass-photo.png
   glass_wallpaper_round paper /tmp/glass-paper.png
+  glass_wallpaper_round gold /tmp/glass-gold.png
   glass_wallpaper_round dark /tmp/glass-dark.png
 else
   log "glass: wallpaper generation failed - set-based shots skipped"

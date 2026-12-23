@@ -34,15 +34,34 @@ enum class BriefingTextMode { DARK_TEXT, LIGHT_TEXT, FALLBACK_SCRIM }
 
 object BriefingAdaptiveText {
 
-    /** 深色字档标题（与现行浅色 CoverPalette 标题同值）。 */
-    const val DARK_TITLE_ARGB: Long = 0xFF1F1D1A
+    /**
+     * 深色字档标题（2026-12-23 配色打磨，Bob 真机浅金壁纸反馈）：暖深棕墨，
+     * 不用近纯黑 1F1D1A（金色壁纸上过重过硬）。对 Bob 截图时钟区浅金底
+     * （亮度约 0.68）对比约 9.2:1、金色带（约 0.58）约 7.9:1，大字清晰
+     * 且与奶油卡面/浅暖灰主题同族。
+     */
+    const val DARK_TITLE_ARGB: Long = 0xFF3A2E20
 
-    /** 深色字档正文／分隔线（与现行浅色 CoverPalette 同值）。 */
-    const val DARK_BODY_ARGB: Long = 0xFF5C5852
+    /**
+     * 深色字档正文（日期/天气）：同族暖灰棕，不用冷灰 5C5852（金底上发灰
+     * 不搭）。对 Bob 截图上半部底对比约 5.2:1、金色带约 4.5:1。
+     */
+    const val DARK_BODY_ARGB: Long = 0xFF655239
     const val DARK_DIVIDER_ARGB: Long = 0xFFE8E2D9
 
-    /** 深铜金：亮底上刊头金色的替代——白底对比度约 5.3:1，仍是金色系保品牌感。 */
-    const val DARK_ACCENT_ARGB: Long = 0xFF7A5F0F
+    /**
+     * 深金（冒号/金线）：克制的金色，不用橄榄脏色 7A5F0F。对 Bob 截图
+     * 上半部底对比约 3.4:1——冒号是巨字点睛、金线是装饰，不承担正文
+     * 可读，取干净金感与可辨的平衡。
+     */
+    const val DARK_ACCENT_ARGB: Long = 0xFF8F6B1E
+
+    /**
+     * 判档对比度参考色（与渲染色解耦）：判档阈值（严格 4.5/保持 3.5/
+     * 两档交叉点约 0.192）是按旧标题色 1F1D1A 定的，2026-12-23 只打磨
+     * 渲染配色、不动判档逻辑，故决策函数仍以此色算对比度。
+     */
+    const val DECISION_DARK_TITLE_ARGB: Long = 0xFF1F1D1A
 
     /** 浅色字档标题（与现行深色 CoverPalette 标题同值）。 */
     const val LIGHT_TITLE_ARGB: Long = 0xFFF4F2EE
@@ -122,7 +141,7 @@ object BriefingAdaptiveText {
         val totalWeight = bands.sumOf { it.weight }
         if (totalWeight <= 0.0) return BriefingTextMode.FALLBACK_SCRIM
         val mean = bands.sumOf { it.mean * it.weight } / totalWeight
-        val darkLum = GlassPolicy.relativeLuminance(DARK_TITLE_ARGB.toInt())
+        val darkLum = GlassPolicy.relativeLuminance(DECISION_DARK_TITLE_ARGB.toInt())
         val lightLum = GlassPolicy.relativeLuminance(LIGHT_TITLE_ARGB.toInt())
         val darkMean = GlassPolicy.contrastRatio(darkLum, mean)
         val lightMean = GlassPolicy.contrastRatio(lightLum, mean)
@@ -170,7 +189,7 @@ object BriefingAdaptiveText {
     ): BriefingTextMode {
         if (supportsDarkText) return BriefingTextMode.DARK_TEXT
         if (primaryLuminance == null) return BriefingTextMode.LIGHT_TEXT
-        val darkLum = GlassPolicy.relativeLuminance(DARK_TITLE_ARGB.toInt())
+        val darkLum = GlassPolicy.relativeLuminance(DECISION_DARK_TITLE_ARGB.toInt())
         val lightLum = GlassPolicy.relativeLuminance(LIGHT_TITLE_ARGB.toInt())
         return if (GlassPolicy.contrastRatio(darkLum, primaryLuminance) >=
             GlassPolicy.contrastRatio(lightLum, primaryLuminance)

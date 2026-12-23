@@ -265,7 +265,7 @@ fun PetZone(
                 briefingZoneBands.sumOf { it.mean * it.weight } / totalWeight
             } else 0.0
             val darkLum =
-                GlassPolicy.relativeLuminance(BriefingAdaptiveText.DARK_TITLE_ARGB.toInt())
+                GlassPolicy.relativeLuminance(BriefingAdaptiveText.DECISION_DARK_TITLE_ARGB.toInt())
             val lightLum =
                 GlassPolicy.relativeLuminance(BriefingAdaptiveText.LIGHT_TITLE_ARGB.toInt())
             if (GlassPolicy.contrastRatio(darkLum, zoneMean) >=
@@ -310,6 +310,22 @@ fun PetZone(
         BriefingTextMode.DARK_TEXT -> Color(BriefingAdaptiveText.DARK_ACCENT_ARGB)
         BriefingTextMode.LIGHT_TEXT -> Color(BriefingAdaptiveText.LIGHT_ACCENT_ARGB)
         BriefingTextMode.FALLBACK_SCRIM -> AILauncherColors.current.Accent
+    }
+    // 状态栏/导航栏图标随判档（2026-12-23 配色打磨，Bob 真机反馈）：
+    // 深字档（浅壁纸）用深色图标，白字档保持白色。现有代码无其他
+    // WindowInsetsController 设置（themes.xml 只设透明色），不与主题
+    // 打架；横竖屏同走本处。应用中心/设置等全屏页有自己的浅色底，
+    // 图标色由本处判档决定——深壁纸时进设置页状态栏仍白图标压浅底
+    // 是既有行为，本批不扩大范围。
+    val briefingDarkText = briefingRenderMode == BriefingTextMode.DARK_TEXT
+    val briefingView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        val window = (briefingView.context as? android.app.Activity)?.window
+        if (window != null) {
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, briefingView)
+            controller.isAppearanceLightStatusBars = briefingDarkText
+            controller.isAppearanceLightNavigationBars = briefingDarkText
+        }
     }
 
     // 扇形淡化（Bob 2026-11-14 10:43）：与 Dock 同款 animateFloatAsState，
@@ -390,7 +406,8 @@ fun PetZone(
                         palette = briefingPalette,
                         accent = briefingAccent,
                         inputCompact = inputActive,
-                        quiet = quietHero
+                        quiet = quietHero,
+                        darkText = briefingRenderMode == BriefingTextMode.DARK_TEXT
                     )
                 }
             }

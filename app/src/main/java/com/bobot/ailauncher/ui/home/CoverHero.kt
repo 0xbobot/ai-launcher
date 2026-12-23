@@ -64,6 +64,16 @@ import java.util.Locale
  */
 private val briefingTextShadowStyle = TextStyle(shadow = GlassTextShadow)
 
+/**
+ * 深字档无阴影（2026-12-23 配色打磨，Bob 真机反馈）：阴影是白字压壁纸
+ * 的兜底，深字加黑影只形成脏边；深字档（darkText=true）去掉阴影，
+ * 白字档保持不变。
+ */
+private val briefingTextPlainStyle = TextStyle()
+
+private fun briefingStyle(darkText: Boolean) =
+    if (darkText) briefingTextPlainStyle else briefingTextShadowStyle
+
 @Composable
 fun CoverHero(
     summary: String,
@@ -79,16 +89,18 @@ fun CoverHero(
     // Stageshow 桌面优化 3.1（Bob 2026-11-21 定）：安静版——顶卡是一览卡
     // （讲今天）时 hero 不讲简报标题、不讲时段句，只留日期刊头＋金线＋
     // 巨型时间＋天气行，卡片当主角；其他情况 hero 完整。
-    quiet: Boolean = false
+    quiet: Boolean = false,
+    // 2026-12-23 配色打磨：深字档去掉文字阴影（脏边），白字档保持。
+    darkText: Boolean = false
 ) {
     // v0.68.60（Bob）：横屏优先——统一紧凑横排，不跟 Dock 抢竖向空间
     // v0.68.97（布局普查批）：冒烟几何断言锚点（封面 hero 整体）
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier.testTag("cover_hero")) {
         if (maxWidth > maxHeight) {
-            CoverHeroLandscape(summary, weatherDesc, palette, Modifier.fillMaxWidth())
+            CoverHeroLandscape(summary, weatherDesc, palette, Modifier.fillMaxWidth(), darkText)
         } else {
             // 2026-11-21：三模板收敛到 GIANT_TIME 一个模板（HEADLINE／MINIMAL 已删）。
-            CoverHeroGiantTime(summary, weatherDesc, palette, accent, Modifier.fillMaxWidth(), inputCompact, quiet)
+            CoverHeroGiantTime(summary, weatherDesc, palette, accent, Modifier.fillMaxWidth(), inputCompact, quiet, darkText)
         }
     }
 }
@@ -103,7 +115,8 @@ fun CoverHeroGiantTime(
     inputCompact: Boolean = false,
     // Stageshow 桌面优化 3.1：安静版——无简报标题、无时段句，只留日期刊头
     // ＋金线＋巨型时间＋天气行。
-    quiet: Boolean = false
+    quiet: Boolean = false,
+    darkText: Boolean = false
 ) {
     // v0.68.50：响应式——按屏宽缩放，基准 400.dp，小屏不溢出
     androidx.compose.foundation.layout.BoxWithConstraints(
@@ -155,7 +168,8 @@ fun CoverHeroGiantTime(
                     text = dateText,
                     fontSize = AILauncherType.Caption.fontSize,
                     tracking = 4.dp,
-                    color = palette.body
+                    color = palette.body,
+                    darkText = darkText
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -187,7 +201,7 @@ fun CoverHeroGiantTime(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val parts = timeText.split(":")
-                    Text(style = briefingTextShadowStyle,
+                    Text(style = briefingStyle(darkText),
                         text = parts.getOrElse(0) { "--" },
                         fontSize = timeSize,
                         fontWeight = FontWeight.Bold,
@@ -195,14 +209,14 @@ fun CoverHeroGiantTime(
                         color = palette.title,
                         lineHeight = timeSize
                     )
-                    Text(style = briefingTextShadowStyle,
+                    Text(style = briefingStyle(darkText),
                         text = ":",
                         fontSize = timeSize,
                         fontWeight = FontWeight.Bold,
                         color = accent,
                         lineHeight = timeSize
                     )
-                    Text(style = briefingTextShadowStyle,
+                    Text(style = briefingStyle(darkText),
                         text = parts.getOrElse(1) { "--" },
                         fontSize = timeSize,
                         fontWeight = FontWeight.Bold,
@@ -231,7 +245,7 @@ fun CoverHeroGiantTime(
                         animationSpec = androidx.compose.animation.core.tween(mt.Medium, easing = mt.Easing)
                     )
                 ) {
-                    Text(style = briefingTextShadowStyle,
+                    Text(style = briefingStyle(darkText),
                         text = summary,
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
@@ -255,7 +269,7 @@ fun CoverHeroGiantTime(
                     animationSpec = androidx.compose.animation.core.tween(mt.Medium, easing = mt.Easing)
                 )
             ) {
-                Text(style = briefingTextShadowStyle,
+                Text(style = briefingStyle(darkText),
                     text = if (quiet) weatherDesc else listOf(weatherDesc, daypartLine).filter { it.isNotBlank() }.joinToString(" · "),
                     fontSize = AILauncherType.BodyLarge.fontSize,
                     lineHeight = 28.sp,
@@ -274,11 +288,12 @@ fun TrackedText(
     fontSize: androidx.compose.ui.unit.TextUnit,
     tracking: androidx.compose.ui.unit.Dp,
     color: androidx.compose.ui.graphics.Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    darkText: Boolean = false
 ) {
     Row(modifier = modifier) {
         text.forEach { ch ->
-            Text(style = briefingTextShadowStyle,
+            Text(style = briefingStyle(darkText),
                 text = ch.toString(),
                 fontSize = fontSize,
                 color = color
@@ -346,7 +361,8 @@ fun CoverHeroLandscape(
     summary: String,
     weatherDesc: String,
     palette: CoverPalette,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    darkText: Boolean = false
 ) {
     // v0.68.95（F-05）：时间/日期从分钟 ticker 派生（原各自时钟循环 + 冻结日期）
     val nowMillis by rememberNowMillis()
@@ -364,12 +380,13 @@ fun CoverHeroLandscape(
                 text = dateText,
                 fontSize = AILauncherType.Caption.fontSize,
                 tracking = 4.dp,
-                color = palette.body
+                color = palette.body,
+                darkText = darkText
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val parts = timeText.split(":")
-                Text(style = briefingTextShadowStyle,
+                Text(style = briefingStyle(darkText),
                     text = "${parts.getOrElse(0) { "--" }}:${parts.getOrElse(1) { "--" }}",
                     fontSize = 64.sp,
                     fontWeight = FontWeight.Bold,
@@ -378,7 +395,7 @@ fun CoverHeroLandscape(
                     lineHeight = 64.sp
                 )
                 Spacer(modifier = Modifier.width(16.dp))
-                Text(style = briefingTextShadowStyle,
+                Text(style = briefingStyle(darkText),
                     text = summary,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
@@ -389,7 +406,7 @@ fun CoverHeroLandscape(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Text(style = briefingTextShadowStyle,
+            Text(style = briefingStyle(darkText),
                 text = weatherDesc,
                 fontSize = AILauncherType.Callout.fontSize,
                 color = palette.body

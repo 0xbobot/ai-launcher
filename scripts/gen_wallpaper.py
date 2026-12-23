@@ -130,6 +130,26 @@ def main() -> int:
     elif mode == "paper":
         row = b"\x00" + bytes((0xF4, 0xF2, 0xEE)) * w
         _write_png(out, w, h, [row] * h)
+    elif mode == "gold":
+        # 浅金/奶油壁纸（2026-12-23 Bob 真机配色打磨）：上部奶油底 +
+        # 中部饱和金色带 + 下部橙金，近 Bob 截图；取证深字档暖墨配色、
+        # 无脏阴影、状态栏深色图标。
+        rows = []
+        for y in range(h):
+            t = y / max(h - 1, 1)
+            if t < 0.35:
+                base = _lerp((237, 227, 206), (236, 196, 82), t / 0.35)
+            elif t < 0.70:
+                base = _lerp((236, 196, 82), (245, 196, 138), (t - 0.35) / 0.35)
+            else:
+                base = _lerp((245, 196, 138), (232, 168, 62), (t - 0.70) / 0.30)
+            row = bytearray(b"\x00")
+            for x in range(w):
+                s = x / max(w - 1, 1)
+                col = _lerp(base, (225, 211, 185), max(0.0, s - 0.55) / 0.45 * 0.7)
+                row += bytes(col)
+            rows.append(bytes(row))
+        _write_png(out, w, h, rows)
     elif mode == "dark":
         # 深色壁纸（2026-12-22 浅色壁纸字色批）：深蓝黑渐变，白字档不变取证。
         rows = []
