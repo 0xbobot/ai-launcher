@@ -76,6 +76,40 @@ import kotlinx.coroutines.launch
 internal enum class RailSide { LEFT, RIGHT }
 
 /**
+ * rail 人体工学占比（Bob 2026-12-23「字母导航要按人体工学的位置排放，
+ * 不要拉太高了」）：整列底对齐不变，高度收进拇指自然弧——
+ * 竖屏 0.85→0.68（顶边从屏高约 25% 沉到约 37%，落在下 2/3 区；
+ * 典型 28 项槽高约 18dp 仍 ≥17.4 全字母门槛，项目更多时按既有
+ * 规则切凝缩，不裁字）；横屏 0.95→0.84（顶边下沉约 37dp，凝缩
+ * 槽高约 24dp 仍装得下段标签）。四处同改：应用中心竖屏/横屏、
+ * 首页选择器竖屏/横屏（+竖屏左侧隐形触发区同值同底距，触摸映射
+ * 与可见 rail 严格对齐）。
+ */
+internal const val RAIL_FRACTION_PORTRAIT = 0.68f
+internal const val RAIL_FRACTION_LANDSCAPE = 0.84f
+
+/** rail 底距（竖屏）：整列底边距容器底 72dp，避手势条、落拇指区。 */
+internal const val RAIL_BOTTOM_INSET_DP = 72
+
+/**
+ * rail 纵向落位纯函数（JVM 单测锁）：容器高×占比＝rail 高（可见 rail
+ * 另按项目数×32dp 行高封顶，字母少不拉满），底对齐，顶边＝容器高−rail 高。
+ * 返回 (topPx, heightPx)。
+ */
+internal fun railPlacement(
+    containerHeightPx: Float,
+    fraction: Float,
+    itemCount: Int,
+    visible: Boolean,
+    maxRowHeightPx: Float,
+): Pair<Float, Float> {
+    if (containerHeightPx <= 0f || itemCount <= 0) return containerHeightPx to 0f
+    val raw = containerHeightPx * fraction
+    val height = if (visible) minOf(raw, itemCount * maxRowHeightPx) else raw
+    return (containerHeightPx - height) to height
+}
+
+/**
  * v0.67.13（Bob）：rail 滑动项——房子/收藏/字母/隐藏都在一条导航里滑动到达
  */
 internal sealed interface RailItem {
@@ -359,7 +393,7 @@ internal fun WaveRail(
     // 段标签字体走 AILauncherType.RailLabel token（14sp/20sp 无衬线
     // Medium，Bob 2026-12-05），四处同值不再可参；透明度保留可参
     // （可见三处传 1.0，隐形触发区不绘制）。
-    railFraction: Float = 0.85f,
+    railFraction: Float = RAIL_FRACTION_PORTRAIT,
     letterAlpha: Float = 0.6f
 ) {
     val density = LocalDensity.current
@@ -446,7 +480,8 @@ internal fun WaveRail(
         // RailIndexTest）。
         val maxRowHpx = with(density) { 32.dp.toPx() }
         val rawRailHpx = hPx * railFraction
-        val railHpx = if (visible) minOf(rawRailHpx, items.size * maxRowHpx) else rawRailHpx
+        // 落位走纯函数（人体工学占比＋底对齐＋行高封顶，单测锁几何）
+        val (railTopPx0, railHpx) = railPlacement(hPx, railFraction, items.size, visible, maxRowHpx)
         // 尺寸自适应（Bob 2026-12-05）：按 rail 实际可用高度（容器高×
         // 占比实测）与未过滤全量项目数判模式——全字母槽高装得下字形
         // 所需高度（RAIL_GLYPH_NEEDED_SP×字号倍率，spike 实测盒高
@@ -464,7 +499,7 @@ internal fun WaveRail(
         // Bob 2026-11-03：rail 字母底部对齐（单手人工学）——整列底边固定，
         // 往拇指区沉；触摸映射、房子/眼睛拉拽、气泡 Y 全跟 railTopPx 走，
         // 自动对齐；左侧隐形触发区同套底部对齐。
-        val railTopPx = hPx - railHpx
+        val railTopPx = railTopPx0
         // 凝缩索引：显示槽等高，槽高＝rail 高／槽数（满配 12 槽，横屏
         // 约 32dp、竖屏约 37dp，段标签全尺寸不裁）。
         val slotHpx = railHpx / slots.size
@@ -744,11 +779,22 @@ internal fun WaveRail(
                                     includeFontPadding = false,
                                 ),
                             )
+                            // scrub 当前段金色渐入（180ms，只动当前段一处；
+                            // 波浪位移既有保留，不放大——Bob 2025-10-25 口径）
+                            val segActive = displayIndex >= 0 &&
+                                displayIndex in slot.letterIndices
+                            val segColor by androidx.compose.animation.animateColorAsState(
+                                targetValue = if (segActive)
+                                    AILauncherColors.current.Accent
+                                else AILauncherColors.current.Title
+                                    .copy(alpha = letterAlpha),
+                                animationSpec = tween(if (reduceMotion) 0 else 180),
+                                label = "railSegGold"
+                            )
                             Text(
                                 text = slot.label,
                                 style = labelStyle,
-                                color = AILauncherColors.current.Title
-                                    .copy(alpha = letterAlpha),
+                                color = segColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 // 显式高度沿 566 口径保留不动：凝缩槽 32dp 起、
@@ -786,40 +832,42 @@ internal fun WaveRail(
                                     scaleX = pulse
                                     scaleY = pulse
                                 }
+                            val iconActive = displayIndex == slot.itemIndex
+                            val iconColor by androidx.compose.animation.animateColorAsState(
+                                targetValue = if (iconActive)
+                                    AILauncherColors.current.Accent
+                                else AILauncherColors.current.Title.copy(alpha = 0.6f),
+                                animationSpec = tween(if (reduceMotion) 0 else 180),
+                                label = "railIconGold"
+                            )
                             when (item) {
                                 // v0.68.6：精致版 HouseGlyph（细描边+圆角+门洞）
                                 RailItem.House -> HouseGlyph(
-                                    color = AILauncherColors.current.Title
-                                        .copy(alpha = 0.6f),
+                                    color = iconColor,
                                     modifier = waveMod
                                 )
                                 // v0.68.8：线条风，与房子同款描边
                                 RailItem.Star -> StarGlyph(
-                                    color = AILauncherColors.current.Title
-                                        .copy(alpha = 0.6f),
+                                    color = iconColor,
                                     modifier = waveMod
                                 )
                                 RailItem.Eye -> EyeOffGlyph(
-                                    color = AILauncherColors.current.Title
-                                        .copy(alpha = 0.6f),
+                                    color = iconColor,
                                     modifier = waveMod
                                 )
                                 // 折叠组（419）：收纳盒，同款细描边
                                 RailItem.Fold -> FoldGlyph(
-                                    color = AILauncherColors.current.Title
-                                        .copy(alpha = 0.6f),
+                                    color = iconColor,
                                     modifier = waveMod
                                 )
                                 // 未读组：信封，同款细描边
                                 RailItem.Unread -> UnreadGlyph(
-                                    color = AILauncherColors.current.Title
-                                        .copy(alpha = 0.6f),
+                                    color = iconColor,
                                     modifier = waveMod
                                 )
                                 // 字母走段槽绘制、不进图标槽，此分支仅为穷尽
                                 is RailItem.Letter -> StarGlyph(
-                                    color = AILauncherColors.current.Title
-                                        .copy(alpha = 0.6f),
+                                    color = iconColor,
                                     modifier = waveMod
                                 )
                             }
@@ -961,7 +1009,7 @@ internal fun AppRail(
     // 不动）；传 null 则不写死高度、跟随调用方容器（横屏满高，根因是
     // 400dp 写死在横屏屏高不足时上下裁掉首尾字母）。
     railHeight: Dp? = 400.dp,
-    railFraction: Float = 0.85f,
+    railFraction: Float = RAIL_FRACTION_PORTRAIT,
     letterAlpha: Float = 0.6f,
     // 字母导航统一样式（Bob 2026-10-25）：触控列宽统一 48dp——
     // 应用中心竖屏/横屏与首页选择器三处同值，不再各走默认

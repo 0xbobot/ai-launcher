@@ -494,7 +494,8 @@ fun AppCenterContent(
     // 折叠组（421 安静版）：段占位——组头 1 项＋（展开时 N 行＋组底行 1）＋
     // 组间呼吸 1 项；收起 2 项、展开 3＋N 项；压制或 N==0 时不占位。
     // 隐藏段锚点随之移位。
-    val foldSectionSize = if (foldVisible) (if (foldExpandedState) 3 + foldMembers.size else 2) else 0
+    // A 杂志排版：折叠段组间 spacer 已删（组标行即分隔），占位少 1
+    val foldSectionSize = if (foldVisible) (if (foldExpandedState) 2 + foldMembers.size else 1) else 0
     val foldHeaderIndex = dockSectionSize + unreadSectionSize + azTotalItems
     val hiddenHeaderIndex = foldHeaderIndex + foldSectionSize
 
@@ -928,6 +929,35 @@ fun AppCenterContent(
         )
     }
 
+    // A 杂志排版入场级联：打开后约 750ms 内首屏行错峰淡入上移，
+    // 之后滚到的行不播；减动态恒不播。只动行本身，无关元素不动。
+    var entrancePlayed by remember { mutableStateOf(reduceMotion) }
+    LaunchedEffect(Unit) {
+        if (!entrancePlayed) {
+            delay(750)
+            entrancePlayed = true
+        }
+    }
+    // 未读新到高亮：与上一份未读包名集比差集，新进组的行暖金底衰减；
+    // 首份（打开时已有未读）不高亮，避免与入场级联打架。
+    var seenUnreadPkgs by remember { mutableStateOf<Set<String>?>(null) }
+    var unreadHighlightPkgs by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val unreadPkgSet = remember(unreadApps) { unreadApps.map { it.packageName }.toSet() }
+    LaunchedEffect(unreadPkgSet) {
+        val seen = seenUnreadPkgs
+        if (seen == null) {
+            seenUnreadPkgs = unreadPkgSet
+        } else {
+            val fresh = unreadPkgSet - seen
+            seenUnreadPkgs = unreadPkgSet
+            if (fresh.isNotEmpty()) {
+                unreadHighlightPkgs = fresh
+                delay(1200)
+                unreadHighlightPkgs = emptySet()
+            }
+        }
+    }
+
     // 行动作公共参数（AppCenterSections.kt）：各列表段共用同一份。
     val rowActions = AppCenterRowActions(
         popupApp = popupApp,
@@ -943,7 +973,9 @@ fun AppCenterContent(
         onOpenUnreadApp = ::openUnreadApp,
         onUnreadRowOpened = ::scheduleUnreadCancelAfterOpen,
         onHideApp = ::hideApp,
-        peekPkgs = peekPkgs
+        peekPkgs = peekPkgs,
+        entranceEnabled = !entrancePlayed,
+        unreadHighlightPkgs = unreadHighlightPkgs
     )
 
 
@@ -956,7 +988,7 @@ fun AppCenterContent(
             // 一处覆盖两面）。
             // 2026-11-29 抽屉半透明（回桌面白闪）：纹理层即唯一遮罩，alpha 0.8，
             // 首页透 20% 出来；0.68.45“仍不透明”的口径就此作废。
-            .pageTextureBackground(alpha = AppCenterBackgroundAlpha)
+            .pageTextureBackground(alpha = AppCenterBackgroundAlpha, bottomLift = true)
             // v0.68.93：点胶囊外释放焦点（观察不消费，列表滚动/点按照旧）
             .onGloballyPositioned { rootPosInRoot = it.positionInRoot() }
             .clearIntentFocusOnOutsideTap(
@@ -1174,7 +1206,7 @@ fun AppCenterContent(
                             fontSize = AILauncherType.Callout.fontSize,
                             color = AILauncherColors.current.Hint,
                             modifier = Modifier.padding(
-                                top = 32.dp, start = 72.dp, end = 64.dp
+                                top = 32.dp, start = AppCenterIconAxisDp.dp, end = AppCenterRowEndDp.dp
                             )
                         )
                     }
@@ -1188,13 +1220,15 @@ fun AppCenterContent(
                     onDisableAppNotifications = onDisableUnreadNotifications,
                     unreadVisible = unreadVisible,
                     stuckUnread = stuckState.stuckUnread,
-                    actions = rowActions
+                    actions = rowActions,
+                    entranceBase = dockSectionSize
                 )
                 AppCenterLetterGroupsSection(
                     azGroups = azGroups,
                     stuckLetter = stuckState.stuckLetter,
                     isLandscapeAc = isLandscapeAc,
-                    actions = rowActions
+                    actions = rowActions,
+                    entranceBase = dockSectionSize + unreadSectionSize
                 )
                 AppCenterFoldSection(
                     foldMembers = foldMembers,

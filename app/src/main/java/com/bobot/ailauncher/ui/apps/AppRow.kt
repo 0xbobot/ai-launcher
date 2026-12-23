@@ -345,12 +345,12 @@ internal fun AppRow(
             ) {
                 // 未读角标：叠在图标右上角、微微压住角；纯视觉覆盖层，不抢行点按；
                 // 拖动弱化时跟内容一起淡（与图标同 contentAlpha）。
-                Box(modifier = Modifier.size(44.dp)) {
+                Box(modifier = Modifier.size(40.dp)) {
                     AppIconImage(
                         drawable = app.icon,
                         contentDescription = app.label.toString(),
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(40.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .graphicsLayer { alpha = contentAlpha }
                     )
@@ -373,7 +373,7 @@ internal fun AppRow(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 // 未读预览行（Bob 2026-11-08）：应用名下弱化小字单行预览，不抢应用名；
                 // 无预览时只留应用名。名字列恒占满剩余宽（Bob 2026-11-15 未读行标题重叠：
                 // 此前无 ⓘ 时列无 weight、宽随内容定，长按展开出 ⓘ 时列宽突变、
@@ -386,8 +386,10 @@ internal fun AppRow(
                 ) {
                     Text(
                         text = displayLabel ?: app.label.toString(),
-                        fontSize = AILauncherType.BodyLarge.fontSize,
-                        lineHeight = AILauncherType.BodyLarge.lineHeight,
+                        // A 杂志排版：名字 15sp Medium（Body token＋Medium），预览 Caption 12sp 不变
+                        fontSize = AILauncherType.Body.fontSize,
+                        lineHeight = AILauncherType.Body.lineHeight,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                         color = AILauncherColors.current.Title.copy(alpha = contentAlpha),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

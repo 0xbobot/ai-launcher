@@ -3,6 +3,7 @@
 package com.bobot.ailauncher.ui.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -133,7 +135,10 @@ fun IntentCapsuleField(
     keywordSubmitCallsOnSubmit: Boolean = true,
     // 文案审计第 2 批：应用中心传 false——胶囊只做过滤，不轮换关键字
     // （空闲时显示静态占位「想做什么？」）；其余调用方默认 true 不变。
-    showKeywords: Boolean = true
+    showKeywords: Boolean = true,
+    // 应用中心 A 杂志排版：胶囊右端槽位——齿轮 morph 并入胶囊（竖屏横屏同位），
+    // 首页不传、胶囊一字不动。槽内按钮自带触控框与 bounds 回传。
+    trailingContent: (@Composable () -> Unit)? = null
 ) {
     val focusRequester = remember { FocusRequester() }
     // v0.68.102（310 冻结修复二轮）：key 改为 requestFocusOnMount 本身——
@@ -247,7 +252,9 @@ fun IntentCapsuleField(
             // 下删 8dp 阴影（玻璃面板内多一层脏边）；应用中心变体（原型样式）
             // 恢复 8dp 阴影（原型白 pill 同款），首页变体一字不动。
             .then(
-                if (solidBackground) Modifier
+                // A 杂志排版：应用中心胶囊去阴影（半透暖白＋细描边，见下）；
+                // 首页变体阴影口径不动。
+                if (solidBackground || fusedBackground) Modifier
                 else Modifier.shadow(8.dp, capsuleShape, spotColor = AILauncherColors.current.Title.copy(alpha = 0.08f))
             )
             .clip(capsuleShape)
@@ -256,8 +263,10 @@ fun IntentCapsuleField(
                     // 应用中心变体（Bob 2026-11-03 原型样式，取代 409 融合）：
                     // Card 白 pill、无描边；主题 Card 色随深浅档走，深色下仍是
                     // pill 与底色的明度差；只改表面，交互不动
+                    // A 杂志排版：半透暖白（Card 0.72）＋细描边，不再纯白抢眼；
+                    // 聚焦时描边金色渐入（220ms tween，只动描边一处）。
                     Modifier.background(
-                        AILauncherColors.current.Card,
+                        AILauncherColors.current.Card.copy(alpha = 0.72f),
                         capsuleShape
                     )
                 } else if (solidBackground) {
@@ -278,6 +287,18 @@ fun IntentCapsuleField(
                     Modifier.background(AILauncherColors.current.Card.copy(alpha = 0.88f))
                 }
             )
+            .then(
+                if (fusedBackground) {
+                    val borderColor by animateColorAsState(
+                        targetValue = if (isCapsuleFocused)
+                            AILauncherColors.current.Accent.copy(alpha = 0.55f)
+                        else AILauncherColors.current.Divider.copy(alpha = 0.9f),
+                        animationSpec = tween(220),
+                        label = "capsuleBorder"
+                    )
+                    Modifier.border(1.dp, borderColor, capsuleShape)
+                } else Modifier
+            )
             .clickable { focusRequester.requestFocus() }
             // 去 AI 味（2026-10-31）：星标图标已删；start padding 18→46dp（原 18dp 内边＋18dp 图标＋10dp 间隙），
             // 胶囊文字左缘仍落在 386 轴线（内容左缘＋46dp）上，不左移。
@@ -289,7 +310,7 @@ fun IntentCapsuleField(
             // 回 16dp，文字右缘不贴胶囊边（应用中心打字态）。
             .padding(
                 start = if (fusedBackground) 18.dp else 48.dp,
-                end = if (showSubmitButton || currentKeywordText != null) 0.dp else 16.dp
+                end = if (showSubmitButton || currentKeywordText != null || trailingContent != null) 4.dp else 16.dp
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -466,6 +487,16 @@ fun IntentCapsuleField(
                     )
                 }
             }
+        }
+        // A 杂志排版：右端槽位（齿轮 morph）——细分隔线＋按钮，贴胶囊右端。
+        if (trailingContent != null) {
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .heightIn(min = 20.dp)
+                    .background(AILauncherColors.current.Divider.copy(alpha = 0.9f))
+            )
+            trailingContent()
         }
     }
 }

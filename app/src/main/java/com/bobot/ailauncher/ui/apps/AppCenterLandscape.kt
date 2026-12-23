@@ -879,7 +879,7 @@ fun AppCenterLandscape(
                 // （此前默认 44dp，modifier 上 56dp 被列宽覆盖、属于死码，
                 // 随之删除）。
                 railHeight = null,
-                railFraction = 0.95f,
+                railFraction = RAIL_FRACTION_LANDSCAPE,
                 letterAlpha = 1f,
                 railWidth = 48.dp,
                 modifier = Modifier
@@ -971,79 +971,46 @@ private fun LandscapeSearchRow(
             value = searchFieldValue,
             onValueChange = onSearchFieldChange,
             onSubmit = onSearchSubmit,
-            // 425（Bob 2026-11-04，参考视频）：里侧清空去掉，挪到外面齿轮位（同竖屏）
             showClearButton = false,
             showSubmitButton = false,
-            // 428 滚动关键字（同竖屏）：文案审计第 2 批——应用中心
-            // 不轮换关键字（showKeywords = false，空闲时只显示静态占位）。
             keywordSubmitCallsOnSubmit = false,
             showKeywords = false,
             fusedBackground = true,
             onFocusChanged = onSearchFocusChanged,
-            // 悬浮搜索直达输入态（Bob 2026-11-24）：requestFocusOnMount
-            // 是组件自带的口子（按 prop 本身 key 的 LaunchedEffect，
-            // 翻 true 就发聚焦请求，键盘随聚焦弹起）；这里只接悬浮
-            // 搜索钮的一次性请求位，平时 false，点搜索栏本身的行为不动。
             requestFocusOnMount = requestFocusOnMount,
             modifier = Modifier
                 .weight(1f)
                 .widthIn(max = 440.dp)
-                .onGloballyPositioned { onSearchPositioned(it.boundsInRoot()) }
-        )
-        // Bob 2026-11-22：搜的时候 X 离胶囊太远——右边空档收到 8dp，
-        // X 贴到胶囊右边；不搜时空档恢复 weight，齿轮还在最右不动。
-        // 425 的“位置不动”是旧口径，本次改位置是 Bob 亲口定的。
-        // 426 行为不动：X 点按仍是有字清空／没字退焦，按钮仍不可聚焦，
-        // bounds 回传保留（onGloballyPositioned 随移动重报）。
-        if (searchFocused || searchFieldValue.text.isNotEmpty()) {
-            Spacer(modifier = Modifier.width(8.dp))
-        } else {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-        // 425（Bob 2026-11-04，参考视频）：齿轮位 morph（同竖屏）——失焦设置齿轮原样，
-        // 聚焦（输入态）变清空；只换图标＋动作＋文案，圆盘／尺寸／testTag 一律不动。
-        // 位置：搜时 X 贴胶囊右边（Bob 2026-11-22，见上），不搜时齿轮回最右。
-        // 点 X：有字清空（留输入态，X 还在）、没字退焦（键盘收起，自动变回齿轮）。
-        // 429：触发改成“聚焦 或 有字”（同竖屏）。
-        // 设置齿轮（Bob：横屏时竖屏的齿轮拿掉，放这里）
-        // F2：与竖屏同一 IconButton + testTag 锚点——此前是裸 Icon
-        // 无锚点，冒烟 §21 到达校验与布局几何断言在横屏测不到本节点、
-        // 触控面也只有约 28dp（竖屏为 48dp IconButton）
-        // 426（Bob 2026-11-04 点 X 回设置页）：按钮不可聚焦＋记 bounds 回传
-        // （同竖屏：点 X 不抢输入框焦点、按钮位不算点外面；圆盘／位置／
-        // 尺寸／testTag 一律不动，只加这两项）
-        IconButton(
-            onClick = onMorphClick,
-            modifier = Modifier.testTag("appcenter_settings")
-                .focusProperties { canFocus = false }
-                .onGloballyPositioned { onMorphButtonPositioned(it.boundsInRoot()) }
-        ) {
-            // Bob 2026-11-03 原型样式：齿轮坐浅色圆盘（原型同款）；
-            // 触控框仍是 IconButton 48dp，圆盘 40dp 只改视觉
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(AILauncherColors.current.Title.copy(alpha = 0.08f)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (searchFocused || searchFieldValue.text.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "清空",
-                        tint = AILauncherColors.current.Title,
-                        modifier = Modifier.size(20.dp)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.Settings,
-                        contentDescription = "设置",
-                        tint = AILauncherColors.current.Hint.copy(alpha = 0.6f),
-                        modifier = Modifier.size(20.dp)
-                    )
+                .onGloballyPositioned { onSearchPositioned(it.boundsInRoot()) },
+            // A 杂志排版：齿轮 morph 并入胶囊右端（与竖屏同位同触控框）；
+            // 胶囊材质（半透暖白＋细描边＋聚焦金边）随 fusedBackground 跟随。
+            // 426 不可聚焦＋bounds 排除保留。
+            trailingContent = {
+                IconButton(
+                    onClick = onMorphClick,
+                    modifier = Modifier.testTag("appcenter_settings")
+                        .focusProperties { canFocus = false }
+                        .onGloballyPositioned { onMorphButtonPositioned(it.boundsInRoot()) }
+                ) {
+                    if (searchFocused || searchFieldValue.text.isNotEmpty()) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "清空",
+                            tint = AILauncherColors.current.Title,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = "设置",
+                            tint = AILauncherColors.current.Hint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
-        }
+        )
+        Spacer(modifier = Modifier.weight(1f))
     }
 }
 

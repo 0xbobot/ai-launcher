@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -80,6 +82,8 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -110,6 +114,7 @@ import com.bobot.ailauncher.ui.theme.PetMotion
 import com.bobot.ailauncher.ui.theme.confirmHaptic
 import com.bobot.ailauncher.ui.theme.tickHaptic
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -125,6 +130,127 @@ import kotlin.math.roundToInt
 
 /** 组标记幽灵透明度（3.2）：收藏 ★／隐藏 👁／锁占位与吸顶悬停同值，一套导航只用一种音量。 */
 internal const val AppCenterGhostMarkerAlpha = 0.35f
+
+/**
+ * A 杂志排版（Bob 2026-12-23 选 A＋动效＋rail 人体工学）几何口径，
+ * 纯常量供单测锁：行高 56（图标 40＋上下 8）、图标左轴 52
+ * （段 padding start 36＋行内 16）、组标行 36、组标左轴 24 与
+ * 搜索胶囊左缘对齐、金线 16、行右缩进 56 避 rail（48 宽＋8 呼吸）。
+ */
+internal const val AppCenterRowHeightDp = 56
+internal const val AppCenterRowIconDp = 40
+internal const val AppCenterRowStartDp = 36
+internal const val AppCenterRowEndDp = 56
+internal const val AppCenterIconAxisDp = AppCenterRowStartDp + 16
+internal const val AppCenterGroupHeaderHeightDp = 36
+internal const val AppCenterGroupLabelStartDp = 24
+internal const val AppCenterGoldLineDp = 16
+
+/** 入场级联：只首屏前 11 项、每项错峰 28ms、260ms 淡入上移 10dp。 */
+internal fun appCenterEntranceDelayMs(order: Int): Long =
+    order.coerceIn(0, 10) * 28L
+
+/**
+ * 组标行（A 杂志排版）：15sp 衬线标签/16dp 线性图标＋16dp 金线＋
+ * 细分隔线，未读/星标/字母/折叠/隐藏同一套语言。吸顶 overlay 复用
+ * 同组件（stuck=true 时金线 0→16dp 生长 240ms、底色半透暖白盖住
+ * 滚过的行）；列表内金线静止全长，不抢戏。
+ */
+@Composable
+internal fun AppCenterGroupHeader(
+    label: String? = null,
+    icon: ImageVector? = null,
+    trailing: String? = null,
+    stuck: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val goldWidth by animateFloatAsState(
+        targetValue = AppCenterGoldLineDp.toFloat(),
+        animationSpec = tween(if (stuck) 240 else 0, easing = FastOutSlowInEasing),
+        label = "groupGoldLine"
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(AppCenterGroupHeaderHeightDp.dp)
+            .then(
+                if (stuck) Modifier.background(
+                    AILauncherColors.current.Background.copy(alpha = 0.94f)
+                ) else Modifier
+            )
+            .padding(
+                start = AppCenterGroupLabelStartDp.dp,
+                end = AppCenterRowEndDp.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = AILauncherColors.current.Title.copy(alpha = 0.72f),
+                modifier = Modifier.size(16.dp).semantics { invisibleToUser() }
+            )
+        } else if (label != null) {
+            Text(
+                text = label,
+                fontFamily = FontFamily.Serif,
+                fontSize = AILauncherType.Body.fontSize,
+                lineHeight = AILauncherType.Body.lineHeight,
+                fontWeight = FontWeight.SemiBold,
+                color = AILauncherColors.current.Title.copy(alpha = 0.72f),
+                maxLines = 1
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .width(goldWidth.dp)
+                .height(2.dp)
+                .background(AILauncherColors.current.Accent)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(AILauncherColors.current.Divider.copy(alpha = 0.9f))
+        )
+        if (trailing != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = trailing,
+                fontSize = AILauncherType.Caption.fontSize,
+                color = AILauncherColors.current.Hint
+            )
+        }
+    }
+}
+
+/**
+ * 入场级联修饰符：enabled 只在应用中心打开后约 750ms 内为真
+ * （调用点状态），首屏行依次淡入上移；之后滚到的行不播，
+ * 减动态时调用点直接传 false。只动透明度与 10dp 位移，无过冲。
+ */
+@Composable
+internal fun Modifier.appCenterEntrance(order: Int, enabled: Boolean): Modifier {
+    if (!enabled) return this
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(appCenterEntranceDelayMs(order))
+        shown = true
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "acEntrance"
+    )
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return this.graphicsLayer {
+        alpha = progress
+        translationY = (1f - progress) * with(density) { 10.dp.toPx() }
+    }
+}
 
 /** 一键隐藏按钮文案（3.1）：「藏起 N 个不常用的应用」——同一个 N 只说一次。 */
 internal fun hideInactiveButtonText(inactiveCount: Int): String =
@@ -243,13 +369,12 @@ fun rememberAppCenterStuckState(
             } else {
                 if (hiddenApps.isEmpty()) return@derivedStateOf 0f
                 // v0.41.32：隐藏头已并入第一行，找第一个隐藏 item
-                val firstHiddenKey = if (hiddenUnlocked) "h:${hiddenApps.first().packageName}"
-                    else "hidden-locked"
+                val firstHiddenKey = "gh:hidden"
                 listState.layoutInfo.visibleItemsInfo
                     .firstOrNull { it.key == firstHiddenKey }
                     ?.offset?.toFloat() ?: return@derivedStateOf 0f
             }
-            val pushZonePx = with(density) { 48.dp.toPx() }
+            val pushZonePx = with(density) { (AppCenterGroupHeaderHeightDp + 4).dp.toPx() }
             if (off < pushZonePx) off - pushZonePx else 0f
         }
     }
@@ -268,12 +393,12 @@ fun rememberAppCenterStuckState(
             if (hiddenApps.isEmpty()) return@derivedStateOf false
             val vis = listState.layoutInfo.visibleItemsInfo
             // v0.41.32：隐藏头已并入第一行
-            val firstKey = if (hiddenUnlocked) "h:${hiddenApps.first().packageName}"
-                else "hidden-locked"
+            val firstKey = "gh:hidden"
             val first = vis.firstOrNull { it.key == firstKey }
             val firstGone = first == null || first.offset < 0
             val hiddenVisible = vis.any {
-                it.key == "hidden-locked" ||
+                it.key == "gh:hidden" || it.key == "hidden-locked" ||
+                it.key == "hide-inactive" || it.key == "sp:hidden" ||
                 (it.key is String && (it.key as String).startsWith("h:"))
             }
             firstGone && hiddenVisible
@@ -288,7 +413,7 @@ fun rememberAppCenterStuckState(
             val first = vis.firstOrNull { it.key == "fold-header" }
             val firstGone = first == null || first.offset < 0
             val foldInView = vis.any {
-                it.key == "fold-header" || it.key == "sp:fold" || it.key == "fold-foot" ||
+                it.key == "fold-header" || it.key == "fold-foot" ||
                     (it.key is String && (it.key as String).startsWith("f:"))
             }
             firstGone && foldInView
@@ -302,12 +427,11 @@ fun rememberAppCenterStuckState(
             if (hiddenApps.isEmpty()) return@derivedStateOf 0f
             @Suppress("UNUSED_EXPRESSION")
             listState.firstVisibleItemScrollOffset
-            val firstHiddenKey = if (hiddenUnlocked) "h:${hiddenApps.first().packageName}"
-                else "hidden-locked"
+            val firstHiddenKey = "gh:hidden"
             val off = listState.layoutInfo.visibleItemsInfo
                 .firstOrNull { it.key == firstHiddenKey }
                 ?.offset?.toFloat() ?: return@derivedStateOf 0f
-            val pushZonePx = with(density) { 48.dp.toPx() }
+            val pushZonePx = with(density) { (AppCenterGroupHeaderHeightDp + 4).dp.toPx() }
             if (off < pushZonePx) off - pushZonePx else 0f
         }
     }
@@ -324,11 +448,12 @@ fun rememberAppCenterStuckState(
             if (dockApps.isEmpty()) return@derivedStateOf false
             val vis = listState.layoutInfo.visibleItemsInfo
             // v0.41.32：dock 头已并入第一行
-            val firstKey = "d:${dockApps.first().packageName}"
+            val firstKey = "gh:dock"
             val first = vis.firstOrNull { it.key == firstKey }
             val firstGone = first == null || first.offset < 0
             val dockVisible = vis.any {
-                it.key is String && (it.key as String).startsWith("d:")
+                it.key == "gh:dock" ||
+                (it.key is String && (it.key as String).startsWith("d:"))
             }
             firstGone && dockVisible
         }
@@ -352,7 +477,7 @@ fun rememberAppCenterStuckState(
                 listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == anchor }
                     ?.offset?.toFloat() ?: return@derivedStateOf 0f
             }
-            val pushZonePx = with(density) { 48.dp.toPx() }
+            val pushZonePx = with(density) { (AppCenterGroupHeaderHeightDp + 4).dp.toPx() }
             if (off < pushZonePx) off - pushZonePx else 0f
         }
     }
@@ -400,7 +525,7 @@ fun rememberAppCenterStuckState(
             val first = vis.firstOrNull { it.index == unreadFirstIndex }
             val firstGone = first == null || first.offset < 0
             val unreadInView = vis.any {
-                it.key == "sp:unread" ||
+                it.key == "gh:unread" ||
                     (it.key is String && (it.key as String).startsWith("u:"))
             }
             firstGone && unreadInView
@@ -453,6 +578,10 @@ data class AppCenterRowActions(
     // 文案审计第 2 批：首进 peek 图标的行（按展示顺序前 3 个包名）；用过一次
     // 行动作后调用方传空集，图标撤下。默认空集——不传即无 peek。
     val peekPkgs: Set<String> = emptySet(),
+    // A 杂志排版入场级联开关（打开后约 750ms 内真，之后假；减动态恒假）
+    val entranceEnabled: Boolean = false,
+    // 未读新到高亮包名（调用点算差集，约 1.2s 后清；行内暖金底衰减）
+    val unreadHighlightPkgs: Set<String> = emptySet(),
 )
 
 /**
@@ -514,48 +643,11 @@ fun AppCenterHeaderSection(
             )
         }
     ) {
-        // v0.68.66（Bob）：横屏时顶栏+搜索全由 AppCenterLandscape 提供，这里只留竖屏
-        // Bob 2026-11-03：编辑态不再换版面——刊头常驻（键盘弹出也不隐藏）；
-        // 顶栏左轴 28→20dp，与搜索行统一 20/12dp 口径
-        if (!isLandscapeAc) {
-        // v0.68.44（Bob）：杂志刊头
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 16.dp, top = 8.dp)
-        ) {
-            Text(
-                text = "全部应用",
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = AILauncherType.Display.fontSize,
-                letterSpacing = 2.sp,
-                color = AILauncherColors.current.Title
-            )
-            // Stageshow 应用中心优化 3.5：计数只在搜索态出现——默认态刊头只有
-            // 「全部应用」一行；打字后计数回来。catalog 为空是加载态弱提示，
-            // 不是计数，保留。
-            if (catalog == null) {
-                Text(
-                    // 应用中心升级：catalog 为空时不显示"0 款"空列表，改弱提示
-                    text = "正在帮你找应用…",
-                    fontSize = AILauncherType.Caption.fontSize,
-                    color = AILauncherColors.current.Hint,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            } else if (shouldShowAppCenterCount(query)) {
-                Text(
-                    // Bob 2026-11-03：数字跟当前列表走——搜索态显示过滤后条数
-                    // 反馈闭环：LLM 重试出结果后，当前列表是 displayResults。
-                    text = appCenterCountText(displayResults?.size ?: azApps.size),
-                    fontSize = AILauncherType.Caption.fontSize,
-                    color = AILauncherColors.current.Hint,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
-        }
-        }  // else 竖屏刊头结束
-        // 本搜索区仅竖屏组合；横屏由 AppCenterLandscape 组合（F2 起同一胶囊契约）
+        // A 杂志排版（Bob 2026-12-23）：删「全部应用」标题，搜索上移为
+        // 唯一顶栏——页面是什么靠搜索＋组标＋rail 表达，不靠标题字。
+        // 搜索计数新落点：搜索结果段首行组标式计数（见搜索结果段），
+        // 加载弱提示在列表 catalog-loading 项，顶栏不再跳高。
+        // 顶栏下滑/右滑手势迁到搜索行保留（外层 Column 下滑、本行右滑）。
         if (!isLandscapeAc) {
         Row(
             modifier = Modifier
@@ -582,82 +674,53 @@ fun AppCenterHeaderSection(
                 },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // R2 UI（2026-10-21 新规格）：原搜索框删除，换成与首页同一个意图胶囊组件——
-            // 一个入口两层响应：打字走本地层过滤网格（状态层 query/searchResults 不变）。
-            // 意图清理（Bob 2026-11-08 23:38）：胶囊提交（键盘 Done）只收键盘，
-            // 不再问大模型（原 onAskQizai 已删）。
             IntentCapsuleField(
                 value = queryField,
                 onValueChange = onQueryFieldChange,
                 onSubmit = onCapsuleSubmit,
-                // 425（Bob 2026-11-04，参考视频）：里侧清空去掉，挪到外面齿轮位——
-                // 聚焦变 X、失焦回齿轮，全程只剩外面这一个清空（见下齿轮 morph）。
                 showClearButton = false,
                 showSubmitButton = false,
-                // 428 滚动关键字：文案审计第 2 批——应用中心不轮换关键字
-                // （showKeywords = false，空闲时只显示静态占位）。
                 keywordSubmitCallsOnSubmit = false,
                 showKeywords = false,
                 fusedBackground = true,
-                // v0.68.93：焦点外报 + 范围捕获（根 Box 点外部观察者用）
                 onFocusChanged = { onIntentFocusedChange(it) },
                 modifier = Modifier.weight(1f)
-                    .onGloballyPositioned { onIntentBoundsChange(it.boundsInRoot()) }
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            // 425（Bob 2026-11-04，参考视频）：齿轮位 morph——失焦是设置齿轮原样，
-            // 聚焦（输入态）就地变清空；只换图标＋动作＋文案，圆盘／位置／尺寸／testTag 一律不动。
-            // 点 X：有字清空（留输入态，X 还在）、没字退焦（键盘收起，自动变回齿轮）；
-            // 429（Bob 2026-11-05：箭头填入后失焦有字）：触发改成“聚焦 或 有字”就变 ✕，
-            // 没字且失焦才回齿轮——填入后不用聚焦也能看到 ✕、一点就清空。
-            // 返回／点外面／点完成／点开应用都会失焦，变回齿轮不用每个出口单独处理。
-            // v0.41.9（Bob 选 B）：设置齿轮缩小弱化，仍在右上
-            // 426（Bob 2026-11-04 点 X 回设置页）：按钮不可聚焦＋记 bounds——
-            // 点 X 时焦点不能从输入框被抢走（否则 morph 先变回齿轮、点击读到
-            // false 走设置），且按钮位要从点外面清焦里排除（见根 Box 观察者）。
-            // 圆盘／位置／尺寸／testTag 一律不动，只加这两项。
-            IconButton(
-                onClick = {
-                    // 429：有字点 ✕ 只清空文本（不进设置页、不强制聚焦）；没字且聚焦时
-                    // 点 ✕ 退焦（回齿轮）；没字且失焦时点齿轮进设置（不变）。
-                    if (query.isNotEmpty()) onQueryFieldChange(TextFieldValue(""))
-                    else if (intentFocused) focusManager.clearFocus()
-                    else onOpenSettings()
-                },
-                // 体检批D ⑥：冒烟语义定位锚点（应用中心设置齿轮）
-                modifier = Modifier.testTag("appcenter_settings")
-                    .focusProperties { canFocus = false }
-                    .onGloballyPositioned { onMorphButtonBoundsChange(it.boundsInRoot()) }
-            ) {
-                // Bob 2026-11-03 原型样式：齿轮坐浅色圆盘（原型同款）；
-                // 触控框仍是 IconButton 48dp，圆盘 40dp 只改视觉
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(AILauncherColors.current.Title.copy(alpha = 0.08f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (intentFocused || query.isNotEmpty()) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = "清空",
-                            tint = AILauncherColors.current.Title,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        Icon(
-                            Icons.Filled.Settings,
-                            contentDescription = "设置",
-                            tint = AILauncherColors.current.Hint.copy(alpha = 0.6f),
-                            modifier = Modifier.size(20.dp)
-                        )
+                    .onGloballyPositioned { onIntentBoundsChange(it.boundsInRoot()) },
+                // 齿轮 morph 并入胶囊右端（A 方案）：失焦齿轮、聚焦/有字变
+                // 清空 X，同位同触控框 48dp；426 不可聚焦＋bounds 排除保留，
+                // 点 X 不抢焦点、不算点外面。圆盘去掉，图标直接坐胶囊内。
+                trailingContent = {
+                    IconButton(
+                        onClick = {
+                            if (query.isNotEmpty()) onQueryFieldChange(TextFieldValue(""))
+                            else if (intentFocused) focusManager.clearFocus()
+                            else onOpenSettings()
+                        },
+                        modifier = Modifier.testTag("appcenter_settings")
+                            .focusProperties { canFocus = false }
+                            .onGloballyPositioned { onMorphButtonBoundsChange(it.boundsInRoot()) }
+                    ) {
+                        if (intentFocused || query.isNotEmpty()) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "清空",
+                                tint = AILauncherColors.current.Title,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            Icon(
+                                Icons.Filled.Settings,
+                                contentDescription = "设置",
+                                tint = AILauncherColors.current.Hint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
-            }
+            )
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        }  // if (!isLandscapeAc) 搜索区结束（v0.68.72 新增，R2 改同组件）
+        Spacer(modifier = Modifier.height(8.dp))
+        }  // if (!isLandscapeAc) 搜索区结束
     }  // Header Column 闭合
 }
 
@@ -723,6 +786,14 @@ fun LazyListScope.AppCenterSearchResultsSection(
             }
         }
     } else {
+        // 搜索计数新落点（A 杂志排版删标题后）：结果段首行组标式计数，
+        // 与组标同一套语言；计数只在搜索态出现口径不变。
+        item(key = "search-count") {
+            AppCenterGroupHeader(
+                label = appCenterCountText(results.size),
+                modifier = Modifier.appCenterEntrance(0, actions.entranceEnabled)
+            )
+        }
         items(results, key = { "s:${it.packageName}" }) { app ->
             // v0.68.53（Bob）：生长式——长按行直接在下方展开快捷卡，
             // 同一张圆角卡（20.dp），不重复图标标题，像从行里长出来
@@ -730,7 +801,7 @@ fun LazyListScope.AppCenterSearchResultsSection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 72.dp, end = 64.dp)
+                    .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(
                         if (isPopupExpanded) AILauncherColors.current.Card
@@ -832,7 +903,13 @@ fun LazyListScope.AppCenterDockSection(
     // v0.41.31（Bob）：Dock 分区——A 之前，像隐藏分区一样；
     // 为空时不显示；幽灵 ★ 头（与隐藏头眼图标样式一致）
     if (dockApps.isNotEmpty()) {
-        // v0.41.32（Bob）：幽灵 ★ 与第一行同行（像字母那样），不单独占行
+        // A 杂志排版：星标组标行（替代原组间 spacer，段占位不变）
+        item(key = "gh:dock") {
+            AppCenterGroupHeader(
+                icon = Icons.Filled.Star,
+                modifier = Modifier.appCenterEntrance(0, actions.entranceEnabled)
+            )
+        }
         itemsIndexed(dockOrder, key = { _, app -> "d:${app.packageName}" }) { index, app ->
             // v0.56.1（Bob）：手柄若因重组被重建、正在拖，保存顺序（防手势取消丢保存）
             // 463 拆分回归：onDispose 读的是段参数快照（建 effect 时的旧值，恒为
@@ -852,32 +929,16 @@ fun LazyListScope.AppCenterDockSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .appCenterEntrance(index + 1, actions.entranceEnabled)
                     .zIndex(if (isDockDragging) 1f else 0f)
                     .offset { IntOffset(0, if (isDockDragging) dockDragOffsetY.roundToInt() else 0) }
             ) {
-                // v0.55.3（Bob）：幽灵常驻（alpha=0 占位），避免 index 变化时子项增减
-                // 导致拖动手柄的 pointerInput 重建、手势取消、顺序没保存
-                // 2026-11-14（Bob 长按微信 bug）：幽灵 ★ 锚到行上（TopStart +
-                // top 12dp：紧凑行 60dp、星 36dp，(60-36)/2=12dp）——此前
-                // CenterStart 是整项 Box 的垂直中点，行下展开快捷面板后项变
-                // 高，★ 就漂到面板旁、没贴着任何行。
-                Icon(
-                    imageVector = Icons.Filled.Star,
-                    // 体检批D ⑨：幽灵占位（alpha 0/0.35 纯视觉）标装饰语义
-                    contentDescription = null,
-                    tint = AILauncherColors.current.Title.copy(alpha = if (index == 0) AppCenterGhostMarkerAlpha else 0f),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 24.dp, top = 12.dp)
-                        .size(36.dp)
-                        .semantics { invisibleToUser() }
-                )
                 // v0.68.53（Bob）：生长式
                 val isPopupExpandedX = actions.popupApp?.packageName == app.packageName
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 72.dp, end = 64.dp)
+                        .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(
                             if (isPopupExpandedX) AILauncherColors.current.Card
@@ -947,7 +1008,7 @@ fun LazyListScope.AppCenterDockSection(
                     tint = AILauncherColors.current.Hint,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(end = 88.dp, top = 21.dp)
+                        .padding(end = 64.dp, top = 19.dp)
                         .size(18.dp)
                         .pointerInput(app.packageName) {
                             // 463 拆分回归：段函数接的是 dockDragOffsetY 快照
@@ -991,7 +1052,7 @@ fun LazyListScope.AppCenterDockSection(
                                     // v0.55.2：步进 = 行 60dp + 4dp 间距 = 64dp
                                     // （Bob 2026-11-03：一屏 8 个；旧 56dp 是 52dp 行时代的数，已作废）
                                     val rowH = with(density) {
-                                        64.dp.toPx()
+                                        (AppCenterRowHeightDp + 4).dp.toPx()
                                     }
                                     val curIdx = dockOrder.indexOfFirst {
                                         it.packageName == app.packageName
@@ -1010,7 +1071,7 @@ fun LazyListScope.AppCenterDockSection(
                 )
             }
         }
-        item(key = "sp:dock") { Spacer(modifier = Modifier.height(16.dp)) }
+
     }
 
 }
@@ -1032,6 +1093,7 @@ fun LazyListScope.AppCenterUnreadSection(
     unreadVisible: Boolean,
     stuckUnread: Boolean,
     actions: AppCenterRowActions,
+    entranceBase: Int = 0,
 ) {
     // 未读组（Bob 2026-11-07 晚）：A 组之前最优先；始终展开、不折叠；
     // 464 起组头已删（Bob 2026-11-08 18:37：“未读 · N 个”没那么重要，
@@ -1041,22 +1103,19 @@ fun LazyListScope.AppCenterUnreadSection(
     // N==0 时整组不出现，列表仍从 A 开始。搜索态不走这里（搜索
     // 结果分支在上），取消搜索后落点见 LaunchedEffect(searching)。
     if (unreadVisible) {
+        // A 杂志排版：未读组标行（信封＋金线＋分隔＋计数，替代组间 spacer）
+        item(key = "gh:unread") {
+            AppCenterGroupHeader(
+                icon = Icons.Filled.MailOutline,
+                trailing = unreadApps.size.toString(),
+                modifier = Modifier.appCenterEntrance(entranceBase, actions.entranceEnabled)
+            )
+        }
         itemsIndexed(unreadApps, key = { _, app -> "u:${app.packageName}" }) { index, app ->
-            Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
-                // 幽灵信封（Bob 2026-11-08）：未读组首行左边大号淡色信封，
-                // 与字母组幽灵字母同一样式（32dp、Title 色 35% 透明）、同位置
-                // （居左、start 24dp）；首行刚开始滚出即隐藏（stuckUnread，
-                // 464 起锚在首行，不再有吸顶“未读”标题可交接）。
-                // 信封是未读组在 rail 里的符号，两处同一符号保持一致。
-                if (index == 0 && !stuckUnread) {
-                    UnreadGlyph(
-                        color = AILauncherColors.current.Title.copy(alpha = 0.35f),
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 24.dp)
-                            .size(32.dp)
-                    )
-                }
+            Box(
+                modifier = Modifier.fillMaxWidth().clipToBounds()
+                    .appCenterEntrance(entranceBase + index + 1, actions.entranceEnabled)
+            ) {
                 // 左滑清理（Bob 2026-11-08）：有在用通知的行可左滑取消通知；
                 // 无在用通知的行（短信库口径、飞书无通知）不启用左滑。
                 // 行内滑动浮层（★/眼睛）关掉，避免两套横滑抢事件。
@@ -1066,14 +1125,21 @@ fun LazyListScope.AppCenterUnreadSection(
                 // 蒙层继承缩进、只盖行内容（与 AppRow 蒙层同宽）。
                 // padding 的单一来源仍是这里的 Column，蒙层跟着它走。
                 val isPopupExpandedX = actions.popupApp?.packageName == app.packageName
+                // 未读新到高亮衰减：新包名进组时暖金底 0.55→0 约 900ms，
+                // 只动这一行底色；调用点约 1.2s 后清差集，动画随之落定。
+                val highlightAlpha by animateFloatAsState(
+                    targetValue = if (app.packageName in actions.unreadHighlightPkgs) 0.55f else 0f,
+                    animationSpec = tween(900, easing = FastOutSlowInEasing),
+                    label = "unreadHighlight"
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 72.dp, end = 64.dp)
+                        .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(
                             if (isPopupExpandedX) AILauncherColors.current.Card
-                            else Color.Transparent
+                            else AILauncherColors.current.AccentSoft.copy(alpha = highlightAlpha)
                         )
                 ) {
                     ClearableUnreadRow(
@@ -1150,7 +1216,7 @@ fun LazyListScope.AppCenterUnreadSection(
                 }
             }
         }
-        item(key = "sp:unread") { Spacer(modifier = Modifier.height(16.dp)) }
+
     }
 }
 
@@ -1164,42 +1230,34 @@ fun LazyListScope.AppCenterLetterGroupsSection(
     stuckLetter: Char?,
     isLandscapeAc: Boolean,
     actions: AppCenterRowActions,
+    entranceBase: Int = 0,
 ) {
+    var entranceOrder = entranceBase
     azGroups.forEach { (letter, apps) ->
+        val headerOrder = entranceOrder
+        entranceOrder += apps.size + 1
+        // A 杂志排版：字母组标行（15sp 衬线＋金线＋分隔，替代组间 spacer，
+        // 段占位与锚点数不变，锚点指向组标行）
+        item(key = "gh:$letter") {
+            AppCenterGroupHeader(
+                label = letter.toString(),
+                modifier = Modifier.appCenterEntrance(headerOrder, actions.entranceEnabled)
+            )
+        }
         itemsIndexed(apps, key = { _, app -> "a:${app.packageName}" }) { index, app ->
             // v0.41.7：行级 padding（列表不再统一 padding）
             // 应用中心升级：行 Box 加 clipToBounds——字体缩放下幽灵
             // 字母不侵入上下行（字号不动）
-            Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
-                // v0.68.61：横屏隐藏幽灵字母（省竖向空间，不乱）
-                // Bob 2026-11-03：编辑态不再隐藏幽灵字母；透明度
-                // 0.20 → 0.35（Bob 定稿④：可以动、效果优先）
-                // 429（Bob 2026-11-05 晚：427 接管提前＋淡入后留了同字母重影，
-                // 悬停 overlay 与行内字母同时显示 A+A）——行内字母只在 overlay
-                // 没显示本组时才画（接管期间只留 overlay 一个）；行完全滚回
-                // 视口（stuckLetter==null）时行内字母再出现。顶走过渡（overlay
-                // 的 A 被下一组 B 行顶上去、A 与 B 短暂同现）是标准吸顶、保留。
-                if (index == 0 && !isLandscapeAc && stuckLetter != letter) {
-                    Text(
-                        text = letter.toString(),
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 40.sp,
-                        // Bob 2026-11-03 原型比例：幽灵字母收小（52dp 行内不撑高，
-                        // 大写高约 0.7em，40sp 字形约 28dp）
-                        lineHeight = 40.sp,
-                        // v0.68.44（Bob）：杂志章节感——放大加深
-                        color = AILauncherColors.current.Title.copy(alpha = 0.35f),
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 24.dp)
-                    )
-                }
+            Box(
+                modifier = Modifier.fillMaxWidth().clipToBounds()
+                    .appCenterEntrance(headerOrder + index + 1, actions.entranceEnabled)
+            ) {
                 // v0.68.53（Bob）：生长式
                 val isPopupExpandedX = actions.popupApp?.packageName == app.packageName
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 72.dp, end = 64.dp)
+                        .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(
                             if (isPopupExpandedX) AILauncherColors.current.Card
@@ -1241,7 +1299,7 @@ fun LazyListScope.AppCenterLetterGroupsSection(
             }
             }
         }
-        item(key = "sp:$letter") { Spacer(modifier = Modifier.height(16.dp)) }
+
     }
 }
 
@@ -1266,35 +1324,32 @@ fun LazyListScope.AppCenterFoldSection(
     // 应用行尾箭头，两者不是同一元素）。
     if (foldVisible) {
         item(key = "fold-header") {
-            Row(
+            // A 杂志排版：折叠组头并入组标语言（标签＋金线＋分隔），
+            // 整行 48dp 可点收展，chevron 在分隔线右端。
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 72.dp, end = 64.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .height(48.dp)
                     .clickable {
                         val next = !foldExpandedState
                         onFoldExpandedChange(next)
                         UiPrefs.setFoldExpanded(actions.context, next)
-                    }
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    },
+                contentAlignment = Alignment.CenterStart
             ) {
-                // Stageshow 应用中心优化 3.4：折叠组头用刊头体——与首页卡片标签
-                // 同口径（Caption 小字、4.sp 字距、Title 深灰）。
-                val foldStyle = foldHeaderStyle()
-                Text(
-                    text = foldHeaderText(foldMembers.size),
-                    fontSize = foldStyle.fontSize,
-                    letterSpacing = foldStyle.letterSpacing,
-                    color = AILauncherColors.current.Title,
-                    modifier = Modifier.weight(1f)
+                AppCenterGroupHeader(
+                    label = foldHeaderText(foldMembers.size),
+                    modifier = Modifier.padding(end = 28.dp)
                 )
                 Icon(
                     imageVector = if (foldExpandedState) Icons.Outlined.KeyboardArrowUp
                         else Icons.Outlined.KeyboardArrowDown,
                     contentDescription = if (foldExpandedState) "收起不常用" else "展开不常用",
                     tint = AILauncherColors.current.Hint,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = AppCenterRowEndDp.dp)
+                        .size(20.dp)
                 )
             }
         }
@@ -1306,7 +1361,7 @@ fun LazyListScope.AppCenterFoldSection(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 72.dp, end = 64.dp)
+                            .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(
                                 if (isPopupExpandedX) AILauncherColors.current.Card
@@ -1357,7 +1412,7 @@ fun LazyListScope.AppCenterFoldSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 72.dp, end = 64.dp, top = 8.dp, bottom = 8.dp),
+                        .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = {
@@ -1375,7 +1430,7 @@ fun LazyListScope.AppCenterFoldSection(
                 }
             }
         }
-        item(key = "sp:fold") { Spacer(modifier = Modifier.height(16.dp)) }
+
     }
 }
 
@@ -1397,6 +1452,10 @@ fun LazyListScope.AppCenterHiddenSection(
     // 智能 v3：一键隐藏按钮与隐藏块并列——隐藏为空但 N>0 时也进门
     // （即首次清理时可见）；锁门仍只看 hiddenApps（见下）。
     if (hiddenApps.isNotEmpty() || inactiveTargets.isNotEmpty()) {
+        // A 杂志排版：隐藏组标行（眼图标＋金线＋分隔）
+        item(key = "gh:hidden") {
+            AppCenterGroupHeader(icon = Icons.Filled.VisibilityOff)
+        }
         // v0.41.32（Bob）：幽灵眼与第一行同行，不单独占行
         // 智能 v3：隐藏为空时不画锁占位（否则 N>0 且无隐藏时会冒出
         // “解锁查看”）；锁占位只在确实有隐藏应用时出现。
@@ -1406,21 +1465,10 @@ fun LazyListScope.AppCenterHiddenSection(
             // 与上方应用行视觉统一；点按整行触发面部/指纹解锁。
             item(key = "hidden-locked") {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        // 体检批D ⑨：幽灵占位（alpha 0.35 纯视觉）标装饰语义
-                        contentDescription = null,
-                        tint = AILauncherColors.current.Title.copy(alpha = AppCenterGhostMarkerAlpha),
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 24.dp)
-                            .size(36.dp)
-                            .semantics { invisibleToUser() }
-                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 72.dp, end = 64.dp)
+                            .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { onUnlockHiddenApps() }
                             .padding(horizontal = 16.dp, vertical = 16.dp),
@@ -1457,23 +1505,12 @@ fun LazyListScope.AppCenterHiddenSection(
             // v0.41.32：幽灵眼与第一行同行
             itemsIndexed(hiddenApps, key = { _, app -> "h:${app.packageName}" }) { index, app ->
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    Icon(
-                        imageVector = Icons.Filled.VisibilityOff,
-                        // 体检批D ⑨：幽灵占位（alpha 0/0.35 纯视觉）标装饰语义
-                        contentDescription = null,
-                        tint = AILauncherColors.current.Title.copy(alpha = if (index == 0) AppCenterGhostMarkerAlpha else 0f),
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 24.dp)
-                            .size(36.dp)
-                            .semantics { invisibleToUser() }
-                    )
                     // v0.68.53（Bob）：生长式
                     val isPopupExpandedX = actions.popupApp?.packageName == app.packageName
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 72.dp, end = 64.dp)
+                            .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(
                                 if (isPopupExpandedX) AILauncherColors.current.Card
@@ -1541,7 +1578,7 @@ fun LazyListScope.AppCenterHiddenSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp, top = 8.dp, bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Button(
@@ -1597,67 +1634,39 @@ fun BoxScope.AppCenterStuckOverlays(
     val (
         stuckLetter, stuckPushPx, animatedPushPx, stuckHidden, stuckFold,
         foldPushPx, animatedFoldPushPx, stuckDock, dockPushPx, animatedDockPushPx,
-        stuckLetterAlpha, stuckDockAlpha, stuckHiddenAlpha, stuckFoldAlpha
+        stuckLetterAlpha, stuckDockAlpha, stuckHiddenAlpha, stuckFoldAlpha,
+        stuckUnread
     ) = stuckState
-    // 注：stuckUnread 不在此解构——它只驱动未读首行行内信封的隐藏
-    // （AppCenterUnreadSection），吸顶 overlay 里不再用它。
-    // v0.41.8：悬停幽灵字母——当前组首行刚开始滚出就接管显示（427），
-    // 下一组首行接近时被顶走；外层 clipToBounds 保证不会顶到搜索栏上面（Bob）。
-    // 应用中心升级：透明度跟行内幽灵字母同为 0.35；Bob 2026-11-03 起编辑态不再隐藏
-    val sl = stuckLetter
-    // Bob 2026-11-03：搜索态无分组可指示，悬停字母不显示
-    // （扁平结果无组概念；仅键盘弹出未输入时仍显示）
-    if (!searching) {
-        if (stuckDock) {
-            // v0.41.31：Dock 分区悬停——幽灵 ★（与第一行幽灵一致）
-            Icon(
-                imageVector = Icons.Filled.Star,
-                // 体检批D ⑨：悬停幽灵（纯视觉）标装饰语义
-                contentDescription = null,
-                tint = AILauncherColors.current.Title.copy(alpha = AppCenterGhostMarkerAlpha * stuckDockAlpha),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 24.dp, top = 16.dp)
-                    .size(36.dp)
-                    .semantics { invisibleToUser() }
-                    .offset { IntOffset(0, animatedDockPushPx.roundToInt()) }
+    // A 杂志排版吸顶：组标行整行吸顶（与列表内同一组件），金线生长
+    // 240ms、下一组组标接近时整行被顶走（push 位移既有弹簧）。
+    // 未读段同理吸顶（信封组标），不再无吸顶。
+    if (!searching && !isLandscapeAc) {
+        val stuckModifier = { pushPx: Float, alpha: Float ->
+            Modifier
+                .align(Alignment.TopStart)
+                .graphicsLayer { this.alpha = alpha }
+                .offset { IntOffset(0, pushPx.roundToInt()) }
+        }
+        when {
+            stuckDock -> AppCenterGroupHeader(
+                icon = Icons.Filled.Star, stuck = true,
+                modifier = stuckModifier(animatedDockPushPx, stuckDockAlpha)
             )
-        } else if (stuckHidden) {
-            // 隐藏分组悬停：幽灵眼（与隐藏头里的图标一致）
-            Icon(
-                imageVector = if (hiddenUnlocked) Icons.Filled.VisibilityOff
-                    else Icons.Filled.VisibilityOff,
-                // 体检批D ⑨：悬停幽灵（纯视觉）标装饰语义
-                contentDescription = null,
-                tint = AILauncherColors.current.Title.copy(alpha = AppCenterGhostMarkerAlpha * stuckHiddenAlpha),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 24.dp, top = 16.dp)
-                    .size(36.dp)
-                    .semantics { invisibleToUser() }
+            stuckUnread -> AppCenterGroupHeader(
+                icon = Icons.Filled.MailOutline, stuck = true,
+                modifier = stuckModifier(0f, 1f)
             )
-        } else if (stuckFold) {
-            // 折叠组（419）：折叠段悬停——“不常用”文字（不是字母），
-            // 永远报你在哪一段；Callout 档（14sp）以便 3 字塞进幽灵留白
-            Text(
-                text = "不常用",
-                fontSize = AILauncherType.Callout.fontSize,
-                color = AILauncherColors.current.Title.copy(alpha = 0.35f * stuckFoldAlpha),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 24.dp, top = 16.dp)
-                    .offset { IntOffset(0, animatedFoldPushPx.roundToInt()) }
+            stuckHidden -> AppCenterGroupHeader(
+                icon = Icons.Filled.VisibilityOff, stuck = true,
+                modifier = stuckModifier(0f, stuckHiddenAlpha)
             )
-        } else if (sl != null && !isLandscapeAc) {
-            Text(
-                text = sl.toString(),
-                fontFamily = FontFamily.Serif,
-                fontSize = 40.sp,
-                color = AILauncherColors.current.Title.copy(alpha = 0.35f * stuckLetterAlpha),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 24.dp, top = 16.dp)
-                    .offset { IntOffset(0, animatedPushPx.roundToInt()) }
+            stuckFold -> AppCenterGroupHeader(
+                label = "不常用", stuck = true,
+                modifier = stuckModifier(animatedFoldPushPx, stuckFoldAlpha)
+            )
+            stuckLetter != null -> AppCenterGroupHeader(
+                label = stuckLetter.toString(), stuck = true,
+                modifier = stuckModifier(animatedPushPx, stuckLetterAlpha)
             )
         }
     }
@@ -1863,12 +1872,12 @@ fun BoxScope.AppCenterRailSection(
             // RailLabel token、透明度 1.0，全字母/凝缩按尺寸自适应
             // （railFraction 仍 0.85；高度改跟随列表容器，bottom 72dp 保留）
             railHeight = null,
-            railFraction = 0.85f,
+            railFraction = RAIL_FRACTION_PORTRAIT,
             letterAlpha = 1f,
             railWidth = 48.dp,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(bottom = 72.dp)
+                .padding(bottom = RAIL_BOTTOM_INSET_DP.dp)
         )
         WaveRail(
             items = railItems,
@@ -1880,7 +1889,13 @@ fun BoxScope.AppCenterRailSection(
                 onRailItem(item)
             },
             onRelease = { mirrorIndex = null },
-            modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight()
+            // 人体工学同步：隐形触发区与可见 rail 同占比同底距，
+            // 触摸映射严格对齐（此前整高 0.85、顶边差约 11dp）
+            railFraction = RAIL_FRACTION_PORTRAIT,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(bottom = RAIL_BOTTOM_INSET_DP.dp)
+                .fillMaxHeight()
         )
         // v0.41.20（Bob）：右下角眼睛按钮已删除——隐藏分组在主列表末尾，
         // 直接滚动到底就能看到（未解锁显示锁定占位）。

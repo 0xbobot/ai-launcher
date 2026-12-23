@@ -53,6 +53,8 @@ import com.bobot.ailauncher.data.SmartCardRepository
 import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.ui.apps.DockState
 import com.bobot.ailauncher.ui.apps.AppRail
+import com.bobot.ailauncher.ui.apps.RAIL_FRACTION_LANDSCAPE
+import com.bobot.ailauncher.ui.apps.RAIL_FRACTION_PORTRAIT
 import com.bobot.ailauncher.ui.apps.buildRailItems
 import com.bobot.ailauncher.ui.apps.railLettersFromVisibleApps
 import com.bobot.ailauncher.ui.apps.PullUpDock
@@ -577,7 +579,7 @@ private fun HomeHost(
                 // 同一套构造（见上 homeItems），块高与项目数双相等，行高＝块高
                 // ／项目数随之相等；横屏底距 0dp 与应用中心横屏同锚点。
                 railHeight = pickerRailHeight,
-                railFraction = if (isLandscapePicker) 0.95f else 0.85f,
+                railFraction = if (isLandscapePicker) RAIL_FRACTION_LANDSCAPE else RAIL_FRACTION_PORTRAIT,
                 railWidth = 48.dp,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
