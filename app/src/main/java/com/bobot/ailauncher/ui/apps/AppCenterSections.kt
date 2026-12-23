@@ -19,6 +19,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -68,10 +69,12 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -92,6 +95,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
@@ -150,10 +154,28 @@ internal const val AppCenterGroupHeaderHeightDp = 36
 internal const val AppCenterGroupLabelStartDp = 24
 /** 吸顶图标轨（Bob 2026-12-23 B 同材质连片＋字母入轨）：细行高 34
  * 常驻不变，徽章方块与迷你图标同规格 22dp、间距 6，轨容量
- * 9 格连续流，超量从右端丢弃。 */
+ * 9 格连续流，超量从右端丢弃。轨首格左边缘与下方应用行图标列
+ * 左轴对齐（同为 52dp，Bob 2026-12-23 晚），元素在 28dp 槽内
+ * 居中；槽宽固定不随动画收放（宽度不一致的根源就是旧版槽宽
+ * 随进度 0→28 收放，滚动中各元素常处中间宽度）。 */
 internal const val AppCenterStickyTrailHeightDp = 34
 internal const val AppCenterStickyTrailIconDp = 22
 internal const val AppCenterStickyTrailGapDp = 6
+internal const val AppCenterStickyTrailSlotDp =
+    AppCenterStickyTrailIconDp + AppCenterStickyTrailGapDp
+internal const val AppCenterStickyTrailStartDp = AppCenterIconAxisDp
+
+/** 轨槽位左边缘（相对轨容器）：固定网格，位置只由槽序决定。 */
+internal fun stickyTrailSlotXDp(position: Int): Int =
+    position * AppCenterStickyTrailSlotDp
+
+/**
+ * 轨动画时长（Bob 2026-12-23 晚：动画不要明显、让步垂直滚动、
+ * 不要抢焦）：单步进出 360ms 柔和缓动；一次跳过多个元素
+ * （快速滚动/rail 跳转）直接贴合不逐个演；减动态贴合。
+ */
+internal fun stickyTrailAnimDurationMs(passedDelta: Int, reduceMotion: Boolean): Int =
+    if (reduceMotion || kotlin.math.abs(passedDelta) > 1) 0 else 360
 
 /** 入场级联：只首屏前 11 项、每项错峰 28ms、260ms 淡入上移 10dp。 */
 internal fun appCenterEntranceDelayMs(order: Int): Long =
@@ -264,7 +286,10 @@ internal fun foldHeaderStyle(): FoldHeaderStyle =
  * 插入，旧的逐格挤右，超出 9 格从右端丢弃（不用 +N）；应用
  * 不多时轨里可同时有 A、B、C 几个字母和它们的应用。往下滚
  * 反向：最左边的元素先掉下来放回列表，其余左移补位。行中心
- * 越过切断边即收进轨。图标不可点，只作进度指示。
+ * 越过切断边即收进轨。迷你图标可点开应用、徽章可点跳到该组
+ * （Bob 2026-12-23 晚）。动画降噪：槽宽固定，只动位移与透明度，
+ * 缩放只 0.94→1，单步 360ms 柔和缓动，批量跳过直接贴合，
+ * 余光几乎不察觉，让步给垂直滚动、不抢焦。
  */
 internal enum class AppCenterStickyBadge { Dock, Unread, Letter, Fold, Hidden }
 
@@ -361,36 +386,49 @@ internal fun rememberAppCenterStickyTrail(
     return state
 }
 
-/** 轨内单个槽位：只动自己（缩放＋淡入/退出），宽度随进度收放；
- * 左端插入时槽宽展开把字母与先到的图标逐格推右，往下滚槽宽
- * 收起其余左移补位，平移克制无过冲。首次组合直接贴合目标值，
- * 换组不闪。 */
+/** 轨内单个槽位：固定 28dp 宽、34dp 高（触控用满细行高与槽宽），
+ * 元素 22dp 方形居中。动画只动位移与透明度、缩放 0.94→1，
+ * 不再收放槽宽（旧版槽宽随进度收放，滚动中宽度各异且抢焦）。
+ * 不可见候选槽（待收/刚挤出）透明且不可点。 */
 @Composable
-private fun StickyTrailSlot(visible: Boolean, reduceMotion: Boolean, content: @Composable () -> Unit) {
-    val progress by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = when {
-                reduceMotion -> 0
-                visible -> 180
-                else -> 140
-            },
-            easing = FastOutSlowInEasing
-        ),
-        label = "stickyTrailSlot"
+private fun StickyTrailSlot(
+    position: Int,
+    visible: Boolean,
+    durationMs: Int,
+    clickLabel: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val offsetDp by animateFloatAsState(
+        targetValue = stickyTrailSlotXDp(position).toFloat(),
+        animationSpec = tween(durationMs, easing = FastOutSlowInEasing),
+        label = "stickyTrailOffset"
     )
-    if (progress <= 0f && !visible) return
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMs, easing = FastOutSlowInEasing),
+        label = "stickyTrailAlpha"
+    )
     Box(
         modifier = Modifier
-            .width(((AppCenterStickyTrailIconDp + AppCenterStickyTrailGapDp) * progress).dp)
-            .height(AppCenterStickyTrailIconDp.dp)
-            .clipToBounds(),
-        contentAlignment = Alignment.CenterStart
+            .offset(x = offsetDp.dp)
+            .width(AppCenterStickyTrailSlotDp.dp)
+            .height(AppCenterStickyTrailHeightDp.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = visible,
+                role = Role.Button,
+                onClickLabel = clickLabel,
+                onClick = onClick
+            )
+            .semantics { contentDescription = clickLabel },
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier.graphicsLayer {
-                alpha = progress
-                val scale = 0.6f + 0.4f * progress
+                this.alpha = alpha
+                val scale = 0.94f + 0.06f * alpha
                 scaleX = scale
                 scaleY = scale
             }
@@ -399,9 +437,10 @@ private fun StickyTrailSlot(visible: Boolean, reduceMotion: Boolean, content: @C
 }
 
 /**
- * 常驻细行：容器样式固定（高度 34、透明底贴页面底色、左缘与
- * 搜索胶囊对齐），滚动全程不重建不闪，只更新徽章与图标内容。
- * 搜索态同高显示「共 N 个」、无轨。
+ * 常驻细行：容器样式固定（高度 34、透明底贴页面底色、首格左边缘
+ * 与下方应用行图标列左轴 52dp 对齐），滚动全程不重建不闪，只更新
+ * 徽章与图标内容。搜索态同高显示「共 N 个」、无轨。迷你图标点按
+ * 打开应用，徽章点按跳到该组。
  */
 @Composable
 internal fun AppCenterStickyTrailRow(
@@ -409,20 +448,22 @@ internal fun AppCenterStickyTrailRow(
     searching: Boolean,
     searchCount: Int,
     reduceMotion: Boolean,
+    onLaunchApp: (AppInfo) -> Unit,
+    onJumpToSection: (AppCenterStickySection) -> Unit,
 ) {
-    Row(
+    val passed = trail.passedEntries
+    // 一次跳过多个元素（快速滚动/rail 跳转）贴合不逐个演。
+    var prevPassedCount by remember { mutableIntStateOf(passed.size) }
+    val passedDelta = passed.size - prevPassedCount
+    SideEffect { prevPassedCount = passed.size }
+    val durationMs = stickyTrailAnimDurationMs(passedDelta, reduceMotion)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(AppCenterStickyTrailHeightDp.dp)
-            .padding(start = AppCenterGroupLabelStartDp.dp, end = AppCenterRowEndDp.dp)
-            .semantics {
-                contentDescription = when {
-                    searching -> appCenterCountText(searchCount)
-                    trail == null -> ""
-                    else -> "已滑过 ${trail.passedEntries.count { it.app != null }} 个应用"
-                }
-            },
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = AppCenterStickyTrailStartDp.dp, end = AppCenterRowEndDp.dp)
+            .clipToBounds(),
+        contentAlignment = Alignment.CenterStart
     ) {
         if (searching) {
             Text(
@@ -431,29 +472,50 @@ internal fun AppCenterStickyTrailRow(
                 color = AILauncherColors.current.Hint,
                 maxLines = 1
             )
-            return@Row
+            return@Box
         }
-        // 连续流渲染：可见窗口最近 9 个（最新最左），另带上下各
-        // 一个候选槽（下一个待收在最左、刚被挤出右端的在最右），
-        // 进出都走槽宽收放，其余元素被推右/左移补位，不跳位。
-        val passed = trail.passedEntries
-        val window = stickyTrailWindowIndices(passed.size).toSet()
-        val renderIndices = buildList {
-            if (trail.nextEntry != null) add(passed.size) // 候选：下一个
-            addAll(passed.indices.reversed().filter {
-                it >= passed.size - AppCenterStickyTrailCapacity - 1
-            })
+        // 连续流渲染：可见窗口最近 9 个（最新最左，槽序 0..8），
+        // 另带上下各一个候选槽（下一个待收在槽序 -1、刚被挤出
+        // 右端的在槽序 9，透明不可点），进出只动位移与透明度，
+        // 其余元素平移补位；槽宽恒定，宽度永不变化。
+        val window = stickyTrailWindowIndices(passed.size)
+        val render: List<Pair<Int, Int>> = buildList {
+            if (trail.nextEntry != null) add(passed.size to -1)
+            window.forEachIndexed { position, index -> add(index to position) }
+            val overflow = passed.size - AppCenterStickyTrailCapacity - 1
+            if (overflow >= 0) add(overflow to AppCenterStickyTrailCapacity)
         }
-        for (index in renderIndices) {
+        for ((index, position) in render) {
             val entry = if (index == passed.size) trail.nextEntry!! else passed[index]
+            val app = entry.app
             key(entry.id) {
-                StickyTrailSlot(visible = index in window, reduceMotion = reduceMotion) {
+                StickyTrailSlot(
+                    position = position,
+                    visible = position in 0 until AppCenterStickyTrailCapacity,
+                    durationMs = durationMs,
+                    clickLabel = if (app != null) "打开${app.label}"
+                        else "跳到${stickyBadgeLabel(entry.section)}",
+                    onClick = {
+                        if (app != null) onLaunchApp(app)
+                        else onJumpToSection(entry.section)
+                    }
+                ) {
                     StickyTrailEntryContent(entry)
                 }
             }
         }
     }
 }
+
+/** 徽章无障碍名：字母组读字母，其余读组名。 */
+internal fun stickyBadgeLabel(section: AppCenterStickySection): String =
+    when (section.badge) {
+        AppCenterStickyBadge.Letter -> "${section.letter} 组"
+        AppCenterStickyBadge.Dock -> "常用应用"
+        AppCenterStickyBadge.Unread -> "未读"
+        AppCenterStickyBadge.Fold -> "不常用"
+        AppCenterStickyBadge.Hidden -> "隐藏应用"
+    }
 
 /** 轨元素内容：徽章方块（浅金底深金字/图标）或应用迷你图标，
  * 同规格 22dp 圆角 6；样式固定，换内容不换样式。 */

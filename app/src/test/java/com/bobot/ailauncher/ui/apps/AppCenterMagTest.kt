@@ -142,4 +142,28 @@ class AppCenterMagTest {
         assertTrue(stickyEntryPassed(10, 36f, 10, 19))
         assertEquals(false, stickyEntryPassed(10, 36f, 10, 10))
     }
+
+    @Test
+    fun stickyTrail_fixedSlotWidth_leftAxisAligned() {
+        // 槽宽固定 28（图标 22＋间距 6），位置只由槽序决定，宽度永不收放
+        assertEquals(28, AppCenterStickyTrailSlotDp)
+        assertEquals(0, stickyTrailSlotXDp(0))
+        assertEquals(28, stickyTrailSlotXDp(1))
+        assertEquals(224, stickyTrailSlotXDp(8))
+        assertEquals(-28, stickyTrailSlotXDp(-1))
+        // 首格左边缘与下方应用行图标列左轴重合（52dp）
+        assertEquals(AppCenterIconAxisDp, AppCenterStickyTrailStartDp)
+        assertEquals(52, AppCenterStickyTrailStartDp)
+    }
+
+    @Test
+    fun stickyTrail_animCalm_batchSnaps() {
+        // 单步进出柔和 360ms；批量跳过/减动态直接贴合，不抢焦
+        assertEquals(360, stickyTrailAnimDurationMs(1, false))
+        assertEquals(360, stickyTrailAnimDurationMs(-1, false))
+        assertEquals(360, stickyTrailAnimDurationMs(0, false))
+        assertEquals(0, stickyTrailAnimDurationMs(2, false))
+        assertEquals(0, stickyTrailAnimDurationMs(-5, false))
+        assertEquals(0, stickyTrailAnimDurationMs(1, true))
+    }
 }

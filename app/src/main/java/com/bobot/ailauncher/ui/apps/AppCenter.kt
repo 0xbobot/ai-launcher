@@ -1136,7 +1136,11 @@ fun AppCenterContent(
                 trail = stickyTrail,
                 searching = searching,
                 searchCount = displayResults?.size ?: 0,
-                reduceMotion = reduceMotion
+                reduceMotion = reduceMotion,
+                onLaunchApp = { launchApp(it) },
+                onJumpToSection = { section ->
+                    scope.launch { listState.animateScrollToItem(section.headerIndex) }
+                }
             )
         }
 
