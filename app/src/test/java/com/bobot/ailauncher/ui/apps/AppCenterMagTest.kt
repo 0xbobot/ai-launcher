@@ -294,28 +294,11 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun stickyGradient_stopsFadeMonotonic() {
-        // 顶部消隐遮罩：顶全透（行完全隐去）、底不透（完整可见），
-        // alpha 单调递增；带高约行高一半，消隐够柔不成带
-        val stops = AppCenterStickyGradientStops
-        assertEquals(0f, stops.first().first, 0f)
-        assertEquals(1f, stops.last().first, 0f)
-        assertEquals(0f, stops.first().second, 0f)
-        assertEquals(1f, stops.last().second, 0f)
-        for (i in 1 until stops.size) {
-            assertTrue(stops[i].first > stops[i - 1].first)
-            assertTrue(stops[i].second > stops[i - 1].second)
-        }
-        assertTrue(AppCenterStickyGradientHeightDp in 20..32)
-    }
-
-    @Test
-    fun stickyGradient_maskRectCoversFullListHeight() {
-        // 665 回归：DstIn 矩形只画带高会擦掉带下整列（真机应用全没）。
-        // 矩形必须铺满容器全高，带下渐变钳制 alpha=1。
-        assertEquals(2000f, appCenterTopFadeMaskRectHeightPx(2000f), 0f)
-        assertEquals(28f, appCenterTopFadeMaskRectHeightPx(28f), 0f)
-        assertEquals(1f, AppCenterStickyGradientStops.last().second, 0f)
+    fun listTopPadding_breathingOnly_noMaskBand() {
+        // 665/666 回归：DstIn 消隐遮罩两版真机都把整列应用擦没，
+        // 遮罩机制已整体撤除。列表顶部只留 8dp 呼吸距（659 定），
+        // 不再为遮罩带让出 28dp；首行静止完整可见、滚动硬切。
+        assertEquals(8, AppCenterListTopPaddingDp)
     }
 
     private fun chipCard(

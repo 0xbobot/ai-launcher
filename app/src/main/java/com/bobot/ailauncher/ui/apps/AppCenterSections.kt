@@ -85,11 +85,6 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -179,47 +174,14 @@ internal const val AppCenterStickyTrailSlotDp =
 internal const val AppCenterStickyTrailStartDp = AppCenterIconAxisDp
 
 /**
- * 列表顶部消隐（Bob 2026-12-24 F 定版）：664 同底色渐变带与透壁纸
- * 复合底色差成白色硬带、评「太粗暴」——删带，改列表自身顶部 alpha
- * 消隐遮罩（DstIn）：行滑入轨下透出真实背景，零色差、无带可看；
- * 轨在列表外，置顶可读性不受影响。带高 28dp 约行高一半，alpha
- * smoothstep 形（顶慢、中快、底慢），静止首行在带下完整可见
- * （contentPadding 让出带高）。顶部不再叠上半区大渐变罩。
+ * 列表顶部呼吸距：轨行与首行之间 8dp（659 定）。
+ * 665/666 教训：DstIn alpha 消隐遮罩（Offscreen 图层＋drawWithContent
+ * 全高矩形渐变）在 Bob 真机（nubia）上两版都把整列应用擦没，
+ * 理论上带下 alpha=1 应原样保留、真机不成立——遮罩机制整体撤除，
+ * 列表硬切也比空白强。渐变过渡以后用别的安全办法，不再碰
+ * BlendMode 遮罩盖 LazyColumn。
  */
-internal const val AppCenterStickyGradientHeightDp = 28
-internal val AppCenterStickyGradientStops = listOf(
-    0f to 0f,
-    0.45f to 0.35f,
-    0.8f to 0.8f,
-    1f to 1f,
-)
-
-/**
- * DstIn 遮罩矩形高：必须铺满列表全高。665 教训：矩形只画带高
- * 28dp 时，带外源 alpha 为 0，DstIn 把带下整列应用全擦掉
- * （真机列表空白）。渐变 endY=带高，带下钳制末色 alpha=1 原样保留。
- */
-internal fun appCenterTopFadeMaskRectHeightPx(containerHeightPx: Float): Float =
-    containerHeightPx
-
-/** 列表顶部 alpha 消隐遮罩：带内渐隐，带下 alpha=1 原样。 */
-internal fun Modifier.appCenterTopFadeMask(): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        val bandPx = AppCenterStickyGradientHeightDp.dp.toPx()
-        drawRect(
-            brush = Brush.verticalGradient(
-                colorStops = AppCenterStickyGradientStops
-                    .map { (fraction, alpha) -> fraction to Color.Black.copy(alpha = alpha) }
-                    .toTypedArray(),
-                startY = 0f,
-                endY = bandPx,
-            ),
-            size = Size(size.width, appCenterTopFadeMaskRectHeightPx(size.height)),
-            blendMode = BlendMode.DstIn,
-        )
-    }
+internal const val AppCenterListTopPaddingDp = 8
 
 /** 轨槽位左边缘（相对轨容器）：固定网格，位置只由槽序决定。 */
 internal fun stickyTrailSlotXDp(position: Int): Int =

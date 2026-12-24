@@ -1251,7 +1251,6 @@ fun AppCenterContent(
                     .fillMaxSize()
                     // 应用中心升级：composing 期间结果区降透明度至 0.6（Bob 定稿③）
                     .graphicsLayer { alpha = if (composingDim) 0.6f else 1f }
-                    .appCenterTopFadeMask()
                     // 手指按下观察（不消费）：按下即停未读预览横向滚动
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
@@ -1268,7 +1267,7 @@ fun AppCenterContent(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 // v0.40.0：底部留出手势条高度，避免末行被手势条盖住
                 contentPadding = PaddingValues(
-                    top = AppCenterStickyGradientHeightDp.dp,
+                    top = AppCenterListTopPaddingDp.dp,
                     bottom = appCenterBottomBarPaddingDp(chips.size, chipsVisible).dp
                 )
             ) {
