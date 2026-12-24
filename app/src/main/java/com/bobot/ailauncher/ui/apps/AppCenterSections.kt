@@ -167,6 +167,23 @@ internal const val AppCenterStickyTrailSlotDp =
     AppCenterStickyTrailIconDp + AppCenterStickyTrailGapDp
 internal const val AppCenterStickyTrailStartDp = AppCenterIconAxisDp
 
+/**
+ * 列表与吸顶轨渐变过渡带（Bob 2026-12-24：「滚动和金线置顶之间
+ * 要加渐变过渡效果，需要的话置顶可以加高一些」）：列表顶部叠一层
+ * 同底色渐变带，行滑入时柔和消隐、不再在轨下沿硬切断；置顶区
+ * 随之加高（列表顶部 contentPadding 让出带高，静止首行在带下
+ * 完整可见，不被盖）。带高 36dp 约行高 2/3：行进入带内是连续
+ * 消隐过程、顶端近实底完全隐去，不是半截停留（641 渐隐半露
+ * 教训：渐变只盖滚动中的行、静止行不进带）。alpha 曲线顶
+ * 0.94→中 0.55→底 0，单调递减（单测锁）。
+ */
+internal const val AppCenterStickyGradientHeightDp = 36
+internal val AppCenterStickyGradientStops = listOf(
+    0f to 0.94f,
+    0.5f to 0.55f,
+    1f to 0f,
+)
+
 /** 轨槽位左边缘（相对轨容器）：固定网格，位置只由槽序决定。 */
 internal fun stickyTrailSlotXDp(position: Int): Int =
     position * AppCenterStickyTrailSlotDp

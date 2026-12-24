@@ -259,6 +259,53 @@ class AppCenterMagTest {
     }
 
     @Test
+    fun railCenterAnchor_offsetCappedAtQuarterHeight() {
+        // B 中心锚定：聚焦槽向 rail 中心靠拢，偏移封顶 rail 高 25%
+        val h = 496f
+        val cap = h * RAIL_CENTER_ANCHOR_CAP_FRACTION
+        // 聚焦最上槽：想下移近半高，封顶 +25%
+        assertEquals(cap, railCenterAnchorOffsetPx(0, 29, h), 0.01f)
+        // 聚焦最下槽：封顶 -25%
+        assertEquals(-cap, railCenterAnchorOffsetPx(28, 29, h), 0.01f)
+        // 聚焦正中槽：偏移约 0
+        assertEquals(0f, railCenterAnchorOffsetPx(14, 29, h), 0.01f)
+        // 中间区域未触封顶：偏移 = 中心 - 聚焦槽中心
+        val slotH = h / 29
+        assertEquals(
+            h / 2f - 10.5f * slotH,
+            railCenterAnchorOffsetPx(10, 29, h), 0.01f
+        )
+        // 松手/无效输入归零
+        assertEquals(0f, railCenterAnchorOffsetPx(-1, 29, h), 0f)
+        assertEquals(0f, railCenterAnchorOffsetPx(3, 0, h), 0f)
+        assertEquals(0f, railCenterAnchorOffsetPx(3, 29, 0f), 0f)
+        // 任意聚焦槽偏移不超封顶（横屏凝缩槽数同理）
+        for (slotCount in listOf(11, 29, 32)) {
+            for (slot in 0 until slotCount) {
+                val offset = railCenterAnchorOffsetPx(slot, slotCount, h)
+                assertTrue(offset in -cap..cap)
+            }
+        }
+    }
+
+    @Test
+    fun stickyGradient_stopsFadeMonotonic() {
+        // 渐变过渡带：顶近实底、底全透，alpha 单调递减，
+        // 行滑入连续消隐不半截停留
+        val stops = AppCenterStickyGradientStops
+        assertEquals(0f, stops.first().first, 0f)
+        assertEquals(1f, stops.last().first, 0f)
+        assertTrue(stops.first().second >= 0.9f)
+        assertEquals(0f, stops.last().second, 0f)
+        for (i in 1 until stops.size) {
+            assertTrue(stops[i].first > stops[i - 1].first)
+            assertTrue(stops[i].second < stops[i - 1].second)
+        }
+        // 带高约行高 2/3：消隐过程完整、置顶加高有限
+        assertTrue(AppCenterStickyGradientHeightDp in 24..48)
+    }
+
+    @Test
     fun stickyBadge_matchesRailFocus() {
         fun entry(badge: AppCenterStickyBadge, letter: Char? = null) =
             AppCenterStickyTrailEntry(

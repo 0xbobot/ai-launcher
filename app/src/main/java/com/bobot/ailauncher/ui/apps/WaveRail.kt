@@ -353,6 +353,29 @@ internal fun railFocusAlpha(slotIndex: Int, focusSlot: Int): Float {
     }
 }
 
+/**
+ * 中心锚定偏移（Bob 2026-12-24「继续做 B」，结合自有设计不照抄
+ * 参考）：scrub 时字母列整体垂直偏移向 rail 中心靠拢，聚焦槽
+ * 尽量落到中间区域（与居中气泡同高），但偏移封顶 rail 高
+ * [RAIL_CENTER_ANCHOR_CAP_FRACTION]（25%）——不完全居中、整列
+ * 不大平移，手指与字母的对应关系不断开。聚焦在上半列下移、
+ * 下半列上移；松手（[focusSlot] < 0）偏移归零回位。触摸映射
+ * 不随偏移走（仍按静止槽位落点）。纯函数单测锁封顶。
+ */
+internal const val RAIL_CENTER_ANCHOR_CAP_FRACTION = 0.25f
+
+internal fun railCenterAnchorOffsetPx(
+    focusSlot: Int,
+    slotCount: Int,
+    railHeightPx: Float,
+): Float {
+    if (focusSlot < 0 || slotCount <= 0 || railHeightPx <= 0f) return 0f
+    val slotHeightPx = railHeightPx / slotCount
+    val focusCenterPx = (focusSlot + 0.5f) * slotHeightPx
+    val capPx = railHeightPx * RAIL_CENTER_ANCHOR_CAP_FRACTION
+    return (railHeightPx / 2f - focusCenterPx).coerceIn(-capPx, capPx)
+}
+
 /** 显示槽下标：聚焦项目落在第几个显示槽（凝缩段内字母归其段槽）。 */
 internal fun railFocusSlotIndex(itemIndex: Int, slots: List<RailDisplaySlot>): Int {
     if (itemIndex < 0) return -1
@@ -773,6 +796,18 @@ internal fun WaveRail(
             }
         }
         val focusAlphaDurationMs = if (reduceMotion || focusFast) 0 else 120
+        // 中心锚定（B）：字母列整体偏移向中心靠拢、封顶 rail 高
+        // 25%（railCenterAnchorOffsetPx）；慢滑 240ms 柔和缓动，
+        // 快速 scrub 贴合（聚焦字钉在中间不追赶积压，659 教训），
+        // 松手回位；减动态不偏移。只动整列 translationY，触摸
+        // 映射与淡出曲线不变。
+        val columnOffsetY by animateFloatAsState(
+            targetValue = if (reduceMotion) 0f else railCenterAnchorOffsetPx(
+                focusSlot, slots.size, railHpx
+            ),
+            animationSpec = tween(if (reduceMotion || focusFast) 0 else 240),
+            label = "railCenterAnchor"
+        )
 
         // 锚点列：紧凑靠下，常显（visible=false 的隐形触发区不绘制）。
         // 凝缩索引（Bob 2026-12-05）：静止只画图标槽＋段锚点槽（段标签
@@ -885,7 +920,7 @@ internal fun WaveRail(
                                         alpha = focusAlpha
                                         translationX =
                                             dirSign * bulgePx * g + waveShiftX * g
-                                        translationY = d * spreadPx * g
+                                        translationY = d * spreadPx * g + columnOffsetY
                                     }
                             )
                             }
@@ -905,7 +940,7 @@ internal fun WaveRail(
                                     alpha = focusAlpha
                                     translationX =
                                         dirSign * bulgePx * g + waveShiftX * g
-                                    translationY = d * spreadPx * g
+                                    translationY = d * spreadPx * g + columnOffsetY
                                     scaleX = pulse
                                     scaleY = pulse
                                 }

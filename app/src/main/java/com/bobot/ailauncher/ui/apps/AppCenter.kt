@@ -11,6 +11,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Column
@@ -113,6 +114,7 @@ import com.bobot.ailauncher.service.LauncherNotificationService
 import com.bobot.ailauncher.ui.theme.AILauncherColors
 import com.bobot.ailauncher.ui.theme.AppCenterBackgroundAlpha
 import com.bobot.ailauncher.ui.theme.pageTextureBackground
+import com.bobot.ailauncher.ui.theme.pageTextureGradientColors
 import com.bobot.ailauncher.ui.theme.rememberReduceMotion
 import com.bobot.ailauncher.ui.theme.statusBarsTopPadding
 import kotlinx.coroutines.delay
@@ -1145,9 +1147,6 @@ fun AppCenterContent(
                     scope.launch { listState.animateScrollToItem(section.headerIndex) }
                 }
             )
-            // 轨与列表留 8dp 呼吸：快速滚动时首行半截不再贴着轨图标，
-            // 免得读成轨与列表行叠印（658 真机录屏）。
-            Spacer(Modifier.height(8.dp))
         }
 
         // v0.68.62（Bob）：横屏双栏——左索引右网格，竖屏用原单列
@@ -1265,7 +1264,9 @@ fun AppCenterContent(
                 // 72dp 左缩进 + 64dp 右缩进（左隐形触发区/右 rail 避让），字母头占满宽
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 // v0.40.0：底部留出手势条高度，避免末行被手势条盖住
-                contentPadding = PaddingValues(bottom = 96.dp)
+                contentPadding = PaddingValues(
+                    top = AppCenterStickyGradientHeightDp.dp, bottom = 96.dp
+                )
             ) {
                 val results = displayResults
                 if (results != null) {
@@ -1346,6 +1347,31 @@ fun AppCenterContent(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
                 } // else 非搜索态：分类区 + A-Z 列表
             }
+            // 渐变过渡带（Bob 2026-12-24）：列表顶部同底色由实到透，
+            // 行滑入吸顶轨下时柔和消隐、不硬切断。颜色与页面纹理
+            // 渐变同源（pageTextureGradientColors，bottomLift 同
+            // 背景口径），按带所在位置在两端色间取近似值。带本身
+            // 不挂触摸，点按/滑动穿透到列表；rail 画在带上层。
+            val (textureTop, textureBottom) = pageTextureGradientColors(
+                AILauncherColors.current.isDark, bottomLift = true
+            )
+            val gradientBandColor = androidx.compose.ui.graphics.lerp(
+                textureTop, textureBottom, 0.18f
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(AppCenterStickyGradientHeightDp.dp)
+                    .background(
+                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            colorStops = AppCenterStickyGradientStops
+                                .map { (fraction, alpha) ->
+                                    fraction to gradientBandColor.copy(alpha = alpha)
+                                }.toTypedArray()
+                        )
+                    )
+            )
             AppCenterRailSection(
                 listState = listState,
                 letters = letters,
