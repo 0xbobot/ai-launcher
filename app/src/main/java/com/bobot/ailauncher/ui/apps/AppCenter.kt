@@ -1380,6 +1380,7 @@ fun AppCenterContent(
 
         // F 意图胶囊沉底：底部意图栏浮在列表上，聚焦贴键盘上移
         // （imePadding），横屏居中限宽；小签聚焦隐藏。
+        Box(modifier = Modifier.fillMaxSize()) {
         AppCenterIntentBottomBar(
             chips = chips,
             chipsVisible = chipsVisible,
@@ -1407,6 +1408,7 @@ fun AppCenterContent(
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp)
         )
+        }
     // v0.40.0：长按 bottom sheet 已删除，改用每行自带的真弹窗菜单（AppPopupMenu）
     } // Box
     } // else 竖屏单列
