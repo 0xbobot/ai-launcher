@@ -303,6 +303,14 @@ class AppCenterMagTest {
         }
         // 带高约行高一半：消隐够柔、不拖长成带
         assertTrue(AppCenterStickyGradientHeightDp in 20..32)
+        // 上半区渐变罩：极淡暗影单调递减到底全透，不成带
+        val veil = AppCenterUpperVeilStops
+        assertTrue(veil.first().second <= 0.12f)
+        assertEquals(0f, veil.last().second, 0f)
+        for (i in 1 until veil.size) {
+            assertTrue(veil[i].second < veil[i - 1].second)
+        }
+        assertTrue(AppCenterUpperVeilHeightDp in 120..200)
     }
 
     @Test

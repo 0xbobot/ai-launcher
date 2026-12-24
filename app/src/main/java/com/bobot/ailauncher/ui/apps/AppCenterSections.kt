@@ -179,6 +179,21 @@ internal const val AppCenterStickyTrailStartDp = AppCenterIconAxisDp
  * 底慢），静止首行在带下完整可见（contentPadding 让出带高）。
  */
 internal const val AppCenterStickyGradientHeightDp = 28
+
+/**
+ * 上半区渐变罩（Bob 2026-12-24 追加：「整个上半部分做渐变效果，
+ * 保持搜索、置顶可读」）：轨下 160dp 一层柔和暗影渐变，行滑入
+ * 上半区先渐暗、再经顶部遮罩消隐，遮盖不硬；搜索胶囊与轨在
+ * 罩外（列表区上方），清晰可读。用极淡黑影不用底色——底色与透
+ * 壁纸复合底对不准正是 664 白带根源，暗影在任何壁纸上都只是
+ * 深度感，不成带。alpha 顶 0.10→中 0.05→底 0。
+ */
+internal const val AppCenterUpperVeilHeightDp = 160
+internal val AppCenterUpperVeilStops = listOf(
+    0f to 0.10f,
+    0.4f to 0.05f,
+    1f to 0f,
+)
 internal val AppCenterStickyGradientStops = listOf(
     0f to 0f,
     0.45f to 0.35f,

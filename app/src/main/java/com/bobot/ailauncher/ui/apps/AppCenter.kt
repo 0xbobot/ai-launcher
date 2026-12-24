@@ -1349,6 +1349,23 @@ fun AppCenterContent(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
                 } // else 非搜索态：分类区 + A-Z 列表
             }
+            // 上半区渐变罩：轨下柔和暗影，行滑入渐暗后经顶部遮罩
+            // 消隐；搜索/轨在罩外保持可读。不挂触摸，rail 在罩上层。
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(AppCenterUpperVeilHeightDp.dp)
+                    .background(
+                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            colorStops = AppCenterUpperVeilStops
+                                .map { (fraction, alpha) ->
+                                    fraction to androidx.compose.ui.graphics.Color.Black
+                                        .copy(alpha = alpha)
+                                }.toTypedArray()
+                        )
+                    )
+            )
             AppCenterRailSection(
                 listState = listState,
                 letters = letters,
