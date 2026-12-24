@@ -2,6 +2,7 @@
 
 package com.bobot.ailauncher.ui.settings
 
+import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -1284,9 +1285,10 @@ private fun AboutSectionBody() {
                 putExtra(Intent.EXTRA_TEXT, shareFriendsText())
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            runCatching {
-                context.startActivity(Intent.createChooser(send, "分享给朋友"))
-            }.onFailure { IslandToasts.show("没有能分享的应用，换个方式试试吧") }
+            context.startOrToast(
+                Intent.createChooser(send, "分享给朋友"),
+                "没有能分享的应用，换个方式试试吧"
+            )
         }
     )
     SettingsDivider()
@@ -1298,10 +1300,15 @@ private fun AboutSectionBody() {
                 data = android.net.Uri.parse("mailto:$CONTACT_EMAIL")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            runCatching { context.startActivity(mail) }
-                .onFailure { IslandToasts.show("没有能发邮件的应用，换个方式试试吧") }
+            context.startOrToast(mail, "没有能发邮件的应用，换个方式试试吧")
         }
     )
+}
+
+/** 启动外部应用，失败时给一句提示（关于区两行共用）。 */
+private fun Context.startOrToast(intent: Intent, failureText: String) {
+    runCatching { startActivity(intent) }
+        .onFailure { IslandToasts.show(failureText) }
 }
 
 /** 关于区一行：标题＋右箭头（与分享给朋友行同一口径）。 */
