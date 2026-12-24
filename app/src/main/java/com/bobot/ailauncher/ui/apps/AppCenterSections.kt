@@ -807,7 +807,7 @@ internal fun appCenterBottomBarPaddingDp(chipCount: Int, chipsVisible: Boolean):
  * bounds 排除保留）。横屏居中限宽由调用点 modifier 给。
  */
 @Composable
-fun AppCenterIntentBottomBar(
+internal fun AppCenterIntentBottomBar(
     chips: List<IntentChip>,
     chipsVisible: Boolean,
     queryField: TextFieldValue,
