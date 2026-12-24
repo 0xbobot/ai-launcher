@@ -1718,7 +1718,7 @@ fun LazyListScope.AppCenterHiddenSection(
  * housePull / eyePull 等）一并移入本函数；门条件原样保留在函数内。
  */
 @Composable
-fun BoxScope.AppCenterRailSection(
+internal fun BoxScope.AppCenterRailSection(
     listState: LazyListState,
     letters: List<Char>,
     letterAnchors: Map<Char, Int>,
