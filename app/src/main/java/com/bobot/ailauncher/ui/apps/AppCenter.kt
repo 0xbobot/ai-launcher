@@ -68,6 +68,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -1248,6 +1249,9 @@ fun AppCenterContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier
+                    // 冒烟断言锚点：列表高度必须占屏高大头，防 665 式
+                    // weight 分到 0 高整列空白（齿轮在场断言抓不到）。
+                    .testTag("appcenter_list")
                     .fillMaxSize()
                     // 应用中心升级：composing 期间结果区降透明度至 0.6（Bob 定稿③）
                     .graphicsLayer { alpha = if (composingDim) 0.6f else 1f }
@@ -1377,10 +1381,14 @@ fun AppCenterContent(
 
 
 
-        // F 意图胶囊沉底：底部意图栏浮在列表上，聚焦贴键盘上移
-        // （imePadding），横屏居中限宽；小签聚焦隐藏。
-        Box(modifier = Modifier.fillMaxSize()) {
-        AppCenterIntentBottomBar(
+    } // Column
+
+    // F 意图胶囊沉底：底部意图栏浮在列表上，聚焦贴键盘上移
+    // （imePadding），横屏居中限宽；小签聚焦隐藏。
+    // 必须挂根 Box 做 overlay，不能进 Column：665 曾把 fillMaxSize
+    // 的 Box 放进 Column，unweighted 子项先量满全高，weight(1f)
+    // 的列表分到 0 高，整列应用不渲染（665-667 真机空白根因）。
+    AppCenterIntentBottomBar(
             chips = chips,
             chipsVisible = chipsVisible,
             queryField = queryField,
@@ -1406,11 +1414,9 @@ fun AppCenterContent(
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp)
-        )
-        }
+    )
     // v0.40.0：长按 bottom sheet 已删除，改用每行自带的真弹窗菜单（AppPopupMenu）
-    } // Box
-    } // else 竖屏单列
+    } // Box（根）
 
     // 反馈闭环（Bob 2026-11-06）：大模型仍认不出时，让用户选应用——
     // 标题就是 Bob 给的话“这个场景要用什么应用去响应？”。

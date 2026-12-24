@@ -357,6 +357,27 @@ shot "home-static"
 adb shell input swipe "$(SX 540)" "$(SY 2000)" "$(SX 540)" "$(SY 800)" 300 || true
 sleep 3
 shot "appcenter"
+# 列表可见断言（665-667 教训）：齿轮在场不等于列表在场——底部栏
+# fillMaxSize Box 进 Column 曾让 weight 列表分到 0 高，整列空白三版。
+# 进了应用中心（齿轮在）就必须断言 appcenter_list 高度占屏高四成以上。
+adb shell uiautomator dump /sdcard/ac_list.xml > /dev/null 2>&1 || true
+adb pull /sdcard/ac_list.xml "$OUT/ac_list.xml" > /dev/null 2>&1 || true
+if [ -f "$OUT/ac_list.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/ac_list.xml"; then
+  if python3 - "$OUT/ac_list.xml" "$SCR_H" <<'PYEOF'
+import re, sys
+data = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+H = int(sys.argv[2])
+for n in re.findall(r"<node[^>]*>", data):
+    if 'resource-id="appcenter_list"' in n:
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        if b and int(b.group(4)) - int(b.group(2)) > H * 0.4:
+            sys.exit(0)
+sys.exit(1)
+PYEOF
+  then ok "appcenter-list-visible"; else ng "appcenter-list-visible"; fi
+else
+  log "appcenter-list-visible: not in App Center, skipped"
+fi
 
 # 打开应用中心并验证到达（appcenter_settings 在场才算进；上滑最多重试 3 次——
 # 首滑偶被首页引导卡吃掉，第 31 段 dock-drag 实测同款口径）。$1=dump 文件基名。
