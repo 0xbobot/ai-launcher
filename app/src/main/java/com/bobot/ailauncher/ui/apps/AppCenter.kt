@@ -1091,6 +1091,9 @@ fun AppCenterContent(
         )
     }
     val chipsVisible = !intentFocused && !imeVisible
+    // v0.68.70（Bob）：横屏判断改用量实际尺寸（LocalConfiguration 也不可靠）；
+    // 声明提前到底部栏滚动判定之前，赋值仍在 Column onSizeChanged。
+    var isLandscapeAc by remember { mutableStateOf(false) }
 
     // 底部栏意图收起（Bob 2026-12-24 居中版图）：上滑找应用累计
     // 48dp 收起成齿轮位搜索钮，下滑/回顶展开，停留不弹回；
@@ -1172,8 +1175,6 @@ fun AppCenterContent(
                 }
             )
     ) {
-    // v0.68.70（Bob）：横屏判断改用量实际尺寸（LocalConfiguration 也不可靠）
-    var isLandscapeAc by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()

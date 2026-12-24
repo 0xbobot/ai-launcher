@@ -926,7 +926,7 @@ internal fun AppCenterIntentBottomBar(
                             ) {
                                 Text(
                                     text = chip.label,
-                                    fontSize = 12.5.sp,
+                                    fontSize = 12.5.sp, // lint-ok 设计图 12.5sp 介于 Caption/Footnote 两档之间
                                     color = AILauncherColors.current.Title,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
