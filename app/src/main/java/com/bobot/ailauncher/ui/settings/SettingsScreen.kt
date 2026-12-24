@@ -491,10 +491,11 @@ private fun PrivacyGroupCard(modifier: Modifier = Modifier) {
     )
     val summary = privacySummary(byId)
     val rows = privacyDescriptors().map { descriptor ->
+        val granted = byId[descriptor.id] == true
         PrivacyRowState(
             descriptor = descriptor,
-            granted = byId[descriptor.id] == true,
-            actionText = privacyActionText(descriptor.id, byId[descriptor.id] == true),
+            granted = granted,
+            actionText = privacyActionText(descriptor.id, granted),
         )
     }
 
@@ -711,18 +712,17 @@ private fun PrivacyRow(state: PrivacyRowState, onAction: () -> Unit) {
                     lineHeight = 18.sp,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "读取：${state.descriptor.dataScope}",
-                    fontSize = AILauncherType.Caption.fontSize,
-                    color = AILauncherColors.current.Hint,
-                    lineHeight = 17.sp,
-                )
-                Text(
-                    text = "保存：${state.descriptor.storage}",
-                    fontSize = AILauncherType.Caption.fontSize,
-                    color = AILauncherColors.current.Hint,
-                    lineHeight = 17.sp,
-                )
+                listOf(
+                    "读取：${state.descriptor.dataScope}",
+                    "保存：${state.descriptor.storage}",
+                ).forEach { line ->
+                    Text(
+                        text = line,
+                        fontSize = AILauncherType.Caption.fontSize,
+                        color = AILauncherColors.current.Hint,
+                        lineHeight = 17.sp,
+                    )
+                }
                 if (!state.granted) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
