@@ -290,19 +290,19 @@ class AppCenterMagTest {
 
     @Test
     fun stickyGradient_stopsFadeMonotonic() {
-        // 渐变过渡带：顶近实底、底全透，alpha 单调递减，
-        // 行滑入连续消隐不半截停留
+        // 顶部消隐遮罩：顶全透（行完全隐去）、底不透（完整可见），
+        // alpha 单调递增，曲线 smoothstep 形两端慢
         val stops = AppCenterStickyGradientStops
         assertEquals(0f, stops.first().first, 0f)
         assertEquals(1f, stops.last().first, 0f)
-        assertTrue(stops.first().second >= 0.9f)
-        assertEquals(0f, stops.last().second, 0f)
+        assertEquals(0f, stops.first().second, 0f)
+        assertEquals(1f, stops.last().second, 0f)
         for (i in 1 until stops.size) {
             assertTrue(stops[i].first > stops[i - 1].first)
-            assertTrue(stops[i].second < stops[i - 1].second)
+            assertTrue(stops[i].second > stops[i - 1].second)
         }
-        // 带高约行高 2/3：消隐过程完整、置顶加高有限
-        assertTrue(AppCenterStickyGradientHeightDp in 24..48)
+        // 带高约行高一半：消隐够柔、不拖长成带
+        assertTrue(AppCenterStickyGradientHeightDp in 20..32)
     }
 
     @Test

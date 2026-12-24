@@ -114,7 +114,6 @@ import com.bobot.ailauncher.service.LauncherNotificationService
 import com.bobot.ailauncher.ui.theme.AILauncherColors
 import com.bobot.ailauncher.ui.theme.AppCenterBackgroundAlpha
 import com.bobot.ailauncher.ui.theme.pageTextureBackground
-import com.bobot.ailauncher.ui.theme.pageTextureGradientColors
 import com.bobot.ailauncher.ui.theme.rememberReduceMotion
 import com.bobot.ailauncher.ui.theme.statusBarsTopPadding
 import kotlinx.coroutines.delay
@@ -1249,6 +1248,9 @@ fun AppCenterContent(
                     .fillMaxSize()
                     // 应用中心升级：composing 期间结果区降透明度至 0.6（Bob 定稿③）
                     .graphicsLayer { alpha = if (composingDim) 0.6f else 1f }
+                    // 顶部 alpha 消隐遮罩：行滑入吸顶轨下透出真实背景，
+                    // 无色带（664 同底色渐变带与透壁纸底色差成白带，Bob 评粗暴）
+                    .appCenterTopFadeMask()
                     // 手指按下观察（不消费）：按下即停未读预览横向滚动
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
@@ -1347,31 +1349,6 @@ fun AppCenterContent(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
                 } // else 非搜索态：分类区 + A-Z 列表
             }
-            // 渐变过渡带（Bob 2026-12-24）：列表顶部同底色由实到透，
-            // 行滑入吸顶轨下时柔和消隐、不硬切断。颜色与页面纹理
-            // 渐变同源（pageTextureGradientColors，bottomLift 同
-            // 背景口径），按带所在位置在两端色间取近似值。带本身
-            // 不挂触摸，点按/滑动穿透到列表；rail 画在带上层。
-            val (textureTop, textureBottom) = pageTextureGradientColors(
-                AILauncherColors.current.isDark, bottomLift = true
-            )
-            val gradientBandColor = androidx.compose.ui.graphics.lerp(
-                textureTop, textureBottom, 0.18f
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(AppCenterStickyGradientHeightDp.dp)
-                    .background(
-                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                            colorStops = AppCenterStickyGradientStops
-                                .map { (fraction, alpha) ->
-                                    fraction to gradientBandColor.copy(alpha = alpha)
-                                }.toTypedArray()
-                        )
-                    )
-            )
             AppCenterRailSection(
                 listState = listState,
                 letters = letters,

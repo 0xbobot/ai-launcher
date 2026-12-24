@@ -168,21 +168,42 @@ internal const val AppCenterStickyTrailSlotDp =
 internal const val AppCenterStickyTrailStartDp = AppCenterIconAxisDp
 
 /**
- * 列表与吸顶轨渐变过渡带（Bob 2026-12-24：「滚动和金线置顶之间
- * 要加渐变过渡效果，需要的话置顶可以加高一些」）：列表顶部叠一层
- * 同底色渐变带，行滑入时柔和消隐、不再在轨下沿硬切断；置顶区
- * 随之加高（列表顶部 contentPadding 让出带高，静止首行在带下
- * 完整可见，不被盖）。带高 36dp 约行高 2/3：行进入带内是连续
- * 消隐过程、顶端近实底完全隐去，不是半截停留（641 渐隐半露
- * 教训：渐变只盖滚动中的行、静止行不进带）。alpha 曲线顶
- * 0.94→中 0.55→底 0，单调递减（单测锁）。
+ * 列表与吸顶轨渐变过渡（Bob 2026-12-24 两条）：先要渐变过渡、
+ * 置顶可加高；664 真机评「太粗暴」——同底色渐变带取纹理近似色
+ * （约 243）以 0.94 alpha 盖在 0.8 alpha 透壁纸底（实测约 187）
+ * 上，色差约 48 灰阶，轨下现一条白色硬带。静态配色永远对不准
+ * 透壁纸的复合底，精修改遮罩消隐：列表自身顶部 alpha 由 0 渐到
+ * 1（DstIn），行滑入轨下时透出真实背景、零色差、无带可看；
+ * 轨在列表外，置顶可读性不受影响。带高 36→28dp（约行高一半，
+ * 消隐够柔又不拖长），alpha 曲线 smoothstep 形（顶慢、中快、
+ * 底慢），静止首行在带下完整可见（contentPadding 让出带高）。
  */
-internal const val AppCenterStickyGradientHeightDp = 36
+internal const val AppCenterStickyGradientHeightDp = 28
 internal val AppCenterStickyGradientStops = listOf(
-    0f to 0.94f,
-    0.5f to 0.55f,
-    1f to 0f,
+    0f to 0f,
+    0.45f to 0.35f,
+    0.8f to 0.8f,
+    1f to 1f,
 )
+
+/** 列表顶部 alpha 消隐遮罩：只擦带内像素，带下原样。 */
+internal fun Modifier.appCenterTopFadeMask(): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val bandPx = AppCenterStickyGradientHeightDp.dp.toPx()
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = AppCenterStickyGradientStops
+                    .map { (fraction, alpha) -> fraction to Color.Black.copy(alpha = alpha) }
+                    .toTypedArray(),
+                startY = 0f,
+                endY = bandPx,
+            ),
+            size = Size(size.width, bandPx),
+            blendMode = BlendMode.DstIn,
+        )
+    }
 
 /** 轨槽位左边缘（相对轨容器）：固定网格，位置只由槽序决定。 */
 internal fun stickyTrailSlotXDp(position: Int): Int =
