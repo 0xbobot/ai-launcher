@@ -309,6 +309,15 @@ class AppCenterMagTest {
         assertTrue(AppCenterStickyGradientHeightDp in 20..32)
     }
 
+    @Test
+    fun stickyGradient_maskRectCoversFullListHeight() {
+        // 665 回归：DstIn 矩形只画带高会擦掉带下整列（真机应用全没）。
+        // 矩形必须铺满容器全高，带下渐变钳制 alpha=1。
+        assertEquals(2000f, appCenterTopFadeMaskRectHeightPx(2000f), 0f)
+        assertEquals(28f, appCenterTopFadeMaskRectHeightPx(28f), 0f)
+        assertEquals(1f, AppCenterStickyGradientStops.last().second, 0f)
+    }
+
     private fun chipCard(
         id: String,
         kind: SmartCardKind = SmartCardKind.CALENDAR,

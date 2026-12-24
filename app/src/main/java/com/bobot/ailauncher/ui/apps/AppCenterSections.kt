@@ -194,7 +194,15 @@ internal val AppCenterStickyGradientStops = listOf(
     1f to 1f,
 )
 
-/** 列表顶部 alpha 消隐遮罩：只擦带内像素，带下原样。 */
+/**
+ * DstIn 遮罩矩形高：必须铺满列表全高。665 教训：矩形只画带高
+ * 28dp 时，带外源 alpha 为 0，DstIn 把带下整列应用全擦掉
+ * （真机列表空白）。渐变 endY=带高，带下钳制末色 alpha=1 原样保留。
+ */
+internal fun appCenterTopFadeMaskRectHeightPx(containerHeightPx: Float): Float =
+    containerHeightPx
+
+/** 列表顶部 alpha 消隐遮罩：带内渐隐，带下 alpha=1 原样。 */
 internal fun Modifier.appCenterTopFadeMask(): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
@@ -208,7 +216,7 @@ internal fun Modifier.appCenterTopFadeMask(): Modifier = this
                 startY = 0f,
                 endY = bandPx,
             ),
-            size = Size(size.width, bandPx),
+            size = Size(size.width, appCenterTopFadeMaskRectHeightPx(size.height)),
             blendMode = BlendMode.DstIn,
         )
     }
