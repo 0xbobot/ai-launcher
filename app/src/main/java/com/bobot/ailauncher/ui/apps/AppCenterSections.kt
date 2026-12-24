@@ -115,6 +115,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.bobot.ailauncher.data.AppCatalog
 import com.bobot.ailauncher.data.AppInfo
+import com.bobot.ailauncher.data.CalEvent
+import com.bobot.ailauncher.data.extractMeetingUrl
 import com.bobot.ailauncher.data.AppUsageTracker
 import com.bobot.ailauncher.data.HiddenApps
 import com.bobot.ailauncher.data.SmartCard
@@ -724,14 +726,68 @@ internal fun firstPeekPkgs(
  * （连接要宿主披露）、建提醒（要授权宿主执行）点签直达不了，
  * 不出签免死点；其余走 SmartCardActions.performAction 直达。
  */
-internal fun intentChips(cards: List<SmartCard>, nowMs: Long): List<SmartCard> =
-    cards.filter { card ->
+/** 意图小签模型：智能卡下一步优先；无卡时补真实未读与下一场会。 */
+internal sealed interface IntentChip {
+    val label: String
+    data class Card(val card: SmartCard) : IntentChip {
+        override val label: String get() = intentChipLabel(card)
+    }
+    data class Unread(val app: AppInfo) : IntentChip {
+        override val label: String get() = "${app.label} · 看未读"
+    }
+    data class Meeting(val event: CalEvent, val meetingUrl: String?) : IntentChip {
+        override val label: String
+            get() = "${intentChipClock(event.begin)} · " +
+                if (meetingUrl != null) "加入会议" else "看日程"
+    }
+}
+
+/** 小签时刻文案（纯函数）：本地时区 HH:mm。 */
+internal fun intentChipClock(ms: Long): String {
+    val cal = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+    return "%02d:%02d".format(
+        cal.get(java.util.Calendar.HOUR_OF_DAY),
+        cal.get(java.util.Calendar.MINUTE)
+    )
+}
+
+/**
+ * 下一场会（纯函数）：今日未结束、非全天、标题非空、3 小时内开始
+ * （含进行中）的第一场；更远的不出签，免得整天挂着不算下一步。
+ */
+internal fun nextIntentMeeting(events: List<CalEvent>, nowMs: Long): CalEvent? =
+    events.filter {
+        !it.allDay && it.title.isNotBlank() && it.end > it.begin &&
+            it.end > nowMs && it.begin - nowMs <= 3 * 60 * 60 * 1000L
+    }.minByOrNull { it.begin }
+
+internal fun intentChips(
+    cards: List<SmartCard>,
+    nowMs: Long,
+    unreadApps: List<AppInfo> = emptyList(),
+    nextMeeting: CalEvent? = null,
+): List<IntentChip> {
+    val cardChips = cards.filter { card ->
         card.appearFromMs <= nowMs && nowMs < card.deadlineMs &&
             card.kind != SmartCardKind.GUIDE &&
             card.action !is SmartCardAction.Connect &&
             card.action !is SmartCardAction.CreateReminder &&
             !card.hideActionButton
-    }.take(3)
+    }.take(3).map { IntentChip.Card(it) }
+    if (cardChips.isNotEmpty()) return cardChips
+    // 无卡补真实下一步（Bob 2026-12-24 优化图）：未读最多两应用
+    // 「看未读」直达＋下一场会；真没事整行不出现，不编造。
+    val fallback = mutableListOf<IntentChip>()
+    unreadApps.take(2).forEach { fallback += IntentChip.Unread(it) }
+    nextMeeting?.let { fallback += IntentChip.Meeting(it, extractMeetingUrl(it)) }
+    return fallback.take(3)
+}
+
+/** 底部渐隐带高（dp）：行滑入先消隐再进胶囊下，不硬切不透字。 */
+internal const val IntentBottomFadeHeightDp = 150
+
+/** 底部渐隐带 alpha 曲线（纯函数）：顶全透→底全实，单调递增。 */
+internal fun intentBottomFadeAlphas(): List<Float> = listOf(0f, 0.35f, 0.72f, 1f)
 
 /** 小签文案（纯函数）：目标应用名＋下一步动作，同词不重复拼。 */
 internal fun intentChipLabel(card: SmartCard): String {
@@ -752,7 +808,7 @@ internal fun appCenterBottomBarPaddingDp(chipCount: Int, chipsVisible: Boolean):
  */
 @Composable
 fun AppCenterIntentBottomBar(
-    chips: List<SmartCard>,
+    chips: List<IntentChip>,
     chipsVisible: Boolean,
     queryField: TextFieldValue,
     onQueryFieldChange: (TextFieldValue) -> Unit,
@@ -763,7 +819,7 @@ fun AppCenterIntentBottomBar(
     onMorphButtonBoundsChange: (Rect) -> Unit,
     focusManager: FocusManager,
     onOpenSettings: () -> Unit,
-    onChipClick: (SmartCard) -> Unit,
+    onChipClick: (IntentChip) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val query = queryField.text
@@ -773,7 +829,7 @@ fun AppCenterIntentBottomBar(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                for (card in chips) {
+                for (chip in chips) {
                     Box(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
@@ -781,12 +837,12 @@ fun AppCenterIntentBottomBar(
                             .clip(RoundedCornerShape(50))
                             .background(AILauncherColors.current.Card)
                             .border(1.dp, AILauncherColors.current.Divider, RoundedCornerShape(50))
-                            .clickable { onChipClick(card) }
+                            .clickable { onChipClick(chip) }
                             .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = intentChipLabel(card),
+                            text = chip.label,
                             fontSize = AILauncherType.Footnote.fontSize,
                             color = AILauncherColors.current.Title,
                             maxLines = 1,

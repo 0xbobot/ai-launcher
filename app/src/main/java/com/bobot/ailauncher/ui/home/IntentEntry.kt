@@ -94,6 +94,9 @@ private const val KEYWORD_ROTATE_INTERVAL_MS = 3000L
  * 输入状态用 [TextFieldValue]（意图改进一批）：为了感知中文输入法的 composing
  * （拼音组合）区间——组合未上屏时金色钮与 IME Done 都不许提交半成品文本。
  */
+/** 应用中心胶囊底不透明度：沉底后实心 1.0，半透会与下面滚过的行混一起（Bob 2026-12-24）。 */
+internal const val FusedCapsuleAlpha = 1.0f
+
 @Composable
 fun IntentCapsuleField(
     value: TextFieldValue,
@@ -252,9 +255,15 @@ fun IntentCapsuleField(
             // 下删 8dp 阴影（玻璃面板内多一层脏边）；应用中心变体（原型样式）
             // 恢复 8dp 阴影（原型白 pill 同款），首页变体一字不动。
             .then(
-                // A 杂志排版：应用中心胶囊去阴影（半透暖白＋细描边，见下）；
-                // 首页变体阴影口径不动。
-                if (solidBackground || fusedBackground) Modifier
+                // 底部意图栏优化（Bob 2026-12-24）：应用中心胶囊沉底后
+                // 半透底与滚到下面的行混一起，改暖白实底＋6dp 暖棕轻影
+                // （杂志排版同语言）；首页变体阴影口径不动。
+                if (solidBackground) Modifier
+                else if (fusedBackground) Modifier.shadow(
+                    6.dp, capsuleShape,
+                    ambientColor = Color(0xFF5C3A1A).copy(alpha = 0.16f),
+                    spotColor = Color(0xFF5C3A1A).copy(alpha = 0.16f)
+                )
                 else Modifier.shadow(8.dp, capsuleShape, spotColor = AILauncherColors.current.Title.copy(alpha = 0.08f))
             )
             .clip(capsuleShape)
@@ -263,10 +272,10 @@ fun IntentCapsuleField(
                     // 应用中心变体（Bob 2026-11-03 原型样式，取代 409 融合）：
                     // Card 白 pill、无描边；主题 Card 色随深浅档走，深色下仍是
                     // pill 与底色的明度差；只改表面，交互不动
-                    // A 杂志排版：半透暖白（Card 0.72）＋细描边，不再纯白抢眼；
-                    // 聚焦时描边金色渐入（220ms tween，只动描边一处）。
+                    // 底部意图栏优化：Card alpha 0.72→1.0 暖白实底＋细描边，
+                    // 行滑到胶囊下被干净遮住不透字；聚焦描边金色渐入不变。
                     Modifier.background(
-                        AILauncherColors.current.Card.copy(alpha = 0.72f),
+                        AILauncherColors.current.Card.copy(alpha = FusedCapsuleAlpha),
                         capsuleShape
                     )
                 } else if (solidBackground) {

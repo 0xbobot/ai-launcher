@@ -45,6 +45,11 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.bobot.ailauncher.data.BiometricAuth
+import com.bobot.ailauncher.data.CalEvent
+import com.bobot.ailauncher.data.CalendarRepository
+import com.bobot.ailauncher.data.SmartCard
+import com.bobot.ailauncher.data.SmartCardAction
+import com.bobot.ailauncher.data.SmartCardKind
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
@@ -70,6 +75,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -120,6 +126,7 @@ import com.bobot.ailauncher.service.LauncherNotificationService
 import com.bobot.ailauncher.ui.theme.AILauncherColors
 import com.bobot.ailauncher.ui.theme.AppCenterBackgroundAlpha
 import com.bobot.ailauncher.ui.theme.pageTextureBackground
+import com.bobot.ailauncher.ui.theme.pageTextureGradientColors
 import com.bobot.ailauncher.ui.theme.rememberReduceMotion
 import com.bobot.ailauncher.ui.theme.statusBarsTopPadding
 import kotlinx.coroutines.delay
@@ -1066,7 +1073,23 @@ fun AppCenterContent(
             delay(60_000L)
         }
     }
-    val chips = remember(smartCards, chipNowMs) { intentChips(smartCards, chipNowMs) }
+    // 小签无卡补下一场会：日历直读（IO），分钟 tick 跟随刷新；
+    // 无权限/无事件为空，不编造。
+    var chipEvents by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
+    LaunchedEffect(chipNowMs) {
+        chipEvents = withContext(Dispatchers.IO) {
+            if (CalendarRepository.hasCalendarPermission(context)) {
+                CalendarRepository.loadTodayEvents(context)
+            } else emptyList()
+        }
+    }
+    val chips = remember(smartCards, chipNowMs, unreadApps, chipEvents) {
+        intentChips(
+            smartCards, chipNowMs,
+            unreadApps = unreadApps,
+            nextMeeting = nextIntentMeeting(chipEvents, chipNowMs)
+        )
+    }
     val chipsVisible = !intentFocused && !imeVisible
 
     Box(
@@ -1376,6 +1399,27 @@ fun AppCenterContent(
 
     } // Column
 
+    // 底部渐隐带（Bob 2026-12-24 优化图）：150dp 同页面底色渐变
+    // 画在列表上、胶囊下，行滑入先消隐再进胶囊下，不硬切不透字；
+    // 不用 BlendMode 遮罩（665-667 教训）。右缘让开字母导航 56dp，
+    // 渐隐只盖列表不盖 rail 与胶囊。不挂触摸，点按滑动穿透。
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .fillMaxWidth()
+            .padding(end = 56.dp)
+            .height(IntentBottomFadeHeightDp.dp)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = intentBottomFadeAlphas().mapIndexed { i, a ->
+                        (i.toFloat() / (intentBottomFadeAlphas().size - 1)) to
+                            pageTextureGradientColors(
+                                AILauncherColors.current.isDark, bottomLift = true
+                            ).second.copy(alpha = a)
+                    }.toTypedArray()
+                )
+            )
+    )
     // F 意图胶囊沉底：底部意图栏浮在列表上，聚焦贴键盘上移
     // （imePadding），横屏居中限宽；小签聚焦隐藏。
     // 必须挂根 Box 做 overlay，不能进 Column：665 曾把 fillMaxSize
@@ -1396,7 +1440,35 @@ fun AppCenterContent(
             onMorphButtonBoundsChange = { morphButtonBoundsInRoot = it },
             focusManager = focusManager,
             onOpenSettings = onOpenSettings,
-            onChipClick = { card -> SmartCardActions.performAction(context, card) },
+            onChipClick = { chip ->
+                when (chip) {
+                    is IntentChip.Card ->
+                        SmartCardActions.performAction(context, chip.card)
+                    is IntentChip.Unread -> {
+                        if (openUnreadApp(chip.app)) {
+                            scheduleUnreadCancelAfterOpen(chip.app)
+                        }
+                    }
+                    is IntentChip.Meeting -> SmartCardActions.performAction(
+                        context,
+                        SmartCard(
+                            id = "cal|${chip.event.eventId}|${chip.event.begin}",
+                            kind = SmartCardKind.CALENDAR,
+                            sourceLabel = "日历",
+                            fact = chip.event.title,
+                            prep = null,
+                            actionLabel = if (chip.meetingUrl != null) "加入会议" else "看日程",
+                            sortMs = chip.event.begin,
+                            deadlineMs = chip.event.end,
+                            action = SmartCardAction.CalendarEvent(
+                                chip.event.eventId, chip.meetingUrl
+                            ),
+                            sourceKey = "cal|${chip.event.eventId}|${chip.event.begin}"
+                        ),
+                        memorySignal = null
+                    )
+                }
+            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .then(

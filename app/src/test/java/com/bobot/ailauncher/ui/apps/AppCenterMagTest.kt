@@ -330,7 +330,7 @@ class AppCenterMagTest {
             chipCard("a"), chipCard("b"), chipCard("c"), chipCard("d")
         )
         val chips = intentChips(cards, nowMs = 1_000L)
-        assertEquals(listOf("a", "b", "c"), chips.map { it.id })
+        assertEquals(listOf("a", "b", "c"), chips.map { (it as IntentChip.Card).card.id })
         // 无数据整行不出现
         assertTrue(intentChips(emptyList(), 1_000L).isEmpty())
         // 过期即消失
@@ -345,6 +345,58 @@ class AppCenterMagTest {
             "飞书会议",
             intentChipLabel(chipCard("a", actionLabel = "飞书会议"))
         )
+    }
+
+    @Test
+    fun intentChips_noCards_fallbackUnreadAndMeeting() {
+        fun app(pkg: String, label: String) = com.bobot.ailauncher.data.AppInfo(
+            pkg, label, android.graphics.drawable.ColorDrawable(0)
+        )
+        val meeting = com.bobot.ailauncher.data.CalEvent(
+            title = "周会", begin = 1_000L + 60_000L, end = 1_000L + 3_600_000L,
+            location = "", allDay = false, eventId = 7L
+        )
+        val chips = intentChips(
+            emptyList(), nowMs = 1_000L,
+            unreadApps = listOf(app("a", "飞书"), app("b", "微信"), app("c", "抖音")),
+            nextMeeting = meeting
+        )
+        // 未读最多两应用＋下一场会，共三签
+        assertEquals(3, chips.size)
+        assertEquals("飞书 · 看未读", chips[0].label)
+        assertEquals("微信 · 看未读", chips[1].label)
+        assertTrue(chips[2] is IntentChip.Meeting)
+        assertTrue(chips[2].label.endsWith("看日程"))
+        // 有智能卡时不补位
+        val withCard = intentChips(
+            listOf(chipCard("a")), nowMs = 1_000L,
+            unreadApps = listOf(app("a", "飞书")), nextMeeting = meeting
+        )
+        assertEquals(1, withCard.size)
+        assertTrue(withCard[0] is IntentChip.Card)
+        // 真没事整行不出现
+        assertTrue(intentChips(emptyList(), 1_000L).isEmpty())
+    }
+
+    @Test
+    fun nextIntentMeeting_windowAndFilters() {
+        fun ev(begin: Long, end: Long, allDay: Boolean = false, title: String = "会") =
+            com.bobot.ailauncher.data.CalEvent(title, begin, end, "", allDay = allDay)
+        val now = 1_000_000L
+        // 3 小时外不出、已结束不出、全天不出、进行中出
+        assertEquals(null, nextIntentMeeting(listOf(ev(now + 4 * 3600_000L, now + 5 * 3600_000L)), now))
+        assertEquals(null, nextIntentMeeting(listOf(ev(now - 7200_000L, now - 3600_000L)), now))
+        assertEquals(null, nextIntentMeeting(listOf(ev(now + 60_000L, now + 3600_000L, allDay = true)), now))
+        assertTrue(nextIntentMeeting(listOf(ev(now - 60_000L, now + 3600_000L)), now) != null)
+    }
+
+    @Test
+    fun intentBottomFade_monotonicTopClearBottomSolid() {
+        val alphas = intentBottomFadeAlphas()
+        assertEquals(0f, alphas.first())
+        assertEquals(1f, alphas.last())
+        assertTrue(alphas.zipWithNext().all { (a, b) -> b > a })
+        assertEquals(150, IntentBottomFadeHeightDp)
     }
 
     @Test
