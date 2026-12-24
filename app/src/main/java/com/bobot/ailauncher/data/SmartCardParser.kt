@@ -77,34 +77,29 @@ fun isDeliveryOrTravelNotification(title: String, text: String): Boolean {
     return DELIVERY_TRAVEL_KEYWORDS.any { combined.contains(it) }
 }
 
-/** 当天 00:00（本地时区） */
-fun startOfDayMs(ms: Long): Long {
-    val cal = Calendar.getInstance().apply { timeInMillis = ms }
-    cal.set(Calendar.HOUR_OF_DAY, 0)
-    cal.set(Calendar.MINUTE, 0)
-    cal.set(Calendar.SECOND, 0)
-    cal.set(Calendar.MILLISECOND, 0)
-    return cal.timeInMillis
+private fun calendarAt(ms: Long): Calendar =
+    Calendar.getInstance().apply { timeInMillis = ms }
+
+private fun Calendar.setTimeOfDay(hour: Int, minute: Int, second: Int, millisecond: Int) {
+    set(Calendar.HOUR_OF_DAY, hour)
+    set(Calendar.MINUTE, minute)
+    set(Calendar.SECOND, second)
+    set(Calendar.MILLISECOND, millisecond)
 }
+
+/** 当天 00:00（本地时区） */
+fun startOfDayMs(ms: Long): Long =
+    calendarAt(ms).apply { setTimeOfDay(0, 0, 0, 0) }.timeInMillis
 
 /** 当天 23:59:59.999（本地时区） */
-fun endOfDayMs(ms: Long): Long {
-    val cal = Calendar.getInstance().apply { timeInMillis = ms }
-    cal.set(Calendar.HOUR_OF_DAY, 23)
-    cal.set(Calendar.MINUTE, 59)
-    cal.set(Calendar.SECOND, 59)
-    cal.set(Calendar.MILLISECOND, 999)
-    return cal.timeInMillis
-}
+fun endOfDayMs(ms: Long): Long =
+    calendarAt(ms).apply { setTimeOfDay(23, 59, 59, 999) }.timeInMillis
 
 private fun monthDayToMs(nowMs: Long, month: Int, day: Int): Long? {
-    val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+    val cal = calendarAt(nowMs)
     cal.set(Calendar.MONTH, month - 1)
     cal.set(Calendar.DAY_OF_MONTH, day)
-    cal.set(Calendar.HOUR_OF_DAY, 0)
-    cal.set(Calendar.MINUTE, 0)
-    cal.set(Calendar.SECOND, 0)
-    cal.set(Calendar.MILLISECOND, 0)
+    cal.setTimeOfDay(0, 0, 0, 0)
     // 非法日期（如 2 月 30 日）会被 Calendar 顺延，校验后丢弃
     if (cal.get(Calendar.MONTH) != month - 1 || cal.get(Calendar.DAY_OF_MONTH) != day) return null
     return cal.timeInMillis
@@ -119,7 +114,7 @@ fun relativeDayLabel(dayStartMs: Long, nowMs: Long): String {
         1L -> "明天"
         2L -> "后天"
         else -> {
-            val cal = Calendar.getInstance().apply { timeInMillis = dayStartMs }
+            val cal = calendarAt(dayStartMs)
             "${cal.get(Calendar.MONTH) + 1}月${cal.get(Calendar.DAY_OF_MONTH)}日"
         }
     }
