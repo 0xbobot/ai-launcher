@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.bobot.ailauncher.data.SmartCard
+import com.bobot.ailauncher.data.SmartCardAction
+import com.bobot.ailauncher.data.SmartCardKind
+import com.bobot.ailauncher.data.TargetApp
+import java.util.Calendar
 
 /**
  * A 杂志排版（Bob 2026-12-23 选 A＋动效＋rail 人体工学）几何单测：
@@ -290,19 +295,81 @@ class AppCenterMagTest {
 
     @Test
     fun stickyGradient_stopsFadeMonotonic() {
-        // 渐变过渡带：顶近实底、底全透，alpha 单调递减，
-        // 行滑入连续消隐不半截停留
+        // 顶部消隐遮罩：顶全透（行完全隐去）、底不透（完整可见），
+        // alpha 单调递增；带高约行高一半，消隐够柔不成带
         val stops = AppCenterStickyGradientStops
         assertEquals(0f, stops.first().first, 0f)
         assertEquals(1f, stops.last().first, 0f)
-        assertTrue(stops.first().second >= 0.9f)
-        assertEquals(0f, stops.last().second, 0f)
+        assertEquals(0f, stops.first().second, 0f)
+        assertEquals(1f, stops.last().second, 0f)
         for (i in 1 until stops.size) {
             assertTrue(stops[i].first > stops[i - 1].first)
-            assertTrue(stops[i].second < stops[i - 1].second)
+            assertTrue(stops[i].second > stops[i - 1].second)
         }
-        // 带高约行高 2/3：消隐过程完整、置顶加高有限
-        assertTrue(AppCenterStickyGradientHeightDp in 24..48)
+        assertTrue(AppCenterStickyGradientHeightDp in 20..32)
+    }
+
+    private fun chipCard(
+        id: String,
+        kind: SmartCardKind = SmartCardKind.CALENDAR,
+        action: SmartCardAction = SmartCardAction.CalendarEvent(1L, null),
+        appearFromMs: Long = 0L,
+        deadlineMs: Long = 10_000L,
+        actionLabel: String = "加入会议",
+        target: TargetApp? = TargetApp("com.example", "飞书")
+    ) = SmartCard(
+        id = id, kind = kind, sourceLabel = "日历", fact = "会",
+        prep = null, actionLabel = actionLabel, sortMs = 0L,
+        deadlineMs = deadlineMs, action = action, sourceKey = id,
+        appearFromMs = appearFromMs, targetApp = target
+    )
+
+    @Test
+    fun intentChips_maxThree_expiryAndHostActionsFiltered() {
+        val cards = listOf(
+            chipCard("expired", deadlineMs = 500L),
+            chipCard("guide", kind = SmartCardKind.GUIDE,
+                action = SmartCardAction.Connect("calendar")),
+            chipCard("reminder", kind = SmartCardKind.APPOINTMENT,
+                action = SmartCardAction.CreateReminder(
+                    0L, 1L, "体检", null, null, false,
+                    SmartCardAction.Dial("10000"))),
+            chipCard("future", appearFromMs = 9_000L),
+            chipCard("a"), chipCard("b"), chipCard("c"), chipCard("d")
+        )
+        val chips = intentChips(cards, nowMs = 1_000L)
+        assertEquals(listOf("a", "b", "c"), chips.map { it.id })
+        // 无数据整行不出现
+        assertTrue(intentChips(emptyList(), 1_000L).isEmpty())
+        // 过期即消失
+        assertTrue(intentChips(listOf(chipCard("a")), 10_000L).isEmpty())
+    }
+
+    @Test
+    fun intentChipLabel_targetPlusAction_noDuplicate() {
+        assertEquals("飞书 · 加入会议", intentChipLabel(chipCard("a")))
+        assertEquals("加入会议", intentChipLabel(chipCard("a", target = null)))
+        assertEquals(
+            "飞书会议",
+            intentChipLabel(chipCard("a", actionLabel = "飞书会议"))
+        )
+    }
+
+    @Test
+    fun masthead_timeAndDate() {
+        val cal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 24, 13, 2, 0)
+        }
+        assertEquals("13:02", appCenterMastheadTime(cal))
+        // 2026-12-24 周四
+        assertEquals("12月24日 周四", appCenterMastheadDate(cal))
+    }
+
+    @Test
+    fun bottomBarPadding_chipsAddHeight() {
+        assertEquals(84, appCenterBottomBarPaddingDp(0, true))
+        assertEquals(84, appCenterBottomBarPaddingDp(3, false))
+        assertEquals(132, appCenterBottomBarPaddingDp(3, true))
     }
 
     @Test

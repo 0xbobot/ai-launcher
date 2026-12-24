@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -103,6 +106,8 @@ import com.bobot.ailauncher.data.UnreadJumpLog
 import com.bobot.ailauncher.data.hasUsageStatsPermission
 import com.bobot.ailauncher.data.MarketGuide
 import com.bobot.ailauncher.data.NotificationRepository
+import com.bobot.ailauncher.data.SmartCardActions
+import com.bobot.ailauncher.data.SmartCardRepository
 import com.bobot.ailauncher.data.SmsRepository
 import com.bobot.ailauncher.data.UserIntentMapping
 import com.bobot.ailauncher.data.deriveUnreadApps
@@ -114,7 +119,6 @@ import com.bobot.ailauncher.service.LauncherNotificationService
 import com.bobot.ailauncher.ui.theme.AILauncherColors
 import com.bobot.ailauncher.ui.theme.AppCenterBackgroundAlpha
 import com.bobot.ailauncher.ui.theme.pageTextureBackground
-import com.bobot.ailauncher.ui.theme.pageTextureGradientColors
 import com.bobot.ailauncher.ui.theme.rememberReduceMotion
 import com.bobot.ailauncher.ui.theme.statusBarsTopPadding
 import kotlinx.coroutines.delay
@@ -1051,6 +1055,19 @@ fun AppCenterContent(
     )
 
 
+    // F 意图小签：智能卡流同源（DayOverview 结论＋下一步动作），
+    // 分钟 tick 让过期签及时消失；聚焦时隐藏让位键盘。
+    val smartCards by SmartCardRepository.cards.collectAsState()
+    var chipNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            chipNowMs = System.currentTimeMillis()
+            delay(60_000L)
+        }
+    }
+    val chips = remember(smartCards, chipNowMs) { intentChips(smartCards, chipNowMs) }
+    val chipsVisible = !intentFocused && !imeVisible
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -1110,25 +1127,9 @@ fun AppCenterContent(
                 ) else Modifier.statusBarsTopPadding()
             )
     ) {
-        AppCenterHeaderSection(
-            isLandscapeAc = isLandscapeAc,
-            catalog = catalog,
-            displayResults = displayResults,
-            azApps = azApps,
-            queryField = queryField,
-            onQueryFieldChange = ::onQueryFieldChange,
-            // 意图清理（Bob 2026-11-08 23:38）：胶囊提交（键盘 Done）只收键盘，
-            // 不再问大模型。
-            onCapsuleSubmit = {
-                focusManager.clearFocus()
-                keyboardController?.hide()
-            },
-            intentFocused = intentFocused,
-            onIntentFocusedChange = { intentFocused = it },
-            onIntentBoundsChange = { intentBoundsInRoot = it },
-            onMorphButtonBoundsChange = { morphButtonBoundsInRoot = it },
-            focusManager = focusManager,
-            onOpenSettings = onOpenSettings,
+        AppCenterMasthead(
+            searching = searching,
+            searchCount = displayResults?.size ?: 0,
             onPullDownState = onPullDownState,
             onHeaderSwipeRightState = onHeaderSwipeRightState,
             density = density
@@ -1227,6 +1228,7 @@ fun AppCenterContent(
                 onSearchPositioned = { intentBoundsInRoot = it },
                 // 426：横屏 morph 按钮位 bounds 回传（与竖屏同一排除状态，见根 Box 观察者）
                 onMorphButtonPositioned = { morphButtonBoundsInRoot = it },
+                bottomContentPaddingDp = appCenterBottomBarPaddingDp(chips.size, chipsVisible),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -1249,6 +1251,7 @@ fun AppCenterContent(
                     .fillMaxSize()
                     // 应用中心升级：composing 期间结果区降透明度至 0.6（Bob 定稿③）
                     .graphicsLayer { alpha = if (composingDim) 0.6f else 1f }
+                    .appCenterTopFadeMask()
                     // 手指按下观察（不消费）：按下即停未读预览横向滚动
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
@@ -1265,7 +1268,8 @@ fun AppCenterContent(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 // v0.40.0：底部留出手势条高度，避免末行被手势条盖住
                 contentPadding = PaddingValues(
-                    top = AppCenterStickyGradientHeightDp.dp, bottom = 96.dp
+                    top = AppCenterStickyGradientHeightDp.dp,
+                    bottom = appCenterBottomBarPaddingDp(chips.size, chipsVisible).dp
                 )
             ) {
                 val results = displayResults
@@ -1347,31 +1351,6 @@ fun AppCenterContent(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
                 } // else 非搜索态：分类区 + A-Z 列表
             }
-            // 渐变过渡带（Bob 2026-12-24）：列表顶部同底色由实到透，
-            // 行滑入吸顶轨下时柔和消隐、不硬切断。颜色与页面纹理
-            // 渐变同源（pageTextureGradientColors，bottomLift 同
-            // 背景口径），按带所在位置在两端色间取近似值。带本身
-            // 不挂触摸，点按/滑动穿透到列表；rail 画在带上层。
-            val (textureTop, textureBottom) = pageTextureGradientColors(
-                AILauncherColors.current.isDark, bottomLift = true
-            )
-            val gradientBandColor = androidx.compose.ui.graphics.lerp(
-                textureTop, textureBottom, 0.18f
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(AppCenterStickyGradientHeightDp.dp)
-                    .background(
-                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                            colorStops = AppCenterStickyGradientStops
-                                .map { (fraction, alpha) ->
-                                    fraction to gradientBandColor.copy(alpha = alpha)
-                                }.toTypedArray()
-                        )
-                    )
-            )
             AppCenterRailSection(
                 listState = listState,
                 letters = letters,
@@ -1399,6 +1378,35 @@ fun AppCenterContent(
 
 
 
+        // F 意图胶囊沉底：底部意图栏浮在列表上，聚焦贴键盘上移
+        // （imePadding），横屏居中限宽；小签聚焦隐藏。
+        AppCenterIntentBottomBar(
+            chips = chips,
+            chipsVisible = chipsVisible,
+            queryField = queryField,
+            onQueryFieldChange = ::onQueryFieldChange,
+            onCapsuleSubmit = {
+                focusManager.clearFocus()
+                keyboardController?.hide()
+            },
+            intentFocused = intentFocused,
+            onIntentFocusedChange = { intentFocused = it },
+            onIntentBoundsChange = { intentBoundsInRoot = it },
+            onMorphButtonBoundsChange = { morphButtonBoundsInRoot = it },
+            focusManager = focusManager,
+            onOpenSettings = onOpenSettings,
+            onChipClick = { card -> SmartCardActions.performAction(context, card) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .then(
+                    if (isLandscapeAc) Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                    else Modifier.fillMaxWidth()
+                )
+                .padding(horizontal = 20.dp)
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp)
+        )
     // v0.40.0：长按 bottom sheet 已删除，改用每行自带的真弹窗菜单（AppPopupMenu）
     } // Box
     } // else 竖屏单列

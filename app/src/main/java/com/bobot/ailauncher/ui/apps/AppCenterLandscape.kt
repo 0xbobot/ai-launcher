@@ -183,6 +183,8 @@ fun AppCenterLandscape(
     // homeTarget effect——手指不松开时字母一变网格就瞬时落位（竖屏 v0.67.13 同款）。
     // 默认 null 保持旧调用点行为不变。
     homeLetter: Char? = null,
+    // F 意图胶囊沉底：底部意图栏占高，网格底部留白防末行被盖
+    bottomContentPaddingDp: Int = 96,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -380,7 +382,8 @@ fun AppCenterLandscape(
                 // v0.68.82（横屏专项第 1 项）：顶栏下滑 → D2（阈值沿用竖屏 80dp）
                 val headThreshPx = with(density) { 80.dp.toPx() }
                 // 浮层搜索打开时 in-flow 顶栏保持隐藏（与浮层互斥，不能两个搜索栏并存）。
-                if (!isTopBarCollapsed && !floatingSearch) {
+                // F 意图胶囊沉底：搜索沉底，横屏顶栏搜索行退场（刊头在上层）
+                if (false) {
                 LandscapeSearchRow(
                     searchFieldValue = searchFieldValue,
                     onSearchFieldChange = onSearchFieldChange,
@@ -438,7 +441,7 @@ fun AppCenterLandscape(
                                 alpha = if (searchFieldValue.composition != null) 0.6f else 1f
                             },
                         // 底部留出手势条高度，避免末行被手势条盖住（同竖屏）
-                        contentPadding = PaddingValues(top = searchResultsTopPadding(floatingSearch), bottom = 96.dp),
+                        contentPadding = PaddingValues(top = searchResultsTopPadding(floatingSearch), bottom = bottomContentPaddingDp.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -515,7 +518,7 @@ fun AppCenterLandscape(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(bottom = 96.dp),
+                    contentPadding = PaddingValues(bottom = bottomContentPaddingDp.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -654,7 +657,7 @@ fun AppCenterLandscape(
                 // 点搜索 → 浮层搜索栏盖在网格上方并直接进入输入态（聚焦＋弹
                 // 键盘，不用再点搜索栏），网格一格不动；点齿轮 → 设置；
                 // 滚回顶部 → 顶部栏回来、悬浮按钮消失。
-                if (isTopBarCollapsed && !floatingSearch) {
+                if (false && isTopBarCollapsed && !floatingSearch) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -695,7 +698,7 @@ fun AppCenterLandscape(
                 // 打字出结果后结果网格换上来，浮层继续当搜索栏（in-flow
                 // 顶栏被 floatingSearch 门压住，不会两个搜索栏并存）；
                 // 取消后浮层消失、网格回点按前的位置（见取消收尾两处）。
-                if (floatingSearch) {
+                if (false && floatingSearch) {
                     LandscapeSearchRow(
                         searchFieldValue = searchFieldValue,
                         onSearchFieldChange = onSearchFieldChange,

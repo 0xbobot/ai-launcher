@@ -84,6 +84,12 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusManager
@@ -115,6 +121,9 @@ import com.bobot.ailauncher.data.AppCatalog
 import com.bobot.ailauncher.data.AppInfo
 import com.bobot.ailauncher.data.AppUsageTracker
 import com.bobot.ailauncher.data.HiddenApps
+import com.bobot.ailauncher.data.SmartCard
+import com.bobot.ailauncher.data.SmartCardAction
+import com.bobot.ailauncher.data.SmartCardKind
 import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.ui.components.AppIconImage
 import com.bobot.ailauncher.ui.home.IntentCapsuleField
@@ -126,6 +135,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import java.util.Calendar
 
 /**
  * Stageshow 应用中心优化（Bob 2026-11-21 拍板「就按这个设计做」，设计文档
@@ -168,21 +178,39 @@ internal const val AppCenterStickyTrailSlotDp =
 internal const val AppCenterStickyTrailStartDp = AppCenterIconAxisDp
 
 /**
- * 列表与吸顶轨渐变过渡带（Bob 2026-12-24：「滚动和金线置顶之间
- * 要加渐变过渡效果，需要的话置顶可以加高一些」）：列表顶部叠一层
- * 同底色渐变带，行滑入时柔和消隐、不再在轨下沿硬切断；置顶区
- * 随之加高（列表顶部 contentPadding 让出带高，静止首行在带下
- * 完整可见，不被盖）。带高 36dp 约行高 2/3：行进入带内是连续
- * 消隐过程、顶端近实底完全隐去，不是半截停留（641 渐隐半露
- * 教训：渐变只盖滚动中的行、静止行不进带）。alpha 曲线顶
- * 0.94→中 0.55→底 0，单调递减（单测锁）。
+ * 列表顶部消隐（Bob 2026-12-24 F 定版）：664 同底色渐变带与透壁纸
+ * 复合底色差成白色硬带、评「太粗暴」——删带，改列表自身顶部 alpha
+ * 消隐遮罩（DstIn）：行滑入轨下透出真实背景，零色差、无带可看；
+ * 轨在列表外，置顶可读性不受影响。带高 28dp 约行高一半，alpha
+ * smoothstep 形（顶慢、中快、底慢），静止首行在带下完整可见
+ * （contentPadding 让出带高）。顶部不再叠上半区大渐变罩。
  */
-internal const val AppCenterStickyGradientHeightDp = 36
+internal const val AppCenterStickyGradientHeightDp = 28
 internal val AppCenterStickyGradientStops = listOf(
-    0f to 0.94f,
-    0.5f to 0.55f,
-    1f to 0f,
+    0f to 0f,
+    0.45f to 0.35f,
+    0.8f to 0.8f,
+    1f to 1f,
 )
+
+/** 列表顶部 alpha 消隐遮罩：只擦带内像素，带下原样。 */
+internal fun Modifier.appCenterTopFadeMask(): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val bandPx = AppCenterStickyGradientHeightDp.dp.toPx()
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = AppCenterStickyGradientStops
+                    .map { (fraction, alpha) -> fraction to Color.Black.copy(alpha = alpha) }
+                    .toTypedArray(),
+                startY = 0f,
+                endY = bandPx,
+            ),
+            size = Size(size.width, bandPx),
+            blendMode = BlendMode.DstIn,
+        )
+    }
 
 /** 轨槽位左边缘（相对轨容器）：固定网格，位置只由槽序决定。 */
 internal fun stickyTrailSlotXDp(position: Int): Int =
@@ -511,15 +539,8 @@ internal fun AppCenterStickyTrailRow(
             .clipToBounds(),
         contentAlignment = Alignment.CenterStart
     ) {
-        if (searching) {
-            Text(
-                text = appCenterCountText(searchCount),
-                fontSize = AILauncherType.Caption.fontSize,
-                color = AILauncherColors.current.Hint,
-                maxLines = 1
-            )
-            return@Box
-        }
+        // F 意图胶囊沉底：搜索计数移刊头右，轨行搜索态留空保高不跳。
+        if (searching) return@Box
         // 连续流渲染：可见窗口最近 9 个（最新最左，槽序 0..8），
         // 另带上下各一个候选槽（下一个待收在槽序 -1、刚被挤出
         // 右端的在槽序 9，透明不可点），进出只动位移与透明度，
@@ -713,21 +734,143 @@ internal fun firstPeekPkgs(
 ): Set<String> = (dockPkgs + unreadPkgs + azPkgs).distinct().take(3).toSet()
 
 /**
- * 刊头 + 搜索胶囊 + morph 齿轮（原 1091–1281 行；「问助手」行已删）。
- * intentFocused / intentBoundsInRoot / morphButtonBoundsInRoot 是调用点的
- * 可变状态：读走值、写走 setter lambda，语义不变。
+ * F 意图胶囊沉底（Bob 2026-12-24 选 F＋深化图定版）：顶部只剩刊头
+ * （小时间＋日期，天气归 Hero 不重复）与图标轨，搜索胶囊沉底变
+ * 意图入口；胶囊上方最多三签，复用智能卡流（DayOverview 结论卡
+ * 与各卡下一步动作同源，不另造判断），无数据整行不出现、过期即
+ * 消失。灯泡归程序坞不搬，齿轮随胶囊沉底 morph 不变。
+ */
+
+/** 刊头时间文案（纯函数）：HH:mm。 */
+internal fun appCenterMastheadTime(cal: Calendar): String =
+    "%02d:%02d".format(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+
+/** 刊头日期文案（纯函数）：M月d日 周X。 */
+internal fun appCenterMastheadDate(cal: Calendar): String {
+    val week = listOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
+    return "${cal.get(Calendar.MONTH) + 1}月${cal.get(Calendar.DAY_OF_MONTH)}日 " +
+        week[(cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
+}
+
+/**
+ * 意图小签选取（纯函数）：智能卡流原序取最多三张可直达的——
+ * 未到出现窗/已过截止点的不出（过期消失与卡片同口径）；引导卡
+ * （连接要宿主披露）、建提醒（要授权宿主执行）点签直达不了，
+ * 不出签免死点；其余走 SmartCardActions.performAction 直达。
+ */
+internal fun intentChips(cards: List<SmartCard>, nowMs: Long): List<SmartCard> =
+    cards.filter { card ->
+        card.appearFromMs <= nowMs && nowMs < card.deadlineMs &&
+            card.kind != SmartCardKind.GUIDE &&
+            card.action !is SmartCardAction.Connect &&
+            card.action !is SmartCardAction.CreateReminder &&
+            !card.hideActionButton
+    }.take(3)
+
+/** 小签文案（纯函数）：目标应用名＋下一步动作，同词不重复拼。 */
+internal fun intentChipLabel(card: SmartCard): String {
+    val target = card.targetApp?.label?.trim().orEmpty()
+    val action = card.actionLabel.trim()
+    return if (target.isEmpty() || action.contains(target)) action
+    else "$target · $action"
+}
+
+/** 底部意图栏占高（纯函数）：胶囊约 52＋边距，有签再加签行；列表底部留白据此防末行被盖。 */
+internal fun appCenterBottomBarPaddingDp(chipCount: Int, chipsVisible: Boolean): Int =
+    if (chipsVisible && chipCount > 0) 132 else 84
+
+/**
+ * 刊头：小时间左、日期右（搜索态右换计数）；下滑→D2、右滑→回
+ * Dock 档手势从旧顶栏迁来保留。横竖同刊头，横屏无轨。
  */
 @Composable
-fun AppCenterHeaderSection(
-    isLandscapeAc: Boolean,
-    catalog: AppCatalog.Snapshot?,
-    displayResults: List<AppInfo>?,
-    azApps: List<AppInfo>,
+fun AppCenterMasthead(
+    searching: Boolean,
+    searchCount: Int,
+    onPullDownState: State<() -> Unit>,
+    onHeaderSwipeRightState: State<() -> Unit>,
+    density: Density,
+) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            nowMs = now
+            delay(60_000L - (now % 60_000L) + 50L)
+        }
+    }
+    val cal = remember(nowMs) { Calendar.getInstance().apply { timeInMillis = nowMs } }
+    val headThreshPx = with(density) { 80.dp.toPx() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 4.dp)
+            .pointerInput(Unit) {
+                var accumY = 0f
+                var fired = false
+                detectVerticalDragGestures(
+                    onDragStart = { accumY = 0f; fired = false },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        if (fired) return@detectVerticalDragGestures
+                        accumY += dragAmount
+                        if (accumY > headThreshPx) {
+                            fired = true
+                            onPullDownState.value()
+                        }
+                    }
+                )
+            }
+            .pointerInput(Unit) {
+                var accumX = 0f
+                var fired = false
+                val hPx = with(density) { 48.dp.toPx() }
+                detectHorizontalDragGestures(
+                    onDragStart = { accumX = 0f; fired = false },
+                    onDragCancel = { fired = true },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        if (fired) return@detectHorizontalDragGestures
+                        accumX += dragAmount
+                        if (accumX > hPx) {
+                            fired = true
+                            onHeaderSwipeRightState.value()
+                        }
+                    }
+                )
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = appCenterMastheadTime(cal),
+            fontFamily = FontFamily.Serif,
+            fontSize = AILauncherType.Title.fontSize,
+            lineHeight = AILauncherType.Title.lineHeight,
+            fontWeight = FontWeight.Medium,
+            color = AILauncherColors.current.Title
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = if (searching) appCenterCountText(searchCount)
+            else appCenterMastheadDate(cal),
+            fontSize = AILauncherType.Caption.fontSize,
+            color = AILauncherColors.current.Hint,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * 底部意图栏：小签行（有才出、聚焦隐藏）＋搜索胶囊（齿轮 morph
+ * 并入右端同旧顶栏：失焦齿轮、聚焦/有字变清空 X，不可聚焦＋
+ * bounds 排除保留）。横屏居中限宽由调用点 modifier 给。
+ */
+@Composable
+fun AppCenterIntentBottomBar(
+    chips: List<SmartCard>,
+    chipsVisible: Boolean,
     queryField: TextFieldValue,
     onQueryFieldChange: (TextFieldValue) -> Unit,
-    // 意图清理（Bob 2026-11-08 23:38）：意图框不再有单独问 LLM 的入口——
-    // 胶囊提交（键盘 Done）只收键盘，不再调大模型；「问助手」行已删。
-    // 兜底（空态“有应用能打开，重试”→ 大模型再确认）不在此处，原样保留。
     onCapsuleSubmit: () -> Unit,
     intentFocused: Boolean,
     onIntentFocusedChange: (Boolean) -> Unit,
@@ -735,111 +878,81 @@ fun AppCenterHeaderSection(
     onMorphButtonBoundsChange: (Rect) -> Unit,
     focusManager: FocusManager,
     onOpenSettings: () -> Unit,
-    onPullDownState: State<() -> Unit>,
-    onHeaderSwipeRightState: State<() -> Unit>,
-    density: Density,
+    onChipClick: (SmartCard) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val query = queryField.text
-    // ---- Header（v0.68.44 杂志刊头，Bob 选 A）：INDEX kicker + 宋体"全部应用" + 数量 ----
-    // 顶栏下滑 → D2；顶栏右滑 → 回记住的 Dock 档（手势签名：右滑=更少）
-    val headThreshPx = with(density) { 80.dp.toPx() }
-    Column(
-        modifier = Modifier.pointerInput(Unit) {
-            var accumY = 0f
-            var fired = false
-            detectVerticalDragGestures(
-                onDragStart = { accumY = 0f; fired = false },
-                onVerticalDrag = { change, dragAmount ->
-                    change.consume()
-                    if (fired) return@detectVerticalDragGestures
-                    accumY += dragAmount
-                    if (accumY > headThreshPx) {
-                        fired = true
-                        onPullDownState.value()
-                    }
-                }
-            )
-        }
-    ) {
-        // A 杂志排版（Bob 2026-12-23）：删「全部应用」标题，搜索上移为
-        // 唯一顶栏——页面是什么靠搜索＋组标＋rail 表达，不靠标题字。
-        // 搜索计数新落点：搜索结果段首行组标式计数（见搜索结果段），
-        // 加载弱提示在列表 catalog-loading 项，顶栏不再跳高。
-        // 顶栏下滑/右滑手势迁到搜索行保留（外层 Column 下滑、本行右滑）。
-        if (!isLandscapeAc) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 16.dp, top = 8.dp)
-                .pointerInput(Unit) {
-                    // 顶栏右滑 → 回到记住的 Dock 行数（手势签名：右滑=更少）
-                    var accumX = 0f
-                    var fired = false
-                    val hPx = with(density) { 48.dp.toPx() }
-                    detectHorizontalDragGestures(
-                        onDragStart = { accumX = 0f; fired = false },
-                        onDragCancel = { fired = true },
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
-                            if (fired) return@detectHorizontalDragGestures
-                            accumX += dragAmount
-                            if (accumX > hPx) {
-                                fired = true
-                                onHeaderSwipeRightState.value()
-                            }
-                        }
-                    )
-                },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IntentCapsuleField(
-                value = queryField,
-                onValueChange = onQueryFieldChange,
-                onSubmit = onCapsuleSubmit,
-                showClearButton = false,
-                showSubmitButton = false,
-                keywordSubmitCallsOnSubmit = false,
-                showKeywords = false,
-                fusedBackground = true,
-                onFocusChanged = { onIntentFocusedChange(it) },
-                modifier = Modifier.weight(1f)
-                    .onGloballyPositioned { onIntentBoundsChange(it.boundsInRoot()) },
-                // 齿轮 morph 并入胶囊右端（A 方案）：失焦齿轮、聚焦/有字变
-                // 清空 X，同位同触控框 48dp；426 不可聚焦＋bounds 排除保留，
-                // 点 X 不抢焦点、不算点外面。圆盘去掉，图标直接坐胶囊内。
-                trailingContent = {
-                    IconButton(
-                        onClick = {
-                            if (query.isNotEmpty()) onQueryFieldChange(TextFieldValue(""))
-                            else if (intentFocused) focusManager.clearFocus()
-                            else onOpenSettings()
-                        },
-                        modifier = Modifier.testTag("appcenter_settings")
-                            .focusProperties { canFocus = false }
-                            .onGloballyPositioned { onMorphButtonBoundsChange(it.boundsInRoot()) }
+    Column(modifier = modifier) {
+        if (chipsVisible && chips.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for (card in chips) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .shadow(2.dp, RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(50))
+                            .background(AILauncherColors.current.Card)
+                            .border(1.dp, AILauncherColors.current.Divider, RoundedCornerShape(50))
+                            .clickable { onChipClick(card) }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (intentFocused || query.isNotEmpty()) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = "清空",
-                                tint = AILauncherColors.current.Title,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        } else {
-                            Icon(
-                                Icons.Filled.Settings,
-                                contentDescription = "设置",
-                                tint = AILauncherColors.current.Hint,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        Text(
+                            text = intentChipLabel(card),
+                            fontSize = AILauncherType.Footnote.fontSize,
+                            color = AILauncherColors.current.Title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-            )
+            }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        }  // if (!isLandscapeAc) 搜索区结束
-    }  // Header Column 闭合
+        IntentCapsuleField(
+            value = queryField,
+            onValueChange = onQueryFieldChange,
+            onSubmit = onCapsuleSubmit,
+            showClearButton = false,
+            showSubmitButton = false,
+            keywordSubmitCallsOnSubmit = false,
+            showKeywords = false,
+            fusedBackground = true,
+            onFocusChanged = { onIntentFocusedChange(it) },
+            modifier = Modifier.fillMaxWidth()
+                .onGloballyPositioned { onIntentBoundsChange(it.boundsInRoot()) },
+            trailingContent = {
+                IconButton(
+                    onClick = {
+                        if (query.isNotEmpty()) onQueryFieldChange(TextFieldValue(""))
+                        else if (intentFocused) focusManager.clearFocus()
+                        else onOpenSettings()
+                    },
+                    modifier = Modifier.testTag("appcenter_settings")
+                        .focusProperties { canFocus = false }
+                        .onGloballyPositioned { onMorphButtonBoundsChange(it.boundsInRoot()) }
+                ) {
+                    if (intentFocused || query.isNotEmpty()) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "清空",
+                            tint = AILauncherColors.current.Title,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.Settings,
+                            contentDescription = "设置",
+                            tint = AILauncherColors.current.Hint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        )
+    }
 }
 
 /**
