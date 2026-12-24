@@ -1092,6 +1092,43 @@ fun AppCenterContent(
     }
     val chipsVisible = !intentFocused && !imeVisible
 
+    // 底部栏意图收起（Bob 2026-12-24 居中版图）：上滑找应用累计
+    // 48dp 收起成齿轮位搜索钮，下滑/回顶展开，停留不弹回；
+    // 聚焦/有字/键盘时恒展开。快速 fling 单次位移大则直接贴合。
+    var intentBarCollapsed by remember { mutableStateOf(false) }
+    var intentBarSnap by remember { mutableStateOf(false) }
+    var intentBarAccumPx by remember { mutableStateOf(0f) }
+    val intentBarThresholdPx = with(density) {
+        IntentBarCollapseThresholdDp.dp.toPx()
+    }
+    val intentBarScrollConnection = remember(intentFocused, query, isLandscapeAc) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset, available: Offset, source: NestedScrollSource
+            ): Offset {
+                if (!intentFocused && query.isEmpty()) {
+                    val deltaPx = -consumed.y
+                    val atTop = !isLandscapeAc &&
+                        listState.firstVisibleItemIndex == 0 &&
+                        listState.firstVisibleItemScrollOffset == 0
+                    val (next, accum) = intentBarCollapsedAfterScroll(
+                        intentBarCollapsed, intentBarAccumPx, deltaPx,
+                        atTop, intentBarThresholdPx
+                    )
+                    if (next != intentBarCollapsed) {
+                        intentBarSnap = kotlin.math.abs(deltaPx) >
+                            intentBarThresholdPx * 2
+                    }
+                    intentBarCollapsed = next
+                    intentBarAccumPx = accum
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    val intentBarCollapsedEffective =
+        intentBarCollapsed && !intentFocused && !imeVisible && query.isEmpty()
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -1102,6 +1139,7 @@ fun AppCenterContent(
             // 2026-11-29 抽屉半透明（回桌面白闪）：纹理层即唯一遮罩，alpha 0.8，
             // 首页透 20% 出来；0.68.45“仍不透明”的口径就此作废。
             .pageTextureBackground(alpha = AppCenterBackgroundAlpha, bottomLift = true)
+            .nestedScroll(intentBarScrollConnection)
             // v0.68.93：点胶囊外释放焦点（观察不消费，列表滚动/点按照旧）
             .onGloballyPositioned { rootPosInRoot = it.positionInRoot() }
             .clearIntentFocusOnOutsideTap(
@@ -1245,7 +1283,7 @@ fun AppCenterContent(
                 onSearchPositioned = { intentBoundsInRoot = it },
                 // 426：横屏 morph 按钮位 bounds 回传（与竖屏同一排除状态，见根 Box 观察者）
                 onMorphButtonPositioned = { morphButtonBoundsInRoot = it },
-                bottomContentPaddingDp = appCenterBottomBarPaddingDp(chips.size, chipsVisible),
+                bottomContentPaddingDp = appCenterBottomBarPaddingDp(chips.size, chipsVisible, intentBarCollapsedEffective),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -1288,7 +1326,7 @@ fun AppCenterContent(
                 // v0.40.0：底部留出手势条高度，避免末行被手势条盖住
                 contentPadding = PaddingValues(
                     top = AppCenterListTopPaddingDp.dp,
-                    bottom = appCenterBottomBarPaddingDp(chips.size, chipsVisible).dp
+                    bottom = appCenterBottomBarPaddingDp(chips.size, chipsVisible, intentBarCollapsedEffective).dp
                 )
             ) {
                 val results = displayResults
@@ -1370,6 +1408,24 @@ fun AppCenterContent(
                 item { Spacer(modifier = Modifier.height(16.dp)) }
                 } // else 非搜索态：分类区 + A-Z 列表
             }
+            // 底部渐隐整幅含字母区（Bob 2026-12-24）：画在列表上、
+            // rail 下，rail 在上层深色可读可拖；不用 BlendMode。
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(IntentBottomFadeHeightDp.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = intentBottomFadeAlphas().mapIndexed { i, a ->
+                                (i.toFloat() / (intentBottomFadeAlphas().size - 1)) to
+                                    pageTextureGradientColors(
+                                        AILauncherColors.current.isDark, bottomLift = true
+                                    ).second.copy(alpha = a)
+                            }.toTypedArray()
+                        )
+                    )
+            )
             AppCenterRailSection(
                 listState = listState,
                 letters = letters,
@@ -1399,15 +1455,11 @@ fun AppCenterContent(
 
     } // Column
 
-    // 底部渐隐带（Bob 2026-12-24 优化图）：150dp 同页面底色渐变
-    // 画在列表上、胶囊下，行滑入先消隐再进胶囊下，不硬切不透字；
-    // 不用 BlendMode 遮罩（665-667 教训）。右缘让开字母导航 56dp，
-    // 渐隐只盖列表不盖 rail 与胶囊。不挂触摸，点按滑动穿透。
-    Box(
+    // 横屏底部渐隐整幅（含字母区）；竖屏渐隐在列表 Box 内 rail 下。
+    if (isLandscapeAc) Box(
         modifier = Modifier
             .align(Alignment.BottomStart)
             .fillMaxWidth()
-            .padding(end = 56.dp)
             .height(IntentBottomFadeHeightDp.dp)
             .background(
                 Brush.verticalGradient(
@@ -1428,6 +1480,14 @@ fun AppCenterContent(
     AppCenterIntentBottomBar(
             chips = chips,
             chipsVisible = chipsVisible,
+            collapsed = intentBarCollapsedEffective,
+            snapCollapse = intentBarSnap,
+            reduceMotion = reduceMotion,
+            isLandscape = isLandscapeAc,
+            onExpandSearch = {
+                intentBarCollapsed = false
+                intentBarAccumPx = 0f
+            },
             queryField = queryField,
             onQueryFieldChange = ::onQueryFieldChange,
             onCapsuleSubmit = {
@@ -1471,11 +1531,7 @@ fun AppCenterContent(
             },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .then(
-                    if (isLandscapeAc) Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                    else Modifier.fillMaxWidth()
-                )
-                .padding(horizontal = 20.dp)
+                .fillMaxWidth()
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp)

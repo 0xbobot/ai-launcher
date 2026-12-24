@@ -403,7 +403,38 @@ class AppCenterMagTest {
     fun bottomBarPadding_chipsAddHeight() {
         assertEquals(84, appCenterBottomBarPaddingDp(0, true))
         assertEquals(84, appCenterBottomBarPaddingDp(3, false))
-        assertEquals(132, appCenterBottomBarPaddingDp(3, true))
+        assertEquals(120, appCenterBottomBarPaddingDp(3, true))
+        assertEquals(84, appCenterBottomBarPaddingDp(3, true, collapsed = true))
+    }
+
+    @Test
+    fun intentBarCollapse_scrollIntentThresholds() {
+        // 上滑累计超 48 收起；未超不收；反向先抵消
+        var r = intentBarCollapsedAfterScroll(false, 0f, 30f, false, 48f)
+        assertEquals(false, r.first)
+        r = intentBarCollapsedAfterScroll(false, r.second, 30f, false, 48f)
+        assertEquals(true, r.first)
+        // 停留不弹回；下滑累计超 48 展开；回顶立即展开
+        r = intentBarCollapsedAfterScroll(true, 0f, 0f, false, 48f)
+        assertEquals(true, r.first)
+        r = intentBarCollapsedAfterScroll(true, 0f, -30f, false, 48f)
+        assertEquals(true, r.first)
+        r = intentBarCollapsedAfterScroll(true, r.second, -30f, false, 48f)
+        assertEquals(false, r.first)
+        r = intentBarCollapsedAfterScroll(true, 0f, 10f, true, 48f)
+        assertEquals(false, r.first)
+    }
+
+    @Test
+    fun intentBarWidth_centeredDeductsRail() {
+        // 竖屏 411 宽：扣两侧 56 预留，右端不压字母、视觉居中
+        assertEquals(299, intentBarExpandedWidthDp(411, false))
+        // 横屏限 560；窄屏不小于收起钮
+        assertEquals(560, intentBarExpandedWidthDp(911, true))
+        assertEquals(52, intentBarExpandedWidthDp(100, false))
+        assertEquals(36, IntentChipHeightDp)
+        assertEquals(48, IntentChipTouchHeightDp)
+        assertEquals(52, IntentBarCollapsedSizeDp)
     }
 
     @Test

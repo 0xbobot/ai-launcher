@@ -25,6 +25,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MailOutline
@@ -789,6 +791,42 @@ internal const val IntentBottomFadeHeightDp = 150
 /** 底部渐隐带 alpha 曲线（纯函数）：顶全透→底全实，单调递增。 */
 internal fun intentBottomFadeAlphas(): List<Float> = listOf(0f, 0.35f, 0.72f, 1f)
 
+/** 小签视觉高（dp，Bob 2026-12-24 居中版图）：36 高与轨/胶囊协调，触控外扩 48。 */
+internal const val IntentChipHeightDp = 36
+internal const val IntentChipTouchHeightDp = 48
+
+/** 底部栏收起阈值/收起钮尺寸/右缘 rail 预留（dp）。 */
+internal const val IntentBarCollapseThresholdDp = 48
+internal const val IntentBarCollapsedSizeDp = 52
+internal const val IntentBarRailReserveDp = 56
+
+/**
+ * 底部栏随滚动收起判定（纯函数）：上滑累计超 48dp 收起成齿轮位
+ * 搜索钮，下滑累计超 48dp/回顶展开；反向先抵消，停留不弹回。
+ * deltaPx>0 为内容上移。复用灯泡页底栏同口径判定。
+ */
+internal fun intentBarCollapsedAfterScroll(
+    currentCollapsed: Boolean,
+    accumulatedDeltaPx: Float,
+    deltaPx: Float,
+    atTop: Boolean,
+    thresholdPx: Float
+): Pair<Boolean, Float> = bulbBottomBarHiddenAfterScroll(
+    currentCollapsed, accumulatedDeltaPx, deltaPx,
+    scrollValuePx = if (atTop) 0 else 1, thresholdPx = thresholdPx
+)
+
+/**
+ * 展开胶囊宽（纯函数）：整体以屏幕中线居中，最大宽扣两侧 rail
+ * 预留（右端停在字母列之前不压字母，左缘相应内收视觉仍居中）；
+ * 横屏再限 560。窄屏不小于收起钮尺寸。
+ */
+internal fun intentBarExpandedWidthDp(containerDp: Int, isLandscape: Boolean): Int {
+    val byRail = containerDp - IntentBarRailReserveDp * 2
+    val capped = if (isLandscape) minOf(560, byRail) else byRail
+    return maxOf(IntentBarCollapsedSizeDp, capped)
+}
+
 /** 小签文案（纯函数）：目标应用名＋下一步动作，同词不重复拼。 */
 internal fun intentChipLabel(card: SmartCard): String {
     val target = card.targetApp?.label?.trim().orEmpty()
@@ -798,18 +836,25 @@ internal fun intentChipLabel(card: SmartCard): String {
 }
 
 /** 底部意图栏占高（纯函数）：胶囊约 52＋边距，有签再加签行；列表底部留白据此防末行被盖。 */
-internal fun appCenterBottomBarPaddingDp(chipCount: Int, chipsVisible: Boolean): Int =
-    if (chipsVisible && chipCount > 0) 132 else 84
+internal fun appCenterBottomBarPaddingDp(
+    chipCount: Int, chipsVisible: Boolean, collapsed: Boolean = false
+): Int = if (!collapsed && chipsVisible && chipCount > 0) 120 else 84
 
 /**
- * 底部意图栏：小签行（有才出、聚焦隐藏）＋搜索胶囊（齿轮 morph
- * 并入右端同旧顶栏：失焦齿轮、聚焦/有字变清空 X，不可聚焦＋
- * bounds 排除保留）。横屏居中限宽由调用点 modifier 给。
+ * 底部意图栏（居中版，Bob 2026-12-24）：小签 36dp 高同轴居中＋
+ * 搜索胶囊居中限宽（最大宽扣 rail 区，右端不压字母）。上滑收起
+ * 时小签淡出、胶囊向齿轮位收缩裁切，齿轮原地 morph 成 52dp
+ * 搜索钮，锚点不动无大闪；点钮展开并聚焦键盘。横屏同口径居中。
  */
 @Composable
 internal fun AppCenterIntentBottomBar(
     chips: List<IntentChip>,
     chipsVisible: Boolean,
+    collapsed: Boolean,
+    snapCollapse: Boolean,
+    reduceMotion: Boolean,
+    isLandscape: Boolean,
+    onExpandSearch: () -> Unit,
     queryField: TextFieldValue,
     onQueryFieldChange: (TextFieldValue) -> Unit,
     onCapsuleSubmit: () -> Unit,
@@ -823,76 +868,152 @@ internal fun AppCenterIntentBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val query = queryField.text
-    Column(modifier = modifier) {
-        if (chipsVisible && chips.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+    val progress by animateFloatAsState(
+        targetValue = if (collapsed) 1f else 0f,
+        animationSpec = tween(
+            if (snapCollapse || reduceMotion) 0 else 240,
+            easing = FastOutSlowInEasing
+        ),
+        label = "intentBarCollapse"
+    )
+    var wantFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(wantFocus) {
+        if (wantFocus) {
+            kotlinx.coroutines.delay(80)
+            wantFocus = false
+        }
+    }
+    val expandAndFocus = {
+        onExpandSearch()
+        wantFocus = true
+    }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val expandedWidth = intentBarExpandedWidthDp(
+            maxWidth.value.toInt(), isLandscape
+        ).dp
+        Column(
+            modifier = Modifier.width(expandedWidth).align(Alignment.BottomCenter),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (chipsVisible && chips.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .height(((IntentChipTouchHeightDp + 8) * (1f - progress)).dp)
+                        .clipToBounds()
+                        .graphicsLayer { alpha = 1f - progress },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (chip in chips) {
+                        Box(
+                            modifier = Modifier
+                                .height(IntentChipTouchHeightDp.dp)
+                                .clickable(enabled = progress < 0.5f) { onChipClick(chip) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .height(IntentChipHeightDp.dp)
+                                    .shadow(2.dp, RoundedCornerShape(50))
+                                    .clip(RoundedCornerShape(50))
+                                    .background(AILauncherColors.current.Card)
+                                    .border(
+                                        1.dp, AILauncherColors.current.Divider,
+                                        RoundedCornerShape(50)
+                                    )
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = chip.label,
+                                    fontSize = 12.5.sp,
+                                    color = AILauncherColors.current.Title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            // 胶囊向齿轮位收缩：外框宽渐缩、右端锚定，内框保持展开宽
+            // 左侧被裁，齿轮位置几乎不动；过半齿轮 morph 成搜索钮。
+            Box(
+                modifier = Modifier.fillMaxWidth().height(IntentBarCollapsedSizeDp.dp)
             ) {
-                for (chip in chips) {
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .shadow(2.dp, RoundedCornerShape(50))
-                            .clip(RoundedCornerShape(50))
-                            .background(AILauncherColors.current.Card)
-                            .border(1.dp, AILauncherColors.current.Divider, RoundedCornerShape(50))
-                            .clickable { onChipClick(chip) }
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = chip.label,
-                            fontSize = AILauncherType.Footnote.fontSize,
-                            color = AILauncherColors.current.Title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                val capsuleWidth = expandedWidth +
+                    (IntentBarCollapsedSizeDp.dp - expandedWidth) * progress
+                Box(
+                    modifier = Modifier
+                        .width(capsuleWidth)
+                        .height(IntentBarCollapsedSizeDp.dp)
+                        .align(Alignment.CenterEnd)
+                        .clip(RoundedCornerShape(50))
+                ) {
+                    IntentCapsuleField(
+                        value = queryField,
+                        onValueChange = onQueryFieldChange,
+                        onSubmit = onCapsuleSubmit,
+                        showClearButton = false,
+                        showSubmitButton = false,
+                        keywordSubmitCallsOnSubmit = false,
+                        showKeywords = false,
+                        fusedBackground = true,
+                        requestFocusOnMount = wantFocus,
+                        onFocusChanged = { onIntentFocusedChange(it) },
+                        modifier = Modifier.width(expandedWidth)
+                            .align(Alignment.CenterEnd)
+                            .onGloballyPositioned {
+                                onIntentBoundsChange(it.boundsInRoot())
+                            },
+                        trailingContent = {
+                            IconButton(
+                                onClick = {
+                                    if (collapsed) expandAndFocus()
+                                    else if (query.isNotEmpty()) {
+                                        onQueryFieldChange(TextFieldValue(""))
+                                    } else if (intentFocused) {
+                                        focusManager.clearFocus()
+                                    } else onOpenSettings()
+                                },
+                                modifier = Modifier.testTag("appcenter_settings")
+                                    .focusProperties { canFocus = false }
+                                    .onGloballyPositioned {
+                                        onMorphButtonBoundsChange(it.boundsInRoot())
+                                    }
+                            ) {
+                                when {
+                                    progress > 0.5f -> Icon(
+                                        Icons.Filled.Search,
+                                        contentDescription = "搜索",
+                                        tint = AILauncherColors.current.Title,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    intentFocused || query.isNotEmpty() -> Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "清空",
+                                        tint = AILauncherColors.current.Title,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    else -> Icon(
+                                        Icons.Filled.Settings,
+                                        contentDescription = "设置",
+                                        tint = AILauncherColors.current.Hint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    )
+                    if (collapsed) {
+                        Box(
+                            modifier = Modifier.matchParentSize()
+                                .clickable { expandAndFocus() }
                         )
                     }
                 }
             }
         }
-        IntentCapsuleField(
-            value = queryField,
-            onValueChange = onQueryFieldChange,
-            onSubmit = onCapsuleSubmit,
-            showClearButton = false,
-            showSubmitButton = false,
-            keywordSubmitCallsOnSubmit = false,
-            showKeywords = false,
-            fusedBackground = true,
-            onFocusChanged = { onIntentFocusedChange(it) },
-            modifier = Modifier.fillMaxWidth()
-                .onGloballyPositioned { onIntentBoundsChange(it.boundsInRoot()) },
-            trailingContent = {
-                IconButton(
-                    onClick = {
-                        if (query.isNotEmpty()) onQueryFieldChange(TextFieldValue(""))
-                        else if (intentFocused) focusManager.clearFocus()
-                        else onOpenSettings()
-                    },
-                    modifier = Modifier.testTag("appcenter_settings")
-                        .focusProperties { canFocus = false }
-                        .onGloballyPositioned { onMorphButtonBoundsChange(it.boundsInRoot()) }
-                ) {
-                    if (intentFocused || query.isNotEmpty()) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = "清空",
-                            tint = AILauncherColors.current.Title,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        Icon(
-                            Icons.Filled.Settings,
-                            contentDescription = "设置",
-                            tint = AILauncherColors.current.Hint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-        )
     }
 }
 
