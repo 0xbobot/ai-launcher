@@ -348,16 +348,6 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun masthead_timeAndDate() {
-        val cal = Calendar.getInstance().apply {
-            set(2026, Calendar.DECEMBER, 24, 13, 2, 0)
-        }
-        assertEquals("13:02", appCenterMastheadTime(cal))
-        // 2026-12-24 周四
-        assertEquals("12月24日 周四", appCenterMastheadDate(cal))
-    }
-
-    @Test
     fun bottomBarPadding_chipsAddHeight() {
         assertEquals(84, appCenterBottomBarPaddingDp(0, true))
         assertEquals(84, appCenterBottomBarPaddingDp(3, false))

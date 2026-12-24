@@ -1128,13 +1128,6 @@ fun AppCenterContent(
                 ) else Modifier.statusBarsTopPadding()
             )
     ) {
-        AppCenterMasthead(
-            searching = searching,
-            searchCount = displayResults?.size ?: 0,
-            onPullDownState = onPullDownState,
-            onHeaderSwipeRightState = onHeaderSwipeRightState,
-            density = density
-        )
         // 常驻细行（竖屏）：样式固定不闪，只更新徽章与图标轨内容；
         // 横屏不做轨（8 列网格一行滚过 8 个，轨立刻爆满）。
         if (!isLandscapeAc) {

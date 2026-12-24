@@ -131,7 +131,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import java.util.Calendar
 
 /**
  * Stageshow 应用中心优化（Bob 2026-11-21 拍板「就按这个设计做」，设计文档
@@ -510,8 +509,16 @@ internal fun AppCenterStickyTrailRow(
             .clipToBounds(),
         contentAlignment = Alignment.CenterStart
     ) {
-        // F 意图胶囊沉底：搜索计数移刊头右，轨行搜索态留空保高不跳。
-        if (searching) return@Box
+        // 搜索态轨行显示计数（刊头撤除后计数回轨行，保高不跳）。
+        if (searching) {
+            Text(
+                text = appCenterCountText(searchCount),
+                fontSize = AILauncherType.Caption.fontSize,
+                color = AILauncherColors.current.Hint,
+                maxLines = 1
+            )
+            return@Box
+        }
         // 连续流渲染：可见窗口最近 9 个（最新最左，槽序 0..8），
         // 另带上下各一个候选槽（下一个待收在槽序 -1、刚被挤出
         // 右端的在槽序 9，透明不可点），进出只动位移与透明度，
@@ -705,23 +712,11 @@ internal fun firstPeekPkgs(
 ): Set<String> = (dockPkgs + unreadPkgs + azPkgs).distinct().take(3).toSet()
 
 /**
- * F 意图胶囊沉底（Bob 2026-12-24 选 F＋深化图定版）：顶部只剩刊头
- * （小时间＋日期，天气归 Hero 不重复）与图标轨，搜索胶囊沉底变
+ * F 意图胶囊沉底（Bob 2026-12-24 选 F＋深化图定版）：顶部只剩图标轨（刊头时间日期与状态栏重复，Bob 2026-12-24 撤），搜索胶囊沉底变
  * 意图入口；胶囊上方最多三签，复用智能卡流（DayOverview 结论卡
  * 与各卡下一步动作同源，不另造判断），无数据整行不出现、过期即
  * 消失。灯泡归程序坞不搬，齿轮随胶囊沉底 morph 不变。
  */
-
-/** 刊头时间文案（纯函数）：HH:mm。 */
-internal fun appCenterMastheadTime(cal: Calendar): String =
-    "%02d:%02d".format(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
-
-/** 刊头日期文案（纯函数）：M月d日 周X。 */
-internal fun appCenterMastheadDate(cal: Calendar): String {
-    val week = listOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
-    return "${cal.get(Calendar.MONTH) + 1}月${cal.get(Calendar.DAY_OF_MONTH)}日 " +
-        week[(cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
-}
 
 /**
  * 意图小签选取（纯函数）：智能卡流原序取最多三张可直达的——
@@ -749,87 +744,6 @@ internal fun intentChipLabel(card: SmartCard): String {
 /** 底部意图栏占高（纯函数）：胶囊约 52＋边距，有签再加签行；列表底部留白据此防末行被盖。 */
 internal fun appCenterBottomBarPaddingDp(chipCount: Int, chipsVisible: Boolean): Int =
     if (chipsVisible && chipCount > 0) 132 else 84
-
-/**
- * 刊头：小时间左、日期右（搜索态右换计数）；下滑→D2、右滑→回
- * Dock 档手势从旧顶栏迁来保留。横竖同刊头，横屏无轨。
- */
-@Composable
-fun AppCenterMasthead(
-    searching: Boolean,
-    searchCount: Int,
-    onPullDownState: State<() -> Unit>,
-    onHeaderSwipeRightState: State<() -> Unit>,
-    density: Density,
-) {
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val now = System.currentTimeMillis()
-            nowMs = now
-            delay(60_000L - (now % 60_000L) + 50L)
-        }
-    }
-    val cal = remember(nowMs) { Calendar.getInstance().apply { timeInMillis = nowMs } }
-    val headThreshPx = with(density) { 80.dp.toPx() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 4.dp)
-            .pointerInput(Unit) {
-                var accumY = 0f
-                var fired = false
-                detectVerticalDragGestures(
-                    onDragStart = { accumY = 0f; fired = false },
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        if (fired) return@detectVerticalDragGestures
-                        accumY += dragAmount
-                        if (accumY > headThreshPx) {
-                            fired = true
-                            onPullDownState.value()
-                        }
-                    }
-                )
-            }
-            .pointerInput(Unit) {
-                var accumX = 0f
-                var fired = false
-                val hPx = with(density) { 48.dp.toPx() }
-                detectHorizontalDragGestures(
-                    onDragStart = { accumX = 0f; fired = false },
-                    onDragCancel = { fired = true },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        if (fired) return@detectHorizontalDragGestures
-                        accumX += dragAmount
-                        if (accumX > hPx) {
-                            fired = true
-                            onHeaderSwipeRightState.value()
-                        }
-                    }
-                )
-            },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = appCenterMastheadTime(cal),
-            fontFamily = FontFamily.Serif,
-            fontSize = AILauncherType.Title.fontSize,
-            lineHeight = AILauncherType.Title.lineHeight,
-            fontWeight = FontWeight.Medium,
-            color = AILauncherColors.current.Title
-        )
-        Spacer(modifier = Modifier.weight(1f))
-        Text(
-            text = if (searching) appCenterCountText(searchCount)
-            else appCenterMastheadDate(cal),
-            fontSize = AILauncherType.Caption.fontSize,
-            color = AILauncherColors.current.Hint,
-            maxLines = 1
-        )
-    }
-}
 
 /**
  * 底部意图栏：小签行（有才出、聚焦隐藏）＋搜索胶囊（齿轮 morph
