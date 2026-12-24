@@ -3,6 +3,7 @@ package com.bobot.ailauncher.ui.apps
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -334,6 +335,35 @@ internal fun railItemIndexAtWithDeadZone(
 internal fun railWaveSigmaSlots(slotHeightDp: Float): Float =
     if (slotHeightDp <= 0f) 1.6f
     else (51.75f / slotHeightDp).coerceIn(1.2f, 4.5f)
+
+/**
+ * 聚焦窗淡出曲线（Bob 2026-12-24 选 A＋气泡居中，结合自有设计不照抄
+ * 参考）：scrub 时整列不挪位置，只做对比度减法——聚焦槽全亮，
+ * ±1 槽 0.55、±2 槽 0.28、其余 0.10，非聚焦信息退后，清晰来自
+ * 「其他退后」；松手（[focusSlot] < 0）全亮恢复。距离以显示槽为
+ * 单位，凝缩段同理（聚焦字母所在段距离 0）。纯函数单测锁。
+ */
+internal fun railFocusAlpha(slotIndex: Int, focusSlot: Int): Float {
+    if (focusSlot < 0) return 1f
+    return when (kotlin.math.abs(slotIndex - focusSlot)) {
+        0 -> 1f
+        1 -> 0.55f
+        2 -> 0.28f
+        else -> 0.10f
+    }
+}
+
+/** 显示槽下标：聚焦项目落在第几个显示槽（凝缩段内字母归其段槽）。 */
+internal fun railFocusSlotIndex(itemIndex: Int, slots: List<RailDisplaySlot>): Int {
+    if (itemIndex < 0) return -1
+    slots.forEachIndexed { s, slot ->
+        when (slot) {
+            is RailDisplaySlot.Icon -> if (slot.itemIndex == itemIndex) return s
+            is RailDisplaySlot.Segment -> if (itemIndex in slot.letterIndices) return s
+        }
+    }
+    return -1
+}
 
 /**
  * rail 字母字体（纯函数，供单测）：2026-11-21 曾定宋体，2026-12-05
@@ -724,6 +754,26 @@ internal fun WaveRail(
             }
         }
 
+        // 聚焦窗（Bob 2026-12-24）：scrub 聚焦槽 + 快速 scrub 贴合判定——
+        // 聚焦变化间隔 <180ms 判定快速滑动，淡出直接贴合不逐个演
+        // （659 图标轨教训同口径），慢滑 120ms 柔和过渡，减动态贴合。
+        val focusSlot = railFocusSlotIndex(displayIndex, slots)
+        var prevFocusSlot by remember { mutableIntStateOf(focusSlot) }
+        var lastFocusChangeMs by remember {
+            androidx.compose.runtime.mutableLongStateOf(0L)
+        }
+        val focusNowMs = android.os.SystemClock.uptimeMillis()
+        val focusFast = focusSlot != prevFocusSlot &&
+            lastFocusChangeMs != 0L &&
+            focusNowMs - lastFocusChangeMs < 180L
+        androidx.compose.runtime.SideEffect {
+            if (focusSlot != prevFocusSlot) {
+                lastFocusChangeMs = focusNowMs
+                prevFocusSlot = focusSlot
+            }
+        }
+        val focusAlphaDurationMs = if (reduceMotion || focusFast) 0 else 120
+
         // 锚点列：紧凑靠下，常显（visible=false 的隐形触发区不绘制）。
         // 凝缩索引（Bob 2026-12-05）：静止只画图标槽＋段锚点槽（段标签
         // 「A–D」全尺寸不裁），精确字母靠触摸比例落点＋气泡报字；
@@ -764,6 +814,12 @@ internal fun WaveRail(
                     targetValue = gTarget,
                     animationSpec = tween(if (reduceMotion) 0 else 60),
                     label = "waveG"
+                )
+                // 聚焦窗淡出：只动 alpha，整列不挪位置（波浪位移既有）
+                val focusAlpha by animateFloatAsState(
+                    targetValue = railFocusAlpha(s, focusSlot),
+                    animationSpec = tween(focusAlphaDurationMs),
+                    label = "railFocusAlpha"
                 )
                 Box(
                     modifier = Modifier.weight(1f),
@@ -826,6 +882,7 @@ internal fun WaveRail(
                                 modifier = Modifier
                                     .height((labelFontSp * 1.17f).dp)
                                     .graphicsLayer {
+                                        alpha = focusAlpha
                                         translationX =
                                             dirSign * bulgePx * g + waveShiftX * g
                                         translationY = d * spreadPx * g
@@ -845,6 +902,7 @@ internal fun WaveRail(
                             val waveMod = Modifier
                                 .size(RAIL_ICON_SIZE)
                                 .graphicsLayer {
+                                    alpha = focusAlpha
                                     translationX =
                                         dirSign * bulgePx * g + waveShiftX * g
                                     translationY = d * spreadPx * g
@@ -921,13 +979,21 @@ internal fun WaveRail(
                     .offset {
                         IntOffset(
                             (dirSign * bubbleOutX).roundToInt(),
-                            // 气泡中心对准精确字母触摸区中心（凝缩索引：
-                            // 段槽内按比例的字母区中心，不是段槽中心）
-                            (railItemCenterY(idx, railTopPx, railHpx, slots) -
+                            // 气泡固定 rail 垂直中心报聚焦字（Bob 2026-12-24
+                            // A＋气泡居中）：scrub 全程位置不动，只换字，
+                            // 不跟手指上下跑抢焦；房子/眼睛拉拽偏移保留。
+                            (railTopPx + railHpx / 2f -
                                 hPx / 2f + bubblePullOffsetY).roundToInt()
                         )
                     }
                     .size(64.dp)
+                    // AccentSoft 实心底＋深金字（聚焦窗）：金环透明底
+                    // 对比弱，实心软金底守金色克制、不抄参考蓝实心。
+                    .background(
+                        AILauncherColors.current.AccentSoft
+                            .copy(alpha = bubbleRingAlpha),
+                        CircleShape
+                    )
                     .border(
                         bubbleBorderWidth,
                         AILauncherColors.current.Accent.copy(alpha = bubbleRingAlpha),
@@ -942,7 +1008,7 @@ internal fun WaveRail(
                         // 凝缩索引：气泡字母 28sp（RailBubble token），
                         // 与 rail 段标签同一无衬线
                         style = AILauncherType.RailBubble,
-                        color = AILauncherColors.current.Title
+                        color = AILauncherColors.current.AccentDeep
                     )
                 } else {
                     // v0.68.6：精致版 HouseGlyph（细描边+圆角+门洞）
@@ -951,7 +1017,7 @@ internal fun WaveRail(
                             // v0.68.25（Bob）：上拉 1x→2.5x 跟手；消散段先去掉，到阈值直接回主页
                             val houseScale = 1f + housePull * 1.5f
                             HouseGlyph(
-                                color = AILauncherColors.current.Title,
+                                color = AILauncherColors.current.AccentDeep,
                                 modifier = Modifier
                                     .size(RAIL_BUBBLE_ICON_SIZE)
                                     .graphicsLayer {
@@ -962,14 +1028,14 @@ internal fun WaveRail(
                         }
                         // v0.68.8：线条风，与房子同款描边
                         RailItem.Star -> StarGlyph(
-                            color = AILauncherColors.current.Title,
+                            color = AILauncherColors.current.AccentDeep,
                             modifier = Modifier.size(RAIL_BUBBLE_ICON_SIZE)
                         )
                         RailItem.Eye -> {
                             // v0.68.20：下拉 1x→2x，配合震动给解锁反馈
                             val eyeScale = 1f + eyePull * 1f
                             EyeOffGlyph(
-                                color = AILauncherColors.current.Title,
+                                color = AILauncherColors.current.AccentDeep,
                                 modifier = Modifier
                                     .size(RAIL_BUBBLE_ICON_SIZE)
                                     .graphicsLayer {
@@ -979,17 +1045,17 @@ internal fun WaveRail(
                             )
                         }
                         is RailItem.Letter -> StarGlyph(
-                            color = AILauncherColors.current.Title,
+                            color = AILauncherColors.current.AccentDeep,
                             modifier = Modifier.size(RAIL_BUBBLE_ICON_SIZE)
                         )
                         // 折叠组（419）：收纳盒气泡，同款细描边
                         RailItem.Fold -> FoldGlyph(
-                            color = AILauncherColors.current.Title,
+                            color = AILauncherColors.current.AccentDeep,
                             modifier = Modifier.size(RAIL_BUBBLE_ICON_SIZE)
                         )
                         // 未读组：信封气泡，同款细描边
                         RailItem.Unread -> UnreadGlyph(
-                            color = AILauncherColors.current.Title,
+                            color = AILauncherColors.current.AccentDeep,
                             modifier = Modifier.size(RAIL_BUBBLE_ICON_SIZE)
                         )
                     }

@@ -38,6 +38,9 @@ object AILauncherColors {
         val Hint: Color = if (isDark) Color(0xFF6B6560) else Color(0xFF8A8378)
         val Accent: Color = Color(0xFFC9A227)      // sparkle 金（深浅通用）
         val AccentSoft: Color = if (isDark) Color(0xFF3A3226) else Color(0xFFF6ECD4)
+        // 深金字（rail 聚焦气泡 AccentSoft 实心底上，2026-12-24）：
+        // 浅底用深金保证对比，深色底 AccentSoft 偏暗、字回 Accent 本色
+        val AccentDeep: Color = if (isDark) Color(0xFFC9A227) else Color(0xFF8A6D10)
         val Success: Color = Color(0xFF4C9A52)     // 成功绿（深浅通用）
         val Alert: Color = Color(0xFFE5484D)       // 未读角标红（深浅通用）
         val Divider: Color = if (isDark) Color(0xFF3A362F) else Color(0xFFE8E2D9)

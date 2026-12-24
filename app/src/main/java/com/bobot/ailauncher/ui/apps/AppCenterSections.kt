@@ -463,6 +463,9 @@ internal fun AppCenterStickyTrailRow(
     searching: Boolean,
     searchCount: Int,
     reduceMotion: Boolean,
+    // rail scrub 聚焦项（聚焦窗，Bob 2026-12-24）：轨内对应徽章
+    // 同步金色强调，松手 null 恢复；只动徽章配色，不动轨布局。
+    railFocusItem: RailItem? = null,
     onLaunchApp: (AppInfo) -> Unit,
     onJumpToSection: (AppCenterStickySection) -> Unit,
 ) {
@@ -526,10 +529,31 @@ internal fun AppCenterStickyTrailRow(
                         else onJumpToSection(entry.section)
                     }
                 ) {
-                    StickyTrailEntryContent(entry)
+                    StickyTrailEntryContent(
+                        entry,
+                        emphasized = stickyBadgeMatchesRailFocus(entry, railFocusItem),
+                        reduceMotion = reduceMotion
+                    )
                 }
             }
         }
+    }
+}
+
+/** 轨徽章是否对应 rail scrub 聚焦项（聚焦窗同步强调，纯函数单测锁）。 */
+internal fun stickyBadgeMatchesRailFocus(
+    entry: AppCenterStickyTrailEntry,
+    focus: RailItem?,
+): Boolean {
+    if (entry.app != null || focus == null) return false
+    return when (focus) {
+        is RailItem.Letter -> entry.section.badge == AppCenterStickyBadge.Letter &&
+            entry.section.letter == focus.char
+        RailItem.Star -> entry.section.badge == AppCenterStickyBadge.Dock
+        RailItem.Unread -> entry.section.badge == AppCenterStickyBadge.Unread
+        RailItem.Fold -> entry.section.badge == AppCenterStickyBadge.Fold
+        RailItem.Eye -> entry.section.badge == AppCenterStickyBadge.Hidden
+        RailItem.House -> false
     }
 }
 
@@ -546,7 +570,11 @@ internal fun stickyBadgeLabel(section: AppCenterStickySection): String =
 /** 轨元素内容：徽章方块（浅金底深金字/图标）或应用迷你图标，
  * 同规格 22dp 圆角 6；样式固定，换内容不换样式。 */
 @Composable
-private fun StickyTrailEntryContent(entry: AppCenterStickyTrailEntry) {
+private fun StickyTrailEntryContent(
+    entry: AppCenterStickyTrailEntry,
+    emphasized: Boolean = false,
+    reduceMotion: Boolean = false,
+) {
     val app = entry.app
     if (app != null) {
         AppIconImage(
@@ -559,14 +587,34 @@ private fun StickyTrailEntryContent(entry: AppCenterStickyTrailEntry) {
         return
     }
     val section = entry.section
+    // 聚焦强调：实心金底＋白字/图标，与 rail 气泡同步；180ms 渐变，
+    // 减动态贴合。非强调沿浅金底深金字原样。
+    val badgeBg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (emphasized) AILauncherColors.current.Accent
+        else AILauncherColors.current.AccentSoft,
+        animationSpec = androidx.compose.animation.core.tween(
+            if (reduceMotion) 0 else 180
+        ),
+        label = "stickyBadgeBg"
+    )
+    val badgeFg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (emphasized) androidx.compose.ui.graphics.Color.White
+        else AILauncherColors.current.Accent,
+        animationSpec = androidx.compose.animation.core.tween(
+            if (reduceMotion) 0 else 180
+        ),
+        label = "stickyBadgeFg"
+    )
     Box(
         modifier = Modifier
             .size(AppCenterStickyTrailIconDp.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(AILauncherColors.current.AccentSoft)
+            .background(badgeBg)
             .border(
                 width = 1.dp,
-                color = AILauncherColors.current.Accent.copy(alpha = 0.35f),
+                color = AILauncherColors.current.Accent.copy(
+                    alpha = if (emphasized) 1f else 0.35f
+                ),
                 shape = RoundedCornerShape(6.dp)
             ),
         contentAlignment = Alignment.Center
@@ -582,7 +630,7 @@ private fun StickyTrailEntryContent(entry: AppCenterStickyTrailEntry) {
             Icon(
                 imageVector = badgeIcon,
                 contentDescription = null,
-                tint = AILauncherColors.current.Accent,
+                tint = badgeFg,
                 modifier = Modifier.size(14.dp).semantics { invisibleToUser() }
             )
         } else {
@@ -592,7 +640,7 @@ private fun StickyTrailEntryContent(entry: AppCenterStickyTrailEntry) {
                 fontSize = AILauncherType.Caption.fontSize,
                 lineHeight = AILauncherType.Caption.lineHeight,
                 fontWeight = FontWeight.SemiBold,
-                color = AILauncherColors.current.Accent,
+                color = badgeFg,
                 maxLines = 1
             )
         }
@@ -1690,6 +1738,8 @@ fun BoxScope.AppCenterRailSection(
     hiddenUnlocked: Boolean,
     onHeaderSwipeRight: () -> Unit,
     onUnlockHiddenApps: () -> Unit,
+    // 聚焦窗：scrub 聚焦项上报（轨徽章同步强调），松手 null
+    onRailFocusChange: (RailItem?) -> Unit = {},
 ) {
     // 应用中心底部上滑已删除（Bob 2026-11-03：避免操作干扰）。
     // Rail：波浪字母导航（v0.24，学 Niagara/参考视频）——只做定位
@@ -1743,6 +1793,7 @@ fun BoxScope.AppCenterRailSection(
         var lastHousePull by remember { mutableStateOf(0f) }
         var lastEyePull by remember { mutableStateOf(0f) }
         val stopGlide: () -> Unit = {
+            onRailFocusChange(null)
             // v0.68.93：松手收尾——最后一次改向的目标可能还差一帧没落位
             // （effect 等帧期间松手），按最后记录的字母补一次瞬时落位，
             // 已在位则无操作；下面的 pull 复位沿旧口径。
@@ -1782,6 +1833,7 @@ fun BoxScope.AppCenterRailSection(
             else -> null
         }
         val onRailItem: (RailItem) -> Unit = { item ->
+            onRailFocusChange(item)
             // 466（Bob 2026-11-08 20:11 rail 滑不到收藏和未读）：非字母项
             // 不是 glide——松手时 stopGlide 不许弹回任何字母。latestGlideLetter
             // 只在字母路径（glideToLetter）赋值、从未清掉，滑过字母再到
@@ -1881,7 +1933,7 @@ fun BoxScope.AppCenterRailSection(
                 mirrorIndex = railItems.indexOf(item)
                 onRailItem(item)
             },
-            onRelease = { mirrorIndex = null },
+            onRelease = { mirrorIndex = null; onRailFocusChange(null) },
             // 人体工学同步：隐形触发区与可见 rail 同占比同底距，
             // 触摸映射严格对齐（此前整高 0.85、顶边差约 11dp）
             railFraction = RAIL_FRACTION_PORTRAIT,

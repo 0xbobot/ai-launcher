@@ -1,6 +1,7 @@
 package com.bobot.ailauncher.ui.apps
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -214,5 +215,69 @@ class AppCenterMagTest {
         assertEquals(0, stickyTrailAnimDurationMs(-1, false, 179L))
         assertEquals(360, stickyTrailAnimDurationMs(1, false, 180L))
         assertEquals(360, stickyTrailAnimDurationMs(-1, false, 1000L))
+    }
+
+    @Test
+    fun railFocusWindow_alphaCurve() {
+        // 聚焦窗（Bob 2026-12-24 A＋气泡居中）：聚焦槽全亮，
+        // ±1 0.55、±2 0.28、其余 0.10；松手（focusSlot=-1）全亮
+        assertEquals(1f, railFocusAlpha(5, 5), 0f)
+        assertEquals(0.55f, railFocusAlpha(4, 5), 0f)
+        assertEquals(0.55f, railFocusAlpha(6, 5), 0f)
+        assertEquals(0.28f, railFocusAlpha(3, 5), 0f)
+        assertEquals(0.28f, railFocusAlpha(7, 5), 0f)
+        assertEquals(0.10f, railFocusAlpha(2, 5), 0f)
+        assertEquals(0.10f, railFocusAlpha(20, 5), 0f)
+        assertEquals(1f, railFocusAlpha(0, -1), 0f)
+        assertEquals(1f, railFocusAlpha(20, -1), 0f)
+    }
+
+    @Test
+    fun railFocusWindow_slotIndex() {
+        // 全字母：每字母一槽；凝缩：段内字母归段槽；无聚焦 -1
+        val items = buildRailItems(
+            hasDock = true, letters = listOf('A', 'B', 'C', 'F'),
+            hasHidden = true, hasFold = false, hasUnread = true
+        )
+        val full = railDisplaySlots(items, RailDisplayMode.FULL)
+        assertEquals(-1, railFocusSlotIndex(-1, full))
+        items.forEachIndexed { i, _ ->
+            assertEquals(i, railFocusSlotIndex(i, full))
+        }
+        val condensed = railDisplaySlots(items, RailDisplayMode.CONDENSED)
+        val letterB = items.indexOfFirst { it is RailItem.Letter && it.char == 'B' }
+        val letterF = items.indexOfFirst { it is RailItem.Letter && it.char == 'F' }
+        // A/B/C 同段槽，F 在下一段槽
+        assertEquals(
+            railFocusSlotIndex(items.indexOfFirst {
+                it is RailItem.Letter && it.char == 'A'
+            }, condensed),
+            railFocusSlotIndex(letterB, condensed)
+        )
+        assertTrue(railFocusSlotIndex(letterF, condensed) >
+            railFocusSlotIndex(letterB, condensed))
+    }
+
+    @Test
+    fun stickyBadge_matchesRailFocus() {
+        fun entry(badge: AppCenterStickyBadge, letter: Char? = null) =
+            AppCenterStickyTrailEntry(
+                AppCenterStickySection(
+                    badge = badge, letter = letter,
+                    headerIndex = 0, appStartIndex = 1, apps = emptyList()
+                )
+            )
+        assertTrue(stickyBadgeMatchesRailFocus(
+            entry(AppCenterStickyBadge.Letter, 'B'), RailItem.Letter('B')))
+        assertFalse(stickyBadgeMatchesRailFocus(
+            entry(AppCenterStickyBadge.Letter, 'B'), RailItem.Letter('C')))
+        assertTrue(stickyBadgeMatchesRailFocus(
+            entry(AppCenterStickyBadge.Unread), RailItem.Unread))
+        assertTrue(stickyBadgeMatchesRailFocus(
+            entry(AppCenterStickyBadge.Dock), RailItem.Star))
+        assertFalse(stickyBadgeMatchesRailFocus(
+            entry(AppCenterStickyBadge.Letter, 'B'), null))
+        assertFalse(stickyBadgeMatchesRailFocus(
+            entry(AppCenterStickyBadge.Letter, 'B'), RailItem.House))
     }
 }

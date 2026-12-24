@@ -577,6 +577,8 @@ fun AppCenterContent(
         sections = stickySections,
         density = density
     )
+    // rail scrub 聚焦项（聚焦窗）：rail 段上报，轨徽章同步金色强调
+    var railFocusItem by remember { mutableStateOf<RailItem?>(null) }
     // v0.41.31（Bob）：打开应用中心默认从 A（首个字母组）开始，不显示 Dock 分区；
     // 除非用户点 rail ★ 才去看 Dock
     var dockInitialScrollDone by remember { mutableStateOf(false) }
@@ -1137,6 +1139,7 @@ fun AppCenterContent(
                 searching = searching,
                 searchCount = displayResults?.size ?: 0,
                 reduceMotion = reduceMotion,
+                railFocusItem = railFocusItem,
                 onLaunchApp = { launchApp(it) },
                 onJumpToSection = { section ->
                     scope.launch { listState.animateScrollToItem(section.headerIndex) }
@@ -1362,7 +1365,8 @@ fun AppCenterContent(
                 hapticView = hapticView,
                 hiddenUnlocked = hiddenUnlocked,
                 onHeaderSwipeRight = { onHeaderSwipeRightState.value() },
-                onUnlockHiddenApps = ::unlockHiddenApps
+                onUnlockHiddenApps = ::unlockHiddenApps,
+                onRailFocusChange = { railFocusItem = it }
             )
         }
     }
