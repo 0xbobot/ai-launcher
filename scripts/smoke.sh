@@ -2008,7 +2008,7 @@ band_pick_row() {
 import re, sys
 path, lo, hi, xmax, want = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
 data = open(path, encoding="utf-8", errors="replace").read()
-skip_sub = ("全部应用", "款 ·", "查我明天的日程", "想做什么", "不常用", "一键隐藏", "藏起来的应用")
+skip_sub = ("全部应用", "款 ·", " · ", "查我明天的日程", "想做什么", "不常用", "一键隐藏", "藏起来的应用")
 best = None
 for n in re.findall(r"<node[^>]*>", data):
     m = re.search(r'text="([^"]*)"', n)
@@ -2043,7 +2043,7 @@ band_max_row_bottom() {
 import re, sys
 path, xmax = sys.argv[1], int(sys.argv[2])
 data = open(path, encoding="utf-8", errors="replace").read()
-skip_sub = ("全部应用", "款 ·", "查我明天的日程", "想做什么", "不常用", "一键隐藏", "藏起来的应用")
+skip_sub = ("全部应用", "款 ·", " · ", "查我明天的日程", "想做什么", "不常用", "一键隐藏", "藏起来的应用")
 best = 0
 for n in re.findall(r"<node[^>]*>", data):
     m = re.search(r'text="([^"]*)"', n)
