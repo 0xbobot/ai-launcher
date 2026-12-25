@@ -866,7 +866,7 @@ internal fun unreadPreviewShortSentence(preview: String): String {
     val text = preview.trim().replace(Regex("[ \\t]+"), " ")
     if (text.isEmpty()) return text
     val end = text.indexOfFirst { it in "。！？!?\n" }
-    return if (end >= 0) text.substring(0, end + 1) else text
+    return if (end >= 0) text.substring(0, if (text[end] == '\n') end else end + 1) else text
 }
 
 /** 底部渐隐带高（dp）：行滑入先消隐再进胶囊下，不硬切不透字。 */
