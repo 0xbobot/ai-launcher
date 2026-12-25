@@ -525,6 +525,10 @@ fun resolveReviewAction(
  */
 object ReviewInboxStore {
     private const val PREFS = "daily_review_inbox"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     private const val KEY_ITEMS = "items_v1"
 
     fun record(context: Context, message: DailyReviewMessage) {
@@ -552,7 +556,7 @@ object ReviewInboxStore {
     }
 
     private fun loadAll(context: Context): List<DailyReviewMessage> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs(context)
             .getString(KEY_ITEMS, null) ?: return emptyList()
         val array = JSONArray(raw)
         val out = mutableListOf<DailyReviewMessage>()
@@ -590,7 +594,7 @@ object ReviewInboxStore {
                 }
             )
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs(context)
             .edit().putString(KEY_ITEMS, array.toString()).apply()
     }
 }
@@ -601,11 +605,15 @@ object ReviewInboxStore {
  */
 object ReviewJudgmentStore {
     private const val PREFS = "daily_review_judgments"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     private const val PREFIX = "j_"
 
     fun save(context: Context, suggestion: ReviewSuggestion) {
         try {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val prefs = this.prefs(context)
             val json = JSONObject().apply {
                 put("hash", suggestion.hash)
                 put("push", suggestion.push)
@@ -652,7 +660,7 @@ object ReviewJudgmentStore {
     /** 判过返回判断（30 天内有效），没判过/过期返回 null。 */
     fun load(context: Context, hash: String): ReviewSuggestion? {
         return try {
-            val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val raw = prefs(context)
                 .getString(PREFIX + hash, null) ?: return null
             val obj = JSONObject(raw)
             val savedMs = obj.optLong("savedMs", 0L)
@@ -699,11 +707,15 @@ object ReviewJudgmentStore {
  */
 object ReviewHistoryStore {
     private const val PREFS = "daily_review_history"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     private const val KEY_LOG = "log_v1"
 
     fun save(context: Context, log: String) {
         try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            prefs(context).edit()
                 .putString(KEY_LOG, log)
                 .apply()
         } catch (_: Exception) {
@@ -714,7 +726,7 @@ object ReviewHistoryStore {
     /** 存过的完整历史；没有/读失败返回空串（调用方当作没有上下文）。 */
     fun load(context: Context): String {
         return try {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs(context)
                 .getString(KEY_LOG, null).orEmpty()
         } catch (_: Exception) {
             ""
@@ -731,6 +743,10 @@ object ReviewHistoryStore {
  */
 object ReviewCardStore {
     private const val PREFS = "daily_review_cards"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     private const val KEY_CARDS = "cards_v1"
 
     fun save(context: Context, cards: List<SmartCard>) {
@@ -769,7 +785,7 @@ object ReviewCardStore {
                     }
                 )
             }
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs(context)
                 .edit().putString(KEY_CARDS, array.toString()).apply()
         } catch (_: Exception) {
             // 静默：卡片存不上，复盘白跑一次，不崩
@@ -778,7 +794,7 @@ object ReviewCardStore {
 
     fun load(context: Context): List<SmartCard> {
         return try {
-            val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val raw = prefs(context)
                 .getString(KEY_CARDS, null) ?: return emptyList()
             val array = JSONArray(raw)
             val out = mutableListOf<SmartCard>()
