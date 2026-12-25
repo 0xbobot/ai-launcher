@@ -253,6 +253,11 @@ fun AppCenterContent(
     val unreadApps = remember(azApps, badgeCounts) { deriveUnreadApps(azApps, badgeCounts) }
     val unreadMemberPkgs = remember(unreadApps) { unreadApps.map { it.packageName }.toSet() }
     val unreadVisible = unreadApps.isNotEmpty()
+    // 改版未读限三行折叠展开态（锚点占位随之算，见 unreadSectionSize）。
+    var unreadExpanded by remember { mutableStateOf(false) }
+    val unreadTotal = remember(unreadApps, badgeCounts) {
+        unreadApps.sumOf { badgeCounts[it.packageName] ?: 0 }
+    }
     val dockApps = remember(catalog, dockTick, hidden, unreadMemberPkgs) {
         val pinned = UiPrefs.getDockPinned(context)
         if (pinned.isEmpty()) emptyList()
@@ -462,7 +467,11 @@ fun AppCenterContent(
     // 未读组段占位：N 行＋组间呼吸 1 项（始终展开、无组底行；464 起组头
     // 已删，不再占 1 项）；N==0 时不占位。未读段在 Dock 分区之后、A 组之前，
     // 字母锚点随之后移，折叠/隐藏段锚点亦然。
-    val unreadSectionSize = if (unreadVisible) unreadApps.size + 1 else 0
+    // 改版：组头删、限三行——占位＝可见行＋折叠行（>3 时 1）。
+    val unreadSectionSize = if (unreadVisible) {
+        unreadVisibleCount(unreadApps.size, unreadExpanded) +
+            if (unreadFoldText(unreadApps.size, unreadExpanded) != null) 1 else 0
+    } else 0
     // 未读首行 index（464 起组头已删：此前是组头 index，值不变，仍是
     // Dock 分区之后第一项，现指向未读第一行；搜索取消/默认进入/rail
     // 信封的落点都是它）。
@@ -535,7 +544,7 @@ fun AppCenterContent(
     // letterAnchors/foldHeaderIndex/hiddenHeaderIndex 同口径。
     val stickySections = remember(
         dockApps, unreadApps, unreadVisible, azGroups, letterAnchors,
-        foldVisible, foldExpandedState, foldMembers, foldHeaderIndex,
+        foldVisible, foldExpandedState, foldMembers, foldHeaderIndex, unreadExpanded,
         hiddenApps, hiddenUnlocked, inactiveTargets, hiddenHeaderIndex,
         dockSectionSize, unreadSectionSize
     ) {
@@ -552,8 +561,10 @@ fun AppCenterContent(
                 AppCenterStickySection(
                     badge = AppCenterStickyBadge.Unread,
                     headerIndex = unreadFirstIndex,
-                    appStartIndex = unreadFirstIndex + 1,
-                    apps = unreadApps,
+                    appStartIndex = unreadFirstIndex,
+                    apps = unreadApps.take(
+                        unreadVisibleCount(unreadApps.size, unreadExpanded)
+                    ),
                 )
             )
             azGroups.forEach { (letter, apps) ->
@@ -1083,11 +1094,12 @@ fun AppCenterContent(
             } else emptyList()
         }
     }
-    val chips = remember(smartCards, chipNowMs, unreadApps, chipEvents) {
+    val chips = remember(smartCards, chipNowMs, unreadApps, chipEvents, badgeCounts) {
         intentChips(
             smartCards, chipNowMs,
             unreadApps = unreadApps,
-            nextMeeting = nextIntentMeeting(chipEvents, chipNowMs)
+            nextMeeting = nextIntentMeeting(chipEvents, chipNowMs),
+            unreadCounts = badgeCounts
         )
     }
     val chipsVisible = !intentFocused && !imeVisible
@@ -1199,6 +1211,11 @@ fun AppCenterContent(
                 searchCount = displayResults?.size ?: 0,
                 reduceMotion = reduceMotion,
                 railFocusItem = railFocusItem,
+                unreadTotal = unreadTotal,
+                unreadAppCount = unreadApps.size,
+                onJumpUnread = {
+                    scope.launch { listState.animateScrollToItem(unreadFirstIndex) }
+                },
                 onLaunchApp = { launchApp(it) },
                 onJumpToSection = { section ->
                     scope.launch { listState.animateScrollToItem(section.headerIndex) }
@@ -1380,7 +1397,9 @@ fun AppCenterContent(
                     onDisableAppNotifications = onDisableUnreadNotifications,
                     unreadVisible = unreadVisible,
                     actions = rowActions,
-                    entranceBase = dockSectionSize
+                    entranceBase = dockSectionSize,
+                    unreadExpanded = unreadExpanded,
+                    onToggleUnreadExpanded = { unreadExpanded = !unreadExpanded }
                 )
                 AppCenterLetterGroupsSection(
                     azGroups = azGroups,

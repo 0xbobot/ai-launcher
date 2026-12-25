@@ -134,6 +134,9 @@ internal fun AppRow(
     // 量测后经 onPreviewOverflow 回报。滚动只动预览文字，不劫持手势。
     previewMarquee: Boolean = false,
     onPreviewOverflow: ((Boolean) -> Unit)? = null,
+    // 改版未读行：红角标改右侧文字计数、图钉缩成名字后小标记，
+    // 图标不再被角标+图钉双压。只未读行传 true。
+    badgeAsTextCount: Boolean = false,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -364,7 +367,7 @@ internal fun AppRow(
                             .clip(RoundedCornerShape(12.dp))
                             .graphicsLayer { alpha = contentAlpha }
                     )
-                    AppBadge(
+                    if (!badgeAsTextCount) AppBadge(
                         count = badgeCount,
                         height = 18.dp,
                         modifier = Modifier
@@ -372,9 +375,9 @@ internal fun AppRow(
                             .offset(x = 4.dp, y = (-4).dp)
                             .graphicsLayer { alpha = contentAlpha }
                     )
-                    // 置顶图钉：与未读角标对角（角标右上、图钉右下），
-                    // 不挤应用名/角标/行尾动作；拖动弱化同 contentAlpha。
-                    if (showPinnedMark && isPinned) {
+                    // 置顶图钉：改版未读行移到名字后（见下），其余行
+                    // 仍图标右下；拖动弱化同 contentAlpha。
+                    if (showPinnedMark && isPinned && !badgeAsTextCount) {
                         PinnedMark(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
@@ -394,6 +397,7 @@ internal fun AppRow(
                 Column(
                     modifier = Modifier.weight(1f)
                 ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = displayLabel ?: app.label.toString(),
                         // A 杂志排版：名字 15sp Medium（Body token＋Medium），预览 Caption 12sp 不变
@@ -403,16 +407,40 @@ internal fun AppRow(
                         color = AILauncherColors.current.Title.copy(alpha = contentAlpha),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (badgeAsTextCount && showPinnedMark && isPinned) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "◆ 已置顶",
+                            fontSize = AILauncherType.Caption.fontSize,
+                            color = AILauncherColors.current.Accent
+                                .copy(alpha = contentAlpha),
+                            maxLines = 1
+                        )
+                    }
+                    }
                     if (preview != null) {
                         UnreadPreviewText(
                             preview = preview,
-                            color = AILauncherColors.current.Hint.copy(alpha = contentAlpha),
+                            // 改版：预览墨色加深，浅壁纸上不再发飘。
+                            color = AILauncherColors.current.Title
+                                .copy(alpha = 0.62f * contentAlpha),
                             marquee = previewMarquee,
                             onOverflow = onPreviewOverflow
                         )
                     }
+                }
+                if (badgeAsTextCount && badgeCount > 0) {
+                    Text(
+                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                        fontSize = AILauncherType.Body.fontSize,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        color = AILauncherColors.current.Alert
+                            .copy(alpha = contentAlpha),
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 12.dp)
+                    )
                 }
                 // 文案审计第 2 批：首进 peek——行尾常驻 ★／眼睛小图标（低 alpha、
                 // 可点按，与滑动浮层同款图标与动作）；浮层展开／拖动中不显示；

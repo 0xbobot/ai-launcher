@@ -317,7 +317,7 @@ class AppCenterMagTest {
     )
 
     @Test
-    fun intentChips_maxThree_expiryAndHostActionsFiltered() {
+    fun intentChips_singleConcrete_expiryAndHostActionsFiltered() {
         val cards = listOf(
             chipCard("expired", deadlineMs = 500L),
             chipCard("guide", kind = SmartCardKind.GUIDE,
@@ -330,7 +330,7 @@ class AppCenterMagTest {
             chipCard("a"), chipCard("b"), chipCard("c"), chipCard("d")
         )
         val chips = intentChips(cards, nowMs = 1_000L)
-        assertEquals(listOf("a", "b", "c"), chips.map { (it as IntentChip.Card).card.id })
+        assertEquals(listOf("a"), chips.map { (it as IntentChip.Card).card.id })
         // 无数据整行不出现
         assertTrue(intentChips(emptyList(), 1_000L).isEmpty())
         // 过期即消失
@@ -359,14 +359,27 @@ class AppCenterMagTest {
         val chips = intentChips(
             emptyList(), nowMs = 1_000L,
             unreadApps = listOf(app("a", "飞书"), app("b", "微信"), app("c", "抖音")),
-            nextMeeting = meeting
+            nextMeeting = meeting,
+            unreadCounts = mapOf("a" to 24, "b" to 3)
         )
-        // 未读最多两应用＋下一场会，共三签
-        assertEquals(3, chips.size)
-        assertEquals("飞书 · 看未读", chips[0].label)
-        assertEquals("微信 · 看未读", chips[1].label)
-        assertTrue(chips[2] is IntentChip.Meeting)
-        assertTrue(chips[2].label.endsWith("看日程"))
+        // 改版只留一个具体小签：未读最多应用带真实条数
+        assertEquals(1, chips.size)
+        assertEquals("飞书 24 条未读 · 去看", chips[0].label)
+        // 无未读时下一场会单签
+        val meetingOnly = intentChips(
+            emptyList(), nowMs = 1_000L, nextMeeting = meeting
+        )
+        assertEquals(1, meetingOnly.size)
+        assertTrue(meetingOnly[0] is IntentChip.Meeting)
+        assertTrue(meetingOnly[0].label.endsWith("看日程"))
+        // 空泛「打开看看」卡不出签，落到未读具体签
+        val generic = intentChips(
+            listOf(chipCard("g", actionLabel = "打开看看")),
+            nowMs = 1_000L,
+            unreadApps = listOf(app("a", "飞书")),
+            unreadCounts = mapOf("a" to 24)
+        )
+        assertEquals("飞书 24 条未读 · 去看", generic[0].label)
         // 有智能卡时不补位
         val withCard = intentChips(
             listOf(chipCard("a")), nowMs = 1_000L,
@@ -401,10 +414,10 @@ class AppCenterMagTest {
 
     @Test
     fun bottomBarPadding_chipsAddHeight() {
-        assertEquals(84, appCenterBottomBarPaddingDp(0, true))
-        assertEquals(84, appCenterBottomBarPaddingDp(3, false))
-        assertEquals(120, appCenterBottomBarPaddingDp(3, true))
-        assertEquals(84, appCenterBottomBarPaddingDp(3, true, collapsed = true))
+        assertEquals(76, appCenterBottomBarPaddingDp(0, true))
+        assertEquals(76, appCenterBottomBarPaddingDp(1, false))
+        assertEquals(112, appCenterBottomBarPaddingDp(1, true))
+        assertEquals(76, appCenterBottomBarPaddingDp(1, true, collapsed = true))
     }
 
     @Test
@@ -427,14 +440,14 @@ class AppCenterMagTest {
 
     @Test
     fun intentBarWidth_centeredDeductsRail() {
-        // 竖屏 411 宽：扣两侧 56 预留，右端不压字母、视觉居中
-        assertEquals(299, intentBarExpandedWidthDp(411, false))
+        // 改版收窄：竖屏 411 宽扣两侧 64 预留，右端不压字母、居中
+        assertEquals(283, intentBarExpandedWidthDp(411, false))
         // 横屏限 560；窄屏不小于收起钮
         assertEquals(560, intentBarExpandedWidthDp(911, true))
-        assertEquals(52, intentBarExpandedWidthDp(100, false))
+        assertEquals(48, intentBarExpandedWidthDp(100, false))
         assertEquals(36, IntentChipHeightDp)
         assertEquals(48, IntentChipTouchHeightDp)
-        assertEquals(52, IntentBarCollapsedSizeDp)
+        assertEquals(48, IntentBarCollapsedSizeDp)
     }
 
     @Test
@@ -458,5 +471,20 @@ class AppCenterMagTest {
             entry(AppCenterStickyBadge.Letter, 'B'), null))
         assertFalse(stickyBadgeMatchesRailFocus(
             entry(AppCenterStickyBadge.Letter, 'B'), RailItem.House))
+    }
+
+    @Test
+    fun unreadRedesign_overviewFoldPreview() {
+        assertEquals("未读 32 · 5 个应用", unreadOverviewText(32, 5))
+        assertEquals("", unreadOverviewText(0, 0))
+        assertEquals(3, unreadVisibleCount(5, expanded = false))
+        assertEquals(5, unreadVisibleCount(5, expanded = true))
+        assertEquals(2, unreadVisibleCount(2, expanded = false))
+        assertEquals("还有 2 个应用有未读 ›", unreadFoldText(5, false))
+        assertEquals("收起未读 ›", unreadFoldText(5, true))
+        assertEquals(null, unreadFoldText(3, false))
+        assertEquals("账号与邮箱已更新。", unreadPreviewShortSentence("账号与邮箱已更新。后面还有长尾"))
+        assertEquals("OpenAI 的圣诞更新", unreadPreviewShortSentence("OpenAI 的圣诞更新"))
+        assertEquals("第一行", unreadPreviewShortSentence("第一行\n第二行"))
     }
 }

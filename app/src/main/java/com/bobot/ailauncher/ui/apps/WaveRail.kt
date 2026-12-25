@@ -452,7 +452,10 @@ internal fun WaveRail(
     railFraction: Float = RAIL_FRACTION_PORTRAIT,
     letterAlpha: Float = 0.6f,
     // 竖屏强制全字母不折叠（Bob 2026-12-24）；横屏 false 维持凝缩
-    forceFullLetters: Boolean = false
+    forceFullLetters: Boolean = false,
+    // 改版（2026-12-25）：完整 A-Z 里没应用的字母弱化、当前组字母金色。
+    presentLetters: Set<Char> = emptySet(),
+    currentLetter: Char? = null
 ) {
     val density = LocalDensity.current
     val hapticView = LocalView.current
@@ -860,6 +863,22 @@ internal fun WaveRail(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
+                    // 改版：符号区与字母区细线分开（首个字母槽顶边一线，
+                    // 不占槽高、触摸映射不变）。
+                    if (s > 0 && slot is RailDisplaySlot.Segment &&
+                        slots[s - 1] is RailDisplaySlot.Icon
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .width(16.dp)
+                                .height(1.dp)
+                                .background(
+                                    AILauncherColors.current.Divider
+                                        .copy(alpha = 0.8f)
+                                )
+                        )
+                    }
                     when (slot) {
                         is RailDisplaySlot.Segment -> {
                             // 显式 trim + 关 fontPadding：spike 实测现行默认
@@ -887,11 +906,21 @@ internal fun WaveRail(
                             // 波浪位移既有保留，不放大——Bob 2025-10-25 口径）
                             val segActive = displayIndex >= 0 &&
                                 displayIndex in slot.letterIndices
+                            // 当前组字母常驻金色（改版）；没应用的字母弱化不缺席。
+                            val isCurrent = currentLetter != null &&
+                                slot.label == currentLetter.toString()
+                            val isEmptyLetter = slot.label.length == 1 &&
+                                slot.label[0] in 'A'..'Z' &&
+                                presentLetters.isNotEmpty() &&
+                                slot.label[0] !in presentLetters
                             val segColor by androidx.compose.animation.animateColorAsState(
-                                targetValue = if (segActive)
+                                targetValue = if (segActive || isCurrent)
                                     AILauncherColors.current.Accent
                                 else AILauncherColors.current.Title
-                                    .copy(alpha = letterAlpha),
+                                    .copy(
+                                        alpha = letterAlpha *
+                                            if (isEmptyLetter) 0.32f else 1f
+                                    ),
                                 animationSpec = tween(if (reduceMotion) 0 else 180),
                                 label = "railSegGold"
                             )
@@ -1132,6 +1161,8 @@ internal fun AppRail(
     railFraction: Float = RAIL_FRACTION_PORTRAIT,
     letterAlpha: Float = 0.6f,
     forceFullLetters: Boolean = false,
+    presentLetters: Set<Char> = emptySet(),
+    currentLetter: Char? = null,
     // 字母导航统一样式（Bob 2026-10-25）：触控列宽统一 48dp——
     // 应用中心竖屏/横屏与首页选择器三处同值，不再各走默认
     railWidth: Dp = 48.dp,
@@ -1156,6 +1187,8 @@ internal fun AppRail(
         railFraction = railFraction,
         letterAlpha = letterAlpha,
         forceFullLetters = forceFullLetters,
+        presentLetters = presentLetters,
+        currentLetter = currentLetter,
         railWidth = railWidth,
         // 应用中心升级：rail 根节点挂 testTag，供 layout_check 做几何断言
         // （在屏 + 与胶囊不相交；节点缺失时断言侧 INFO 跳过）

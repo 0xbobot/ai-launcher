@@ -138,7 +138,7 @@ class RailDisplayModeTest {
         assertEquals(items.size, slots.size)
         val labels = slots.filterIsInstance<RailDisplaySlot.Segment>()
             .map { it.label }
-        assertEquals(listOf("A", "B", "W", "#"), labels)
+        assertEquals(('A'..'Z').map { it.toString() } + "#", labels)
         // 每槽只含一个项目下标，触摸逐字母直达
         slots.filterIsInstance<RailDisplaySlot.Segment>().forEach {
             assertEquals(1, it.letterIndices.size)

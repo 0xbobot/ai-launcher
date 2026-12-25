@@ -360,9 +360,12 @@ internal data class AppCenterStickyTrailState(
 internal const val AppCenterStickyTrailCapacity = 9
 
 /** 可见窗口在流中的下标（左→右降序）：最近 9 个，超量右端丢弃。 */
-internal fun stickyTrailWindowIndices(passedCount: Int): List<Int> {
-    if (passedCount <= 0) return emptyList()
-    val oldest = maxOf(0, passedCount - AppCenterStickyTrailCapacity)
+internal fun stickyTrailWindowIndices(
+    passedCount: Int,
+    capacity: Int = AppCenterStickyTrailCapacity,
+): List<Int> {
+    if (passedCount <= 0 || capacity <= 0) return emptyList()
+    val oldest = maxOf(0, passedCount - capacity)
     return (passedCount - 1 downTo oldest).toList()
 }
 
@@ -485,10 +488,17 @@ internal fun AppCenterStickyTrailRow(
     // rail scrub 聚焦项（聚焦窗，Bob 2026-12-24）：轨内对应徽章
     // 同步金色强调，松手 null 恢复；只动徽章配色，不动轨布局。
     railFocusItem: RailItem? = null,
+    // 改版顶部合并一行：信封进轨首槽、右侧未读总览（真实计数）。
+    unreadTotal: Int = 0,
+    unreadAppCount: Int = 0,
+    onJumpUnread: () -> Unit = {},
     onLaunchApp: (AppInfo) -> Unit,
     onJumpToSection: (AppCenterStickySection) -> Unit,
 ) {
-    val passed = trail.passedEntries
+    // 信封已固定首槽，流里的未读徽章不再重复渲染（应用照常入轨）。
+    val passed = trail.passedEntries.filter {
+        !(it.app == null && it.section.badge == AppCenterStickyBadge.Unread)
+    }
     // 批量跳过或快速 fling 逐帧单步（变化间隔过短）都贴合不逐个演，
     // 否则 360ms 动画积压、轨元素半路错位（见 stickyTrailAnimDurationMs）。
     var prevPassedCount by remember { mutableIntStateOf(passed.size) }
@@ -523,15 +533,52 @@ internal fun AppCenterStickyTrailRow(
             )
             return@Box
         }
-        // 连续流渲染：可见窗口最近 9 个（最新最左，槽序 0..8），
-        // 另带上下各一个候选槽（下一个待收在槽序 -1、刚被挤出
-        // 右端的在槽序 9，透明不可点），进出只动位移与透明度，
-        // 其余元素平移补位；槽宽恒定，宽度永不变化。
-        val window = stickyTrailWindowIndices(passed.size)
+        // 改版：信封固定首槽（有未读时），连续流整体右移一槽、
+        // 窗口容量少一格；右侧未读总览与轨同行。
+        val envelopeOffset = if (unreadAppCount > 0) 1 else 0
+        val streamCapacity = AppCenterStickyTrailCapacity - envelopeOffset
+        if (envelopeOffset == 1) {
+            StickyTrailSlot(
+                position = 0,
+                visible = true,
+                durationMs = 0,
+                clickLabel = "跳到未读",
+                onClick = onJumpUnread
+            ) {
+                StickyTrailEntryContent(
+                    AppCenterStickyTrailEntry(
+                        AppCenterStickySection(
+                            badge = AppCenterStickyBadge.Unread,
+                            headerIndex = 0,
+                            appStartIndex = 0,
+                            apps = emptyList()
+                        )
+                    ),
+                    emphasized = railFocusItem == RailItem.Unread,
+                    reduceMotion = reduceMotion
+                )
+            }
+            val overview = unreadOverviewText(unreadTotal, unreadAppCount)
+            if (overview.isNotEmpty()) {
+                Text(
+                    text = overview,
+                    fontSize = AILauncherType.Caption.fontSize,
+                    color = AILauncherColors.current.Hint,
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
+            }
+        }
+        // 连续流渲染：可见窗口最近 N 个（最新最左），另带上下各
+        // 一个候选槽（透明不可点），进出只动位移与透明度，其余
+        // 元素平移补位；槽宽恒定，宽度永不变化。
+        val window = stickyTrailWindowIndices(passed.size, streamCapacity)
         val render: List<Pair<Int, Int>> = buildList {
-            if (trail.nextEntry != null) add(passed.size to -1)
-            window.forEachIndexed { position, index -> add(index to position) }
-            val overflow = passed.size - AppCenterStickyTrailCapacity - 1
+            if (trail.nextEntry != null) add(passed.size to envelopeOffset - 1)
+            window.forEachIndexed { position, index ->
+                add(index to position + envelopeOffset)
+            }
+            val overflow = passed.size - streamCapacity - 1
             if (overflow >= 0) add(overflow to AppCenterStickyTrailCapacity)
         }
         for ((index, position) in render) {
@@ -734,8 +781,10 @@ internal sealed interface IntentChip {
     data class Card(val card: SmartCard) : IntentChip {
         override val label: String get() = intentChipLabel(card)
     }
-    data class Unread(val app: AppInfo) : IntentChip {
-        override val label: String get() = "${app.label} · 看未读"
+    data class Unread(val app: AppInfo, val count: Int = 0) : IntentChip {
+        override val label: String
+            get() = if (count > 0) "${app.label} $count 条未读 · 去看"
+            else "${app.label} · 看未读"
     }
     data class Meeting(val event: CalEvent, val meetingUrl: String?) : IntentChip {
         override val label: String
@@ -768,21 +817,56 @@ internal fun intentChips(
     nowMs: Long,
     unreadApps: List<AppInfo> = emptyList(),
     nextMeeting: CalEvent? = null,
+    unreadCounts: Map<String, Int> = emptyMap(),
 ): List<IntentChip> {
-    val cardChips = cards.filter { card ->
+    // 改版（2026-12-25）：底部只留一个具体小签。优先级：动作具体的
+    // 智能卡（去还款/加入会议等）＞未读最多应用（带真实条数）＞下一
+    // 场会；「打开看看」这类空泛动作不出签（截图两签并排且空泛，
+    // 与未读区重复），真没事整行不出现，不编造。
+    val cardChip = cards.firstOrNull { card ->
         card.appearFromMs <= nowMs && nowMs < card.deadlineMs &&
             card.kind != SmartCardKind.GUIDE &&
             card.action !is SmartCardAction.Connect &&
             card.action !is SmartCardAction.CreateReminder &&
-            !card.hideActionButton
-    }.take(3).map { IntentChip.Card(it) }
-    if (cardChips.isNotEmpty()) return cardChips
-    // 无卡补真实下一步（Bob 2026-12-24 优化图）：未读最多两应用
-    // 「看未读」直达＋下一场会；真没事整行不出现，不编造。
-    val fallback = mutableListOf<IntentChip>()
-    unreadApps.take(2).forEach { fallback += IntentChip.Unread(it) }
-    nextMeeting?.let { fallback += IntentChip.Meeting(it, extractMeetingUrl(it)) }
-    return fallback.take(3)
+            !card.hideActionButton &&
+            card.actionLabel.trim() != "打开看看"
+    }?.let { IntentChip.Card(it) }
+    if (cardChip != null) return listOf(cardChip)
+    unreadApps.firstOrNull()?.let { app ->
+        return listOf(IntentChip.Unread(app, unreadCounts[app.packageName] ?: 0))
+    }
+    nextMeeting?.let {
+        return listOf(IntentChip.Meeting(it, extractMeetingUrl(it)))
+    }
+    return emptyList()
+}
+
+/** 未读总览文案（改版顶部合并一行右侧）：真实计数，不编造。 */
+internal fun unreadOverviewText(total: Int, appCount: Int): String =
+    if (total > 0 && appCount > 0) "未读 $total · $appCount 个应用" else ""
+
+/** 未读限行（改版）：默认三行，余下折叠一行可展开。 */
+internal const val UnreadVisibleRowLimit = 3
+
+internal fun unreadVisibleCount(total: Int, expanded: Boolean): Int =
+    if (expanded) total else minOf(total, UnreadVisibleRowLimit)
+
+internal fun unreadFoldText(total: Int, expanded: Boolean): String? = when {
+    total <= UnreadVisibleRowLimit -> null
+    expanded -> "收起未读 ›"
+    else -> "还有 ${total - UnreadVisibleRowLimit} 个应用有未读 ›"
+}
+
+/**
+ * 未读预览完整短句（改版）：取首句（句号/问号/叹号/换行截断），
+ * 不从半句开始露、也不拖长尾；无句读的短预览原样，超长无句读
+ * 仍交横向滚动看全。
+ */
+internal fun unreadPreviewShortSentence(preview: String): String {
+    val text = preview.trim().replace(Regex("\\s+"), " ")
+    if (text.isEmpty()) return text
+    val end = text.indexOfFirst { it in "。！？!?\n" }
+    return if (end >= 0) text.substring(0, end + 1) else text
 }
 
 /** 底部渐隐带高（dp）：行滑入先消隐再进胶囊下，不硬切不透字。 */
@@ -797,8 +881,8 @@ internal const val IntentChipTouchHeightDp = 48
 
 /** 底部栏收起阈值/收起钮尺寸/右缘 rail 预留（dp）。 */
 internal const val IntentBarCollapseThresholdDp = 48
-internal const val IntentBarCollapsedSizeDp = 52
-internal const val IntentBarRailReserveDp = 56
+internal const val IntentBarCollapsedSizeDp = 48
+internal const val IntentBarRailReserveDp = 64
 
 /**
  * 底部栏随滚动收起判定（纯函数）：上滑累计超 48dp 收起成齿轮位
@@ -838,7 +922,7 @@ internal fun intentChipLabel(card: SmartCard): String {
 /** 底部意图栏占高（纯函数）：胶囊约 52＋边距，有签再加签行；列表底部留白据此防末行被盖。 */
 internal fun appCenterBottomBarPaddingDp(
     chipCount: Int, chipsVisible: Boolean, collapsed: Boolean = false
-): Int = if (!collapsed && chipsVisible && chipCount > 0) 120 else 84
+): Int = if (!collapsed && chipsVisible && chipCount > 0) 112 else 76
 
 /**
  * 底部意图栏（居中版，Bob 2026-12-24）：小签 36dp 高同轴居中＋
@@ -1379,6 +1463,9 @@ fun LazyListScope.AppCenterUnreadSection(
     unreadVisible: Boolean,
     actions: AppCenterRowActions,
     entranceBase: Int = 0,
+    // 改版限三行折叠：展开态由调用点持有（锚点占位随之算）。
+    unreadExpanded: Boolean = false,
+    onToggleUnreadExpanded: () -> Unit = {},
 ) {
     // 未读组（Bob 2026-11-07 晚）：A 组之前最优先；始终展开、不折叠；
     // 464 起组头已删（Bob 2026-11-08 18:37：“未读 · N 个”没那么重要，
@@ -1388,14 +1475,11 @@ fun LazyListScope.AppCenterUnreadSection(
     // N==0 时整组不出现，列表仍从 A 开始。搜索态不走这里（搜索
     // 结果分支在上），取消搜索后落点见 LaunchedEffect(searching)。
     if (unreadVisible) {
-        // 未读组标行（只留信封，Bob：后面不标计数）
-        item(key = "gh:unread") {
-            AppCenterGroupHeader(
-                icon = Icons.Filled.MailOutline,
-                modifier = Modifier.appCenterEntrance(entranceBase, actions.entranceEnabled)
-            )
-        }
-        itemsIndexed(unreadApps, key = { _, app -> "u:${app.packageName}" }) { index, app ->
+        // 改版：信封组头删（进顶部轨首槽），未读限三行、余下折叠。
+        val visibleApps = unreadApps.take(
+            unreadVisibleCount(unreadApps.size, unreadExpanded)
+        )
+        itemsIndexed(visibleApps, key = { _, app -> "u:${app.packageName}" }) { index, app ->
             Box(
                 modifier = Modifier.fillMaxWidth().clipToBounds()
                     .appCenterEntrance(entranceBase + index + 1, actions.entranceEnabled)
@@ -1458,7 +1542,9 @@ fun LazyListScope.AppCenterUnreadSection(
                             },
                             compact = true,
                             displayLabel = unreadDisplayNames[app.packageName],
-                            preview = unreadPreviews[app.packageName],
+                            preview = unreadPreviews[app.packageName]
+                                ?.let { unreadPreviewShortSentence(it) },
+                            badgeAsTextCount = true,
                             previewMarquee = actions.previewMarqueePkg == app.packageName,
                             onPreviewOverflow = { overflowing ->
                                 actions.onPreviewOverflowChange(app.packageName, overflowing)
@@ -1504,7 +1590,25 @@ fun LazyListScope.AppCenterUnreadSection(
                 }
             }
         }
-
+        unreadFoldText(unreadApps.size, unreadExpanded)?.let { foldText ->
+            item(key = "u:fold") {
+                Text(
+                    text = foldText,
+                    fontSize = AILauncherType.Footnote.fontSize,
+                    color = AILauncherColors.current.Accent,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clickable { onToggleUnreadExpanded() }
+                        .padding(
+                            start = AppCenterIconAxisDp.dp,
+                            end = AppCenterRowEndDp.dp,
+                            top = 10.dp
+                        )
+                )
+            }
+        }
     }
 }
 
@@ -1962,7 +2066,8 @@ internal fun BoxScope.AppCenterRailSection(
         LaunchedEffect(glideTarget) {
             val letter = glideTarget ?: return@LaunchedEffect
             withFrameNanos { }
-            val anchor = letterAnchors[letter] ?: return@LaunchedEffect
+            val anchor = resolveLetterAnchor(letter, letterAnchors)
+                ?.let { letterAnchors[it] } ?: return@LaunchedEffect
             if (listState.firstVisibleItemIndex != anchor ||
                 listState.firstVisibleItemScrollOffset != 0
             ) {
@@ -1990,7 +2095,8 @@ internal fun BoxScope.AppCenterRailSection(
             // （effect 等帧期间松手），按最后记录的字母补一次瞬时落位，
             // 已在位则无操作；下面的 pull 复位沿旧口径。
             latestGlideLetter?.let { letter ->
-                val anchor = letterAnchors[letter]
+                val anchor = resolveLetterAnchor(letter, letterAnchors)
+                    ?.let { letterAnchors[it] }
                 if (anchor != null && listState.firstVisibleItemIndex != anchor) {
                     scope.launch { listState.scrollToItem(anchor) }
                 }
@@ -2093,8 +2199,18 @@ internal fun BoxScope.AppCenterRailSection(
                 lastEyePull = cp
             }
         }
+        val currentRailLetter by remember(letterAnchors) {
+            derivedStateOf {
+                val first = listState.firstVisibleItemIndex
+                letterAnchors.entries
+                    .filter { it.value <= first }
+                    .maxByOrNull { it.value }?.key
+            }
+        }
         AppRail(
             items = railItems,
+            presentLetters = letters.toSet(),
+            currentLetter = currentRailLetter,
             onActiveItem = onRailItem,
             onRelease = stopGlide,
             forcedActiveIndex = mirrorIndex,

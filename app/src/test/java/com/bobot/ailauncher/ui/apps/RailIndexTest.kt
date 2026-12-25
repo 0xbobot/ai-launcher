@@ -43,9 +43,9 @@ class RailIndexTest {
     }
 
     // ---- 凝缩映射 ----
-    // 项目表：房子0 ★1 A2 B3 … Z27 #28 收纳盒29 👁30
-    // 显示槽：房子/★/A–D/E–H/I–L/M–P/Q–T/U–X/Y–Z(+#)/收纳盒/👁 = 11 槽
-    // rail 顶 0、高 1100 → 槽高 100；A–D 槽 y∈[200,300)，段内每字母 25
+    // 项目表：房子0 ★1 A2 B3 … Z27 #28 收纳盒29（改版去眼睛）
+    // 显示槽：房子/★/A–D/E–H/I–L/M–P/Q–T/U–X/Y–Z(+#)/收纳盒 = 10 槽
+    // rail 顶 0、高 1000 → 槽高 100；A–D 槽 y∈[200,300)，段内每字母 25
 
     private fun fullItems(): List<RailItem> = buildRailItems(
         hasDock = true,
@@ -59,71 +59,71 @@ class RailIndexTest {
     @Test
     fun condensed_iconSlotsMapToIcons() {
         val slots = fullSlots()
-        assertEquals(11, slots.size)
-        assertEquals(0, railItemIndexAt(0f, 0f, 1100f, slots))     // 房子槽顶
-        assertEquals(0, railItemIndexAt(99f, 0f, 1100f, slots))
-        assertEquals(1, railItemIndexAt(100f, 0f, 1100f, slots))   // ★
-        assertEquals(29, railItemIndexAt(900f, 0f, 1100f, slots))  // 收纳盒
-        assertEquals(30, railItemIndexAt(1099f, 0f, 1100f, slots)) // 👁槽底
+        assertEquals(10, slots.size)
+        assertEquals(0, railItemIndexAt(0f, 0f, 1000f, slots))     // 房子槽顶
+        assertEquals(0, railItemIndexAt(99f, 0f, 1000f, slots))
+        assertEquals(1, railItemIndexAt(100f, 0f, 1000f, slots))   // ★
+        assertEquals(29, railItemIndexAt(900f, 0f, 1000f, slots))  // 收纳盒
+        assertEquals(29, railItemIndexAt(999f, 0f, 1000f, slots))  // 槽底
     }
 
     @Test
     fun condensed_segmentProportionalLanding() {
         val slots = fullSlots()
         // A–D 槽 [200,300)：上部→A，下部→D，段内均分
-        assertEquals(2, railItemIndexAt(200f, 0f, 1100f, slots))  // 槽顶→段首 A
-        assertEquals(2, railItemIndexAt(224f, 0f, 1100f, slots))
-        assertEquals(3, railItemIndexAt(225f, 0f, 1100f, slots))  // B
-        assertEquals(4, railItemIndexAt(250f, 0f, 1100f, slots))  // C
-        assertEquals(5, railItemIndexAt(299f, 0f, 1100f, slots))  // 槽底→段尾 D
+        assertEquals(2, railItemIndexAt(200f, 0f, 1000f, slots))  // 槽顶→段首 A
+        assertEquals(2, railItemIndexAt(224f, 0f, 1000f, slots))
+        assertEquals(3, railItemIndexAt(225f, 0f, 1000f, slots))  // B
+        assertEquals(4, railItemIndexAt(250f, 0f, 1000f, slots))  // C
+        assertEquals(5, railItemIndexAt(299f, 0f, 1000f, slots))  // 槽底→段尾 D
     }
 
     @Test
     fun condensed_adjacentSegmentsNoJump() {
         val slots = fullSlots()
         // A–D 槽底 D(5) 紧邻 E–H 槽顶 E(6)，字母序列连续无跳变
-        assertEquals(5, railItemIndexAt(299f, 0f, 1100f, slots))
-        assertEquals(6, railItemIndexAt(300f, 0f, 1100f, slots))
+        assertEquals(5, railItemIndexAt(299f, 0f, 1000f, slots))
+        assertEquals(6, railItemIndexAt(300f, 0f, 1000f, slots))
         // 末段 Y–Z+# 槽 [800,900) 三均分：Y26 Z27 #28
-        assertEquals(26, railItemIndexAt(800f, 0f, 1100f, slots))
-        assertEquals(27, railItemIndexAt(850f, 0f, 1100f, slots))
-        assertEquals(28, railItemIndexAt(899f, 0f, 1100f, slots))
+        assertEquals(26, railItemIndexAt(800f, 0f, 1000f, slots))
+        assertEquals(27, railItemIndexAt(850f, 0f, 1000f, slots))
+        assertEquals(28, railItemIndexAt(899f, 0f, 1000f, slots))
     }
 
     @Test
     fun condensed_clampsOutOfRange() {
         val slots = fullSlots()
-        assertEquals(0, railItemIndexAt(-50f, 0f, 1100f, slots))
-        assertEquals(30, railItemIndexAt(5000f, 0f, 1100f, slots))
+        assertEquals(0, railItemIndexAt(-50f, 0f, 1000f, slots))
+        assertEquals(29, railItemIndexAt(5000f, 0f, 1000f, slots))
     }
 
     @Test
     fun condensed_partialSegmentSubdividesPresentLetters() {
-        // 段内只有 A、C 有应用：段槽两均分，上半 A、下半 C，
-        // 不给无应用的 B/D 留触摸区（落点恒为真实字母）。
+        // 改版完整 A-Z：段内四字母均分触摸区，空字母落点由调用方
+        // resolveLetterAnchor 落最近有应用组。
         val items = buildRailItems(
             hasDock = false, letters = listOf('A', 'C'), hasHidden = true,
         )
-        val slots = railDisplaySlots(items) // 房子/A–D/👁 = 3 槽
-        assertEquals(3, slots.size)
-        // rail 高 300、槽高 100，A–D 槽 y∈[100,200)
-        assertEquals(1, railItemIndexAt(100f, 0f, 300f, slots)) // A
-        assertEquals(1, railItemIndexAt(149f, 0f, 300f, slots))
-        assertEquals(2, railItemIndexAt(150f, 0f, 300f, slots)) // C
-        assertEquals(2, railItemIndexAt(199f, 0f, 300f, slots))
+        val slots = railDisplaySlots(items) // 房子 + 七段 = 8 槽
+        assertEquals(8, slots.size)
+        // rail 高 800、槽高 100，A–D 槽 y∈[100,200)，每字母 25
+        assertEquals(1, railItemIndexAt(100f, 0f, 800f, slots)) // A
+        assertEquals(1, railItemIndexAt(124f, 0f, 800f, slots))
+        assertEquals(3, railItemIndexAt(150f, 0f, 800f, slots)) // C
+        assertEquals(4, railItemIndexAt(199f, 0f, 800f, slots)) // D
     }
 
     @Test
     fun condensed_centerYAlignsWithTouchZone() {
         val slots = fullSlots()
         // 房子槽中心、A 触摸区中心、# 触摸区中心
-        assertEquals(50f, railItemCenterY(0, 0f, 1100f, slots), 0.01f)
-        assertEquals(212.5f, railItemCenterY(2, 0f, 1100f, slots), 0.01f)
-        assertEquals(883.33f, railItemCenterY(28, 0f, 1100f, slots), 0.01f)
+        assertEquals(50f, railItemCenterY(0, 0f, 1000f, slots), 0.01f)
+        assertEquals(212.5f, railItemCenterY(2, 0f, 1000f, slots), 0.01f)
+        assertEquals(883.33f, railItemCenterY(28, 0f, 1000f, slots), 0.01f)
         // 中心 y 反查映射必须落回同一项目（气泡/波浪中心与触摸一致）
         for (index in fullItems().indices) {
-            val cy = railItemCenterY(index, 0f, 1100f, slots)
-            assertEquals(index, railItemIndexAt(cy, 0f, 1100f, slots))
+            val cy = railItemCenterY(index, 0f, 1000f, slots)
+            assertEquals(index, railItemIndexAt(cy, 0f, 1000f, slots))
         }
     }
 
@@ -133,33 +133,33 @@ class RailIndexTest {
     fun deadZone_holdsWithinBoundary() {
         val slots = fullSlots()
         // A|B 边界 y=225：从 A 下滑越界 3px（死区 4px）不切换
-        assertEquals(2, railItemIndexAtWithDeadZone(228f, 0f, 1100f, slots, 2, 4f))
+        assertEquals(2, railItemIndexAtWithDeadZone(228f, 0f, 1000f, slots, 2, 4f))
         // 从 B 上滑越界 3px 不切换
-        assertEquals(3, railItemIndexAtWithDeadZone(222f, 0f, 1100f, slots, 3, 4f))
+        assertEquals(3, railItemIndexAtWithDeadZone(222f, 0f, 1000f, slots, 3, 4f))
     }
 
     @Test
     fun deadZone_switchesBeyondBoundary() {
         val slots = fullSlots()
-        assertEquals(3, railItemIndexAtWithDeadZone(230f, 0f, 1100f, slots, 2, 4f))
-        assertEquals(2, railItemIndexAtWithDeadZone(220f, 0f, 1100f, slots, 3, 4f))
+        assertEquals(3, railItemIndexAtWithDeadZone(230f, 0f, 1000f, slots, 2, 4f))
+        assertEquals(2, railItemIndexAtWithDeadZone(220f, 0f, 1000f, slots, 3, 4f))
         // 跨段边界 D|E y=300 同口径
-        assertEquals(5, railItemIndexAtWithDeadZone(303f, 0f, 1100f, slots, 5, 4f))
-        assertEquals(6, railItemIndexAtWithDeadZone(305f, 0f, 1100f, slots, 5, 4f))
+        assertEquals(5, railItemIndexAtWithDeadZone(303f, 0f, 1000f, slots, 5, 4f))
+        assertEquals(6, railItemIndexAtWithDeadZone(305f, 0f, 1000f, slots, 5, 4f))
     }
 
     @Test
     fun deadZone_sameItemAndNoLastIndex() {
         val slots = fullSlots()
-        assertEquals(2, railItemIndexAtWithDeadZone(210f, 0f, 1100f, slots, 2, 4f))
-        assertEquals(3, railItemIndexAtWithDeadZone(230f, 0f, 1100f, slots, -1, 4f))
+        assertEquals(2, railItemIndexAtWithDeadZone(210f, 0f, 1000f, slots, 2, 4f))
+        assertEquals(3, railItemIndexAtWithDeadZone(230f, 0f, 1000f, slots, -1, 4f))
     }
 
     // ---- 最紧配置几何（MINIMAL+1080×1920+字体 1.3 的代码级断言） ----
 
     @Test
     fun geometry_tightestConfigSegmentLabelFits() {
-        // 满配项目：5 图标 + A-Z + '#' → 12 显示槽（槽数上限）
+        // 满配项目：4 图标 + A-Z + '#' → 11 显示槽（改版去眼睛）
         val items = buildRailItems(
             hasDock = true,
             letters = ('A'..'Z').toList() + '#',
@@ -168,7 +168,7 @@ class RailIndexTest {
             hasUnread = true,
         )
         val slots = railDisplaySlots(items)
-        assertEquals(12, slots.size)
+        assertEquals(11, slots.size)
         // 段标签段落高：行高 20sp × 系统字号 1.3 = 26dp
         val paragraphDp = 20f * 1.3f
         // 横屏（瓶颈）：rail 高约 391dp（411dp 屏高 × 0.95）

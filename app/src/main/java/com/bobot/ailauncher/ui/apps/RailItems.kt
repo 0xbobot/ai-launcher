@@ -13,9 +13,11 @@ import com.bobot.ailauncher.data.groupAppsByLetter
  * 随本机应用严格一致，块高等后行距随之严格一致；再漂移只能是调用方传参不一，
  * 构造本身没有第二份实现可供漂移。
  *
- * 构造：房子；有 Dock 应用时★；有未读组时信封；有应用字母；有折叠组时
- * 收纳盒；有隐藏应用时👁。折叠专位在字母与隐藏之间，未读专位在字母之前，
- * 与主列表段顺序一致（未读 → A-Z → 折叠组 → 隐藏区）。
+ * 构造：房子；有 Dock 应用时★；有未读组时信封；完整 A-Z（改版
+ * 2026-12-25 Bob 批准：没应用的字母弱化不缺席，缺 F/U 看起来像没
+ * 显示全；点空字母落最近有应用组，调用方 resolveLetterAnchor 兜底）；
+ * 有折叠组时收纳盒。眼睛符号去掉（同批改版：看不懂且与字母混杂，
+ * 隐藏区在列表末尾、锁占位点按解锁，入口不丢）。
  *
  * 凝缩索引（Bob 2026-12-05 定）：分隔槽取消，视觉间隔改用槽内留白——
  * 分隔线此前占整槽高度（满配 4 槽、约 12%）且不可触摸，是字母槽高被
@@ -33,9 +35,12 @@ internal fun buildRailItems(
     add(RailItem.House)
     if (hasDock) add(RailItem.Star)
     if (hasUnread) add(RailItem.Unread)
-    letters.forEach { add(RailItem.Letter(it)) }
+    if (letters.isNotEmpty()) {
+        ('A'..'Z').forEach { add(RailItem.Letter(it)) }
+        if ('#' in letters) add(RailItem.Letter('#'))
+    }
     if (hasFold) add(RailItem.Fold)
-    if (hasHidden) add(RailItem.Eye)
+    // hasHidden 不再出眼睛专位（改版去眼睛），参数保留兼容调用点签名。
 }
 
 /**

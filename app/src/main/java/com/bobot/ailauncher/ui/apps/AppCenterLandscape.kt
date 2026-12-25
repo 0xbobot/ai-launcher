@@ -794,6 +794,7 @@ fun AppCenterLandscape(
                     .padding(end = cutoutRight)
             ) {
             AppRail(
+                presentLetters = letters.toSet(),
                 // 字母导航完全统一（Bob 2026-10-25 追问）：项目表走三处共用的
                 // buildRailItems（RailItems.kt），构造与此前逐字一致，仅换调用；
                 // letters 即调用点按 azGroups 派生的有应用字母集（与竖屏同源）。
@@ -1314,32 +1315,50 @@ private fun LandscapeGridAppCell(
                     .size(LandscapeGridIconSize)
                     .clip(RoundedCornerShape(12.dp))
             )
-            AppBadge(
+            // 改版横屏同口径：未读格角标改名字旁文字计数、图钉改
+            // 名字后小标记，图标不双压；非未读格角标照旧。
+            if (!showPinnedMark) AppBadge(
                 count = badgeCount,
                 height = 18.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = 4.dp, y = (-4).dp)
             )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = app.label.toString(),
+                fontSize = AILauncherType.Caption.fontSize,
+                lineHeight = AILauncherType.Caption.lineHeight,
+                color = AILauncherColors.current.Title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f, fill = false)
+            )
             if (showPinnedMark && isPinned) {
-                PinnedMark(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 4.dp, y = 4.dp)
+                Text(
+                    text = " ◆",
+                    fontSize = AILauncherType.Caption.fontSize,
+                    color = AILauncherColors.current.Accent,
+                    maxLines = 1
+                )
+            }
+            if (showPinnedMark && badgeCount > 0) {
+                Text(
+                    text = " ${if (badgeCount > 99) "99+" else badgeCount}",
+                    fontSize = AILauncherType.Caption.fontSize,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = AILauncherColors.current.Alert,
+                    maxLines = 1
                 )
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = app.label.toString(),
-            fontSize = AILauncherType.Caption.fontSize,
-            lineHeight = AILauncherType.Caption.lineHeight,
-            color = AILauncherColors.current.Title,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 
