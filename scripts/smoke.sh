@@ -3039,10 +3039,9 @@ if [ "$UX_AC_OK" = 1 ]; then
   else
     ng "ux-unread-badge"
   fi
-  # 置顶图钉（646）：seed 里第一个未读应用同时置顶，未读区应有
-  # content-desc="已置顶" 的图钉节点（非置顶未读行不画，恰 1 个；
-  # 容忍视口只露置顶行时仍为 1，故判 >=1 不判等值防脆）。
-  if grep -q 'content-desc="已置顶"' "$OUT/ux_ac_unread.xml" 2> /dev/null; then
+  # 置顶标记（改版）：图钉改名字后「◆ 已置顶」文字小标记，
+  # seed 里第一个未读应用同时置顶，未读区应有该文字节点。
+  if grep -q '◆ 已置顶' "$OUT/ux_ac_unread.xml" 2> /dev/null; then
     ok "ux-unread-pin"
   else
     ng "ux-unread-pin"
