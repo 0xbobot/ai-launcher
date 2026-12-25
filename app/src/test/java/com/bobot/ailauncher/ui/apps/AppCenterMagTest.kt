@@ -38,11 +38,22 @@ class AppCenterMagTest {
     @Test
     fun entranceDelay_staggerCapped() {
         assertEquals(0L, appCenterEntranceDelayMs(0))
-        assertEquals(28L, appCenterEntranceDelayMs(1))
-        assertEquals(280L, appCenterEntranceDelayMs(10))
+        assertEquals(14L, appCenterEntranceDelayMs(1))
+        assertEquals(140L, appCenterEntranceDelayMs(10))
         // 首屏之后不再错峰（级联只首屏）
-        assertEquals(280L, appCenterEntranceDelayMs(30))
+        assertEquals(140L, appCenterEntranceDelayMs(30))
         assertEquals(0L, appCenterEntranceDelayMs(-3))
+        // 入场主内容不消失：透明度下限 0.45
+        assertEquals(0.45f, appCenterEntranceAlpha(0f))
+        assertEquals(1f, appCenterEntranceAlpha(1f))
+    }
+
+    @Test
+    fun stickyTrailStreamCapacity_reservesOverview() {
+        assertEquals(9, stickyTrailStreamCapacity(0, false))
+        assertEquals(8, stickyTrailStreamCapacity(1, false))
+        // 信封+总览在场：流只占 6 槽，图标不压总览
+        assertEquals(6, stickyTrailStreamCapacity(1, true))
     }
 
     @Test
@@ -409,7 +420,7 @@ class AppCenterMagTest {
         assertEquals(0f, alphas.first())
         assertEquals(1f, alphas.last())
         assertTrue(alphas.zipWithNext().all { (a, b) -> b > a })
-        assertEquals(150, IntentBottomFadeHeightDp)
+        assertEquals(176, IntentBottomFadeHeightDp)
     }
 
     @Test

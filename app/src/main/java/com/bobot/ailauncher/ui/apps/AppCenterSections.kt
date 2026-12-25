@@ -213,7 +213,12 @@ internal fun stickyTrailAnimDurationMs(
 
 /** 入场级联：只首屏前 11 项、每项错峰 28ms、260ms 淡入上移 10dp。 */
 internal fun appCenterEntranceDelayMs(order: Int): Long =
-    order.coerceIn(0, 10) * 28L
+    order.coerceIn(0, 10) * 14L
+
+/** 入场透明度下限：2026-12-26 录屏首帧整列 alpha=0 近乎空白，
+ * 主内容不能消失半秒；从 0.45 起淡入，仍有级联感。 */
+internal fun appCenterEntranceAlpha(progress: Float): Float =
+    0.45f + 0.55f * progress.coerceIn(0f, 1f)
 
 /**
  * 组标行：只留字母/图标（Bob 2026-12-23：金线与长白线都删，
@@ -271,13 +276,13 @@ internal fun Modifier.appCenterEntrance(order: Int, enabled: Boolean): Modifier 
     }
     val progress by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
-        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
         label = "acEntrance"
     )
     val density = androidx.compose.ui.platform.LocalDensity.current
     return this.graphicsLayer {
-        alpha = progress
-        translationY = (1f - progress) * with(density) { 10.dp.toPx() }
+        alpha = appCenterEntranceAlpha(progress)
+        translationY = (1f - progress) * with(density) { 6.dp.toPx() }
     }
 }
 
@@ -358,6 +363,12 @@ internal data class AppCenterStickyTrailState(
 
 /** 轨容量 9 格：可见窗口是最近 9 个，左→右最新→最旧。 */
 internal const val AppCenterStickyTrailCapacity = 9
+
+/** 流容量：信封占首槽；右侧未读总览在场时再让两槽，
+ * 否则滚动后图标铺满整行压住总览文字（2026-12-26 录屏）。 */
+internal fun stickyTrailStreamCapacity(envelopeOffset: Int, overviewVisible: Boolean): Int =
+    (AppCenterStickyTrailCapacity - envelopeOffset - if (overviewVisible) 2 else 0)
+        .coerceAtLeast(1)
 
 /** 可见窗口在流中的下标（左→右降序）：最近 9 个，超量右端丢弃。 */
 internal fun stickyTrailWindowIndices(
@@ -536,7 +547,10 @@ internal fun AppCenterStickyTrailRow(
         // 改版：信封固定首槽（有未读时），连续流整体右移一槽、
         // 窗口容量少一格；右侧未读总览与轨同行。
         val envelopeOffset = if (unreadAppCount > 0) 1 else 0
-        val streamCapacity = AppCenterStickyTrailCapacity - envelopeOffset
+        val streamCapacity = stickyTrailStreamCapacity(
+            envelopeOffset = envelopeOffset,
+            overviewVisible = unreadAppCount > 0
+        )
         if (envelopeOffset == 1) {
             StickyTrailSlot(
                 position = 0,
@@ -579,7 +593,7 @@ internal fun AppCenterStickyTrailRow(
                 add(index to position + envelopeOffset)
             }
             val overflow = passed.size - streamCapacity - 1
-            if (overflow >= 0) add(overflow to AppCenterStickyTrailCapacity)
+            if (overflow >= 0) add(overflow to envelopeOffset + streamCapacity)
         }
         for ((index, position) in render) {
             val entry = if (index == passed.size) trail.nextEntry!! else passed[index]
@@ -870,10 +884,10 @@ internal fun unreadPreviewShortSentence(preview: String): String {
 }
 
 /** 底部渐隐带高（dp）：行滑入先消隐再进胶囊下，不硬切不透字。 */
-internal const val IntentBottomFadeHeightDp = 150
+internal const val IntentBottomFadeHeightDp = 176
 
 /** 底部渐隐带 alpha 曲线（纯函数）：顶全透→底全实，单调递增。 */
-internal fun intentBottomFadeAlphas(): List<Float> = listOf(0f, 0.35f, 0.72f, 1f)
+internal fun intentBottomFadeAlphas(): List<Float> = listOf(0f, 0.5f, 0.88f, 1f)
 
 /** 小签视觉高（dp，Bob 2026-12-24 居中版图）：36 高与轨/胶囊协调，触控外扩 48。 */
 internal const val IntentChipHeightDp = 36
