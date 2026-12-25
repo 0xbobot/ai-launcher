@@ -863,7 +863,7 @@ internal fun unreadFoldText(total: Int, expanded: Boolean): String? = when {
  * 仍交横向滚动看全。
  */
 internal fun unreadPreviewShortSentence(preview: String): String {
-    val text = preview.trim().replace(Regex("\\s+"), " ")
+    val text = preview.trim().replace(Regex("[ \\t]+"), " ")
     if (text.isEmpty()) return text
     val end = text.indexOfFirst { it in "。！？!?\n" }
     return if (end >= 0) text.substring(0, end + 1) else text
