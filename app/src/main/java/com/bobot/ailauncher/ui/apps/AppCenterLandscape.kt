@@ -433,6 +433,9 @@ fun AppCenterLandscape(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(LandscapeGridColumns),
                         modifier = Modifier
+                            // 冒烟断言锚点（同竖屏 appcenter_list）：横屏网格
+                            // 高度必须占屏高大头，防 weight 分到 0 高整列空白。
+                            .testTag("appcenter_list")
                             .fillMaxSize()
                             .padding(horizontal = 16.dp)
                             // 应用中心升级：composing 期间结果区降透明度至 0.6
@@ -516,6 +519,9 @@ fun AppCenterLandscape(
                     columns = GridCells.Fixed(LandscapeGridColumns),
                     state = gridState,
                     modifier = Modifier
+                        // 冒烟断言锚点（同竖屏 appcenter_list）：横屏网格
+                        // 高度必须占屏高大头，防 weight 分到 0 高整列空白。
+                        .testTag("appcenter_list")
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
                     contentPadding = PaddingValues(bottom = bottomContentPaddingDp.dp),

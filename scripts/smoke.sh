@@ -2062,11 +2062,16 @@ print(best)
 PYEOF
 }
 band_tap_segment() {
+# 带区上移到意图栏之上（2026-12-25 nightly 实证：665-670 底部意图栏
+# 落地后列表底部内边距 84/120dp，滚到底末行停在屏底 88dp 带顶之上，
+# small/tabletport 两腿结构性找不到带内行）：带区取屏底 176-88dp 一段，
+# 正是意图栏上方最靠下的可点行区，末行（内边距 84/120dp）必落带内。
 BAND_PX=$(( 88 * DENSITY / 160 ))
-BAND_TOP=$(( SCR_H - BAND_PX ))
+BAND_BOT=$(( SCR_H - BAND_PX ))
+BAND_TOP=$(( BAND_BOT - BAND_PX ))
 MID_LO=$(( SCR_H * 38 / 100 ))
 MID_HI=$(( SCR_H * 62 / 100 ))
-log "band-tap: screen ${SCR_W}x${SCR_H} density=$DENSITY band=[${BAND_TOP},${SCR_H}] mid=[${MID_LO},${MID_HI}]"
+log "band-tap: screen ${SCR_W}x${SCR_H} density=$DENSITY band=[${BAND_TOP},${BAND_BOT}] mid=[${MID_LO},${MID_HI}]"
 # A：底部带内第一个应用（带内无行时逐次滚动列表找行）
 A_LBL=""; A_CX=0; A_CY=0
 BAND_REOPENED=0
@@ -2088,7 +2093,8 @@ for TRY in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
       if [ -n "$NAVY1" ] && [ "$NAVY1" -gt "$BAND_TOP" ] && [ "$NAVY1" -le "$SCR_H" ]; then NAV_TOP="$NAVY1"; fi
     fi
     # 任意应用行口径（见 band_pick_row 注）：不再写死 label 表。
-    B=$(band_pick_row "$OUT/ac_band.xml" "$BAND_TOP" "$NAV_TOP" "$(( SCR_W - 100 ))" || true)
+    PICK_HI=$NAV_TOP; [ "$PICK_HI" -gt "$BAND_BOT" ] && PICK_HI=$BAND_BOT
+    B=$(band_pick_row "$OUT/ac_band.xml" "$BAND_TOP" "$PICK_HI" "$(( SCR_W - 100 ))" || true)
     if [ -n "$B" ]; then
       A_CX=$(echo "$B" | cut -d' ' -f1); A_CY=$(echo "$B" | cut -d' ' -f2); A_LBL=$(echo "$B" | cut -d' ' -f3-)
     fi
@@ -2135,7 +2141,7 @@ if [ -n "$A_LBL" ]; then
   shot "appcenter-band-after"
   band_dump ac_band_after
   # 带区节点全量打印（文档序）：覆盖层/展开卡/弹窗类节点的留档指认
-  python3 - "$OUT/ac_band_after.xml" "$BAND_TOP" "$SCR_H" <<'PYEOF' || true
+  python3 - "$OUT/ac_band_after.xml" "$BAND_TOP" "$BAND_BOT" <<'PYEOF' || true
 import re, sys
 data = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 top, bot = int(sys.argv[2]), int(sys.argv[3])
