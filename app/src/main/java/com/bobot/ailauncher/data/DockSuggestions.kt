@@ -6,7 +6,6 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.security.MessageDigest
 
 /**
  * 大模型建议第一批（Bob 2026-11-13 23:18 亲定「按改后的方案做第一批」，
@@ -334,8 +333,7 @@ fun buildPayloadJson(snap: UsageSnapshot, hints: List<String>, includeNow: Boole
 /** 候选指纹：payload 数据部分（不含 now）的 SHA-256 hex。 */
 fun payloadFingerprint(snap: UsageSnapshot, hints: List<String>): String {
     val bytes = buildPayloadJson(snap, hints, includeNow = false).toByteArray(Charsets.UTF_8)
-    return MessageDigest.getInstance("SHA-256").digest(bytes)
-        .joinToString("") { "%02x".format(it) }
+    return ApkIntegrity.sha256Hex(bytes)
 }
 
 // ---------- 解析（纯函数） ----------
@@ -448,9 +446,7 @@ fun dockSuggestionDedupeKey(
             append(e.boolValue?.toString() ?: "")
         }
     }
-    return MessageDigest.getInstance("SHA-256")
-        .digest(canon.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }.take(16)
+    return ApkIntegrity.sha256Hex(canon.toByteArray(Charsets.UTF_8)).take(16)
 }
 
 /**

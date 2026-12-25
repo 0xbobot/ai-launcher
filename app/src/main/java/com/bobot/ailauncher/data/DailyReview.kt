@@ -1,7 +1,6 @@
 package com.bobot.ailauncher.data
 
 import android.content.Context
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -123,9 +122,7 @@ fun reviewMessageHash(message: DailyReviewMessage): String {
     val sanitized = sanitizeForLlm(
         (message.title.trim() + "\n" + message.text.trim()).trim()
     )
-    val digest = MessageDigest.getInstance("SHA-256")
-        .digest(sanitized.toByteArray(Charsets.UTF_8))
-    return digest.joinToString("") { "%02x".format(it) }
+    return ApkIntegrity.sha256Hex(sanitized.toByteArray(Charsets.UTF_8))
 }
 
 /**

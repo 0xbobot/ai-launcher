@@ -7,6 +7,13 @@ import java.security.MessageDigest
 /** APK 完整性校验（纯 JVM 逻辑，可单测） */
 object ApkIntegrity {
 
+    /** 计算字节数组 SHA-256（小写 hex）；全仓哈希共用这一处。 */
+    fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+
+    private fun ByteArray.toHex(): String =
+        joinToString("") { "%02x".format(it) }
+
     /** 计算文件 SHA-256（小写 hex）；读失败返回 null */
     fun sha256Hex(file: File): String? = try {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -18,7 +25,7 @@ object ApkIntegrity {
                 digest.update(buf, 0, n)
             }
         }
-        digest.digest().joinToString("") { "%02x".format(it) }
+        digest.digest().toHex()
     } catch (_: Exception) {
         null
     }

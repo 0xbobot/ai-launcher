@@ -2,7 +2,6 @@ package com.bobot.ailauncher.data
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -102,11 +101,8 @@ fun isLearningCardKind(kind: SmartCardKind): Boolean = when (kind) {
     SmartCardKind.UPDATE -> false
 }
 
-fun memoryHash(raw: String): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-        .digest(raw.toByteArray(Charsets.UTF_8))
-    return digest.joinToString("") { "%02x".format(it) }.take(16)
-}
+fun memoryHash(raw: String): String =
+    ApkIntegrity.sha256Hex(raw.toByteArray(Charsets.UTF_8)).take(16)
 
 fun normalizeMemoryKeyPart(raw: String?): String =
     raw.orEmpty().trim().replace(Regex("\\s+"), " ").lowercase()
