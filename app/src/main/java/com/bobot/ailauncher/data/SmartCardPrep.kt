@@ -1,7 +1,5 @@
 package com.bobot.ailauncher.data
 
-import org.json.JSONObject
-
 /**
  * 智能卡片准备清单的大模型理解（第十二批，Bob 2026-11-09 22:08 批复 A）：
  * 体检写死模板作废，准备清单改由大模型读原文生成。
@@ -186,13 +184,7 @@ fun validatePrepLines(raw: String): String? {
  * 空内容、校验不过都返回 null。
  */
 fun parsePrepResponse(rawBody: String): String? {
-    val content = try {
-        JSONObject(rawBody)
-            .getJSONArray("choices").getJSONObject(0)
-            .getJSONObject("message").getString("content")
-    } catch (_: Exception) {
-        return null
-    }
+    val content = extractModelContent(rawBody) ?: return null
     if (content.isBlank()) return null
     return validatePrepLines(content)
 }

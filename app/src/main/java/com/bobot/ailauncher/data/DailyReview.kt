@@ -257,13 +257,7 @@ data class ReviewResult(
 
 /** 取 choices[0].message.content，去 ```json 围栏；取不到/空白返回 null。 */
 private fun reviewResponseContent(rawBody: String): String? {
-    val content = try {
-        JSONObject(rawBody)
-            .getJSONArray("choices").getJSONObject(0)
-            .getJSONObject("message").getString("content")
-    } catch (_: Exception) {
-        return null
-    }
+    val content = extractModelContent(rawBody) ?: return null
     if (content.isBlank()) return null
     return stripCodeFence(content)
 }

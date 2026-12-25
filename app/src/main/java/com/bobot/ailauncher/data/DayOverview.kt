@@ -628,13 +628,7 @@ fun isValidOverviewConclusionText(text: String, type: DayOverviewConclusionType)
  * （调用方静默回落规则，不报错、不贴假清单）。
  */
 fun parseDayOverviewConclusion(rawBody: String): DayOverviewConclusion? {
-    val content = try {
-        JSONObject(rawBody)
-            .getJSONArray("choices").getJSONObject(0)
-            .getJSONObject("message").getString("content")
-    } catch (_: Exception) {
-        return null
-    }
+    val content = extractModelContent(rawBody) ?: return null
     if (content.isBlank()) return null
     val jsonText = stripCodeFence(content)
     val obj = try {

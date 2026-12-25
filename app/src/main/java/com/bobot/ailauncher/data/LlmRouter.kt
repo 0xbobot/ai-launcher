@@ -547,9 +547,7 @@ object LlmRouter {
 
     private fun parseResult(raw: String, validIds: Set<String>): LlmRouteResult? {
         return try {
-            val content = JSONObject(raw)
-                .getJSONArray("choices").getJSONObject(0)
-                .getJSONObject("message").getString("content")
+            val content = extractModelContent(raw) ?: return null
             // 模型可能包了 markdown 代码块，先清洗
             val clean = stripCodeFence(content)
             val obj = JSONObject(clean)
