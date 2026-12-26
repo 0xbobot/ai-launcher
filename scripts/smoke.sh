@@ -3113,8 +3113,14 @@ if [ "$UX_AC_OK" = 1 ]; then
     local TRY UX_SH_DONE=0
     for TRY in 1 2 3 4; do
       dockdrag_dump ux_handles
+      # 已在编辑态（拖后复查）手柄直接在场，不再长按——长按是开关，
+      # 重复长按会把编辑态切回去（本轮实证 handles gone after drag）
+      DOCK_HANDLES=$(dockdrag_handles "$OUT/ux_handles.xml" || true)
+      if [ "$(printf '%s' "$DOCK_HANDLES" | grep -c .)" -ge 2 ]; then
+        return 0
+      fi
       # A 分区托盘：手柄只在编辑态，星标组头在屏时先长按进编辑态；
-      # 长按是开关，每次查找只按一次，重复长按会把编辑态切回去
+      # 每次查找只按一次
       if [ "$UX_SH_DONE" = 0 ] && grep -q 'resource-id="appcenter_star_header"' "$OUT/ux_handles.xml" 2> /dev/null; then
         UX_SH_DONE=1
         UX_SH_C=$(ux_center ux_handles rid appcenter_star_header || true)
