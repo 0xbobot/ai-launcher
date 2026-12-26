@@ -269,15 +269,33 @@ internal fun AppCenterGroupHeader(
 
 
 /**
- * 动词圆签排（Bob 2026-12-26 选 A 圆签横滑，注意内容对齐）：
- * 首签「全」＋八词空词隐藏，42dp 圆签在 48dp 触控框内居中，
- * 选中墨底，未读砖红角标挂签右上（只计主归类，调用点算好）。
- * 对齐：首签左缘与应用图标左缘同轴（52dp）、标题/提示同轴、
- * 计数右缘让 rail（56dp）；横滑右缘渐隐示意可滑，竖屏露五词半。
+ * 动词方签（Bob 2026-12-26 C 融合定版）：底部方签排与搜索同排，
+ * 无「全」签，44dp 方签圆角 13 与应用图标同尺寸同圆角同族，
+ * 48dp 触控框内居中，选中墨底，未读砖红角标挂签右上（只计
+ * 主归类）。搜索保持圆形大一号分主次：方的是分类，圆的是行动。
+ * 对齐：首签左缘与应用图标左缘同轴（52dp），签横滑。
  */
-internal const val VerbChipSizeDp = 42
+internal const val VerbChipSizeDp = 44
 internal const val VerbChipTouchDp = 48
 internal const val VerbChipGapDp = 8
+internal const val VerbChipCornerDp = 13
+
+/**
+ * 签顺序按用户习惯（纯函数）：每词习惯分＝该类应用使用分合计
+ * （调用点用 AppUsageTracker.usageScoreForSearch 汇总），未读作
+ * 有限加权（每条 +2、封顶 +20）——有新消息的类靠前一点，但
+ * 不盖过长期习惯；同分按词表序稳定。调用点入场冻结顺序，
+ * 使用中不跳位，下次进入才按新习惯重排。
+ */
+internal fun verbOrderByHabit(
+    present: List<AppVerb>,
+    habitScores: Map<AppVerb, Double>,
+    unreadCounts: Map<AppVerb, Int>
+): List<AppVerb> = present.sortedWith(
+    compareByDescending<AppVerb> {
+        (habitScores[it] ?: 0.0) + minOf(20, (unreadCounts[it] ?: 0) * 2)
+    }.thenBy { it.ordinal }
+)
 
 @Composable
 internal fun AppCenterVerbChipsRow(
@@ -288,31 +306,18 @@ internal fun AppCenterVerbChipsRow(
     modifier: Modifier = Modifier,
 ) {
     if (presentVerbs.isEmpty()) return
-    Box(modifier = modifier.fillMaxWidth()) {
-        LazyRow(
-            contentPadding = PaddingValues(
-                start = AppCenterIconAxisDp.dp,
-                end = AppCenterRowEndDp.dp
-            ),
-            horizontalArrangement = Arrangement.spacedBy(VerbChipGapDp.dp),
-            modifier = Modifier.fillMaxWidth().testTag("appcenter_verb_chips")
-        ) {
-            item(key = "verb:all") {
-                VerbChip(
-                    label = "全",
-                    selected = selected == null,
-                    unread = 0,
-                    onClick = { onSelect(null) }
-                )
-            }
-            items(presentVerbs, key = { "verb:${it.id}" }) { verb ->
-                VerbChip(
-                    label = verb.label,
-                    selected = selected == verb,
-                    unread = unreadCounts[verb] ?: 0,
-                    onClick = { onSelect(if (selected == verb) null else verb) }
-                )
-            }
+    LazyRow(
+        contentPadding = PaddingValues(end = VerbChipGapDp.dp),
+        horizontalArrangement = Arrangement.spacedBy(VerbChipGapDp.dp),
+        modifier = modifier.testTag("appcenter_verb_chips")
+    ) {
+        items(presentVerbs, key = { "verb:${it.id}" }) { verb ->
+            VerbChip(
+                label = verb.label,
+                selected = selected == verb,
+                unread = unreadCounts[verb] ?: 0,
+                onClick = { onSelect(if (selected == verb) null else verb) }
+            )
         }
     }
 }
@@ -322,14 +327,14 @@ private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () 
     Box(
         modifier = Modifier
             .size(VerbChipTouchDp.dp)
-            .semantics { contentDescription = if (label == "全") "全部应用" else "只看「$label」" }
+            .semantics { contentDescription = "只看「$label」" }
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .size(VerbChipSizeDp.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(VerbChipCornerDp.dp))
                 .background(
                     if (selected) AILauncherColors.current.Title
                     else AILauncherColors.current.Card
@@ -338,7 +343,7 @@ private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () 
                     1.dp,
                     if (selected) AILauncherColors.current.Title
                     else AILauncherColors.current.Divider,
-                    CircleShape
+                    RoundedCornerShape(VerbChipCornerDp.dp)
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -1116,6 +1121,14 @@ internal const val KeyboardTopBarHeightDp = 58
 internal fun AppCenterIntentBottomBar(
     chip: IntentChip? = null,
     onChipClick: (IntentChip) -> Unit = {},
+    // C 方签融合：动词方签排与搜索同排（签横滑、搜索固定右下）；
+    // 筛选/有查询时搜索变 × 清空回初始；上滑签收起只留右钮。
+    verbPresent: List<AppVerb> = emptyList(),
+    verbUnreadCounts: Map<AppVerb, Int> = emptyMap(),
+    selectedVerb: AppVerb? = null,
+    onSelectVerb: (AppVerb?) -> Unit = {},
+    verbChipsVisible: Boolean = true,
+    onClearFilterAndQuery: () -> Unit = {},
     collapsed: Boolean,
     snapCollapse: Boolean,
     reduceMotion: Boolean,
@@ -1225,27 +1238,25 @@ internal fun AppCenterIntentBottomBar(
             }
             return@BoxWithConstraints
         }
-        // 永远收起（Bob 2026-12-26）：底部只剩齿轮位搜索图标，
-        // 无托盘盒、无小签；点图标胶囊向左展开聚焦，离开收回。
-        Box(
-            modifier = Modifier
-                .width(expandedWidth)
-                .align(Alignment.BottomCenter)
+        // C 方签融合（Bob 2026-12-26 定版）：底部方签排与搜索同排，
+        // 无「全」签，签横滑、搜索固定右下圆形钮；点签按搜索筛选，
+        // 筛选/有查询时搜索变 ×，点 × 清空回初始；上滑签收起只留
+        // 右钮让空间。首签左缘对齐图标列左轴（52dp），右钮右缘让
+        // rail（56dp），与列表同一套轴线。
+        val filterActive = selectedVerb != null || query.isNotEmpty()
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .padding(start = AppCenterIconAxisDp.dp, end = AppCenterRowEndDp.dp),
+            horizontalAlignment = Alignment.End
         ) {
-            // 高置信意图签从图标向左展开（Bob 2026-12-26）：仅收起态
-            // 且有高置信下一步时出现，签在图标左侧；展开搜索即让位。
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .height(IntentBarCollapsedSizeDp.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-            if (collapsed && chip != null) {
+            // 高置信意图签整排上方右对齐展开（右缘与搜索钮同轴），
+            // 不抢签排位置；仅按钮态且有高置信下一步时出现。
+            if (chip != null) {
                 Box(
                     modifier = Modifier
                         .height(IntentChipTouchHeightDp.dp)
                         .clickable { onChipClick(chip) }
-                        .padding(end = 8.dp),
+                        .padding(bottom = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -1256,8 +1267,7 @@ internal fun AppCenterIntentBottomBar(
                             .background(AILauncherColors.current.AccentSoft)
                             .border(
                                 1.dp,
-                                AILauncherColors.current.Accent
-                                    .copy(alpha = 0.35f),
+                                AILauncherColors.current.Accent.copy(alpha = 0.35f),
                                 RoundedCornerShape(50)
                             )
                             .padding(horizontal = 14.dp),
@@ -1273,81 +1283,59 @@ internal fun AppCenterIntentBottomBar(
                     }
                 }
             }
-            // 胶囊向齿轮位收缩：外框宽渐缩、右端锚定，内框保持展开宽
-            // 左侧被裁，齿轮位置几乎不动；过半齿轮 morph 成搜索钮。
-            Box(
-                modifier = Modifier.height(IntentBarCollapsedSizeDp.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .height(IntentBarCollapsedSizeDp.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                val capsuleWidth = expandedWidth +
-                    (IntentBarCollapsedSizeDp.dp - expandedWidth) * progress
+                if (verbChipsVisible && verbPresent.isNotEmpty()) {
+                    AppCenterVerbChipsRow(
+                        presentVerbs = verbPresent,
+                        unreadCounts = verbUnreadCounts,
+                        selected = selectedVerb,
+                        onSelect = onSelectVerb,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                // 搜索固定右下：未筛选放大镜点开 B 键盘顶栏；筛选/
+                // 有查询变 ×（弱化防误触），点 × 清空回初始。
                 Box(
                     modifier = Modifier
-                        .width(capsuleWidth)
-                        .height(IntentBarCollapsedSizeDp.dp)
-                        .align(Alignment.CenterEnd)
-                        .clip(RoundedCornerShape(50))
-                ) {
-                    IntentCapsuleField(
-                        value = queryField,
-                        onValueChange = onQueryFieldChange,
-                        onSubmit = onCapsuleSubmit,
-                        showClearButton = false,
-                        showSubmitButton = false,
-                        keywordSubmitCallsOnSubmit = false,
-                        showKeywords = false,
-                        fusedBackground = true,
-                        requestFocusOnMount = wantFocus,
-                        onFocusChanged = { onIntentFocusedChange(it) },
-                        modifier = Modifier.width(expandedWidth)
-                            .align(Alignment.CenterEnd)
-                            .onGloballyPositioned {
-                                onIntentBoundsChange(it.boundsInRoot())
-                            },
-                        trailingContent = {
-                            IconButton(
-                                onClick = {
-                                    when (appCenterTailAction(collapsed, query)) {
-                                        AppCenterTailAction.ExpandSearch ->
-                                            expandAndFocus()
-                                        AppCenterTailAction.ClearQuery ->
-                                            onQueryFieldChange(TextFieldValue(""))
-                                        AppCenterTailAction.ExitSearch ->
-                                            focusManager.clearFocus()
-                                    }
-                                },
-                                modifier = Modifier
-                                    .focusProperties { canFocus = false }
-                                    .onGloballyPositioned {
-                                        onMorphButtonBoundsChange(it.boundsInRoot())
-                                    }
-                            ) {
-                                when {
-                                    progress > 0.5f -> Icon(
-                                        Icons.Filled.Search,
-                                        contentDescription = "搜索",
-                                        tint = AILauncherColors.current.Title,
-                                        // 放大镜光学居中：圆心偏左上，整图右下移 1.5dp
-                                        modifier = Modifier.size(22.dp).offset(x = 1.5.dp, y = 1.5.dp)
-                                    )
-                                    else -> Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription =
-                                            if (query.isNotEmpty()) "清空" else "退出搜索",
-                                        tint = AILauncherColors.current.Title,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
+                        .size(IntentBarCollapsedSizeDp.dp)
+                        .clip(CircleShape)
+                        .background(AILauncherColors.current.Card)
+                        .border(1.dp, AILauncherColors.current.Divider, CircleShape)
+                        .semantics {
+                            contentDescription = if (filterActive) "清空筛选" else "搜索"
                         }
-                    )
-                    if (collapsed) {
-                        Box(
-                            modifier = Modifier.matchParentSize()
-                                .clickable { expandAndFocus() }
+                        .clickable {
+                            if (filterActive) onClearFilterAndQuery()
+                            else expandAndFocus()
+                        }
+                        .onGloballyPositioned {
+                            onMorphButtonBoundsChange(it.boundsInRoot())
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (filterActive) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = null,
+                            tint = AILauncherColors.current.Title.copy(alpha = 0.72f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = AILauncherColors.current.Title,
+                            // 放大镜光学居中：圆心偏左上，整图右下移 1.5dp
+                            modifier = Modifier.size(22.dp).offset(x = 1.5.dp, y = 1.5.dp)
                         )
                     }
                 }
-            }
             }
         }
     }

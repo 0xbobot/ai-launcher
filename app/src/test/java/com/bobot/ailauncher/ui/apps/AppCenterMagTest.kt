@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.bobot.ailauncher.data.AppVerb
 import com.bobot.ailauncher.data.SmartCard
 import com.bobot.ailauncher.data.SmartCardAction
 import com.bobot.ailauncher.data.SmartCardKind
@@ -473,6 +474,25 @@ class AppCenterMagTest {
         assertEquals(36, IntentChipHeightDp)
         assertEquals(48, IntentChipTouchHeightDp)
         assertEquals(48, IntentBarCollapsedSizeDp)
+    }
+
+    @Test
+    fun verbOrder_habitFirstUnreadCappedBoost() {
+        // 习惯分主导：做(100) > 聊(10+未读7*2=24) > 看(0+封顶20)
+        val order = verbOrderByHabit(
+            listOf(AppVerb.CHAT, AppVerb.WATCH, AppVerb.WORK),
+            mapOf(AppVerb.CHAT to 10.0, AppVerb.WORK to 100.0),
+            mapOf(AppVerb.CHAT to 7, AppVerb.WATCH to 99)
+        )
+        assertEquals(listOf(AppVerb.WORK, AppVerb.CHAT, AppVerb.WATCH), order)
+        // 无数据按词表序稳定
+        assertEquals(
+            listOf(AppVerb.CHAT, AppVerb.WATCH),
+            verbOrderByHabit(listOf(AppVerb.WATCH, AppVerb.CHAT), emptyMap(), emptyMap())
+                .sortedBy { it.ordinal }
+        )
+        assertEquals(44, VerbChipSizeDp)
+        assertEquals(13, VerbChipCornerDp)
     }
 
     @Test

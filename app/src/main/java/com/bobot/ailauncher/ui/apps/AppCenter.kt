@@ -302,12 +302,27 @@ fun AppCenterContent(
         val overrides = VerbCategories.getOverrides(context)
         azApps.associate { it.packageName to verbForApp(it.packageName, it.label.toString(), overrides) }
     }
-    val presentVerbs = remember(verbByPackage) {
+    val presentVerbsRaw = remember(verbByPackage) {
         AppVerb.entries.filter { verb -> verbByPackage.values.any { it == verb } }
     }
     val verbUnread = remember(badgeCounts, verbByPackage) {
         verbUnreadCounts(badgeCounts, verbByPackage)
     }
+    // 签顺序按用户习惯（Bob 2026-12-26）：每词习惯分＝该类应用
+    // 使用分合计，未读有限加权；入场冻结顺序（catalog 就绪后
+    // 定一次），使用中签不跳位，下次进入按新习惯重排。
+    var verbOrderFrozen by remember { mutableStateOf<List<AppVerb>?>(null) }
+    LaunchedEffect(presentVerbsRaw) {
+        if (verbOrderFrozen == null && presentVerbsRaw.isNotEmpty()) {
+            val scores = presentVerbsRaw.associateWith { verb ->
+                azApps.filter { verbByPackage[it.packageName] == verb }
+                    .sumOf { AppUsageTracker.usageScoreForSearch(context, it.packageName) }
+            }
+            verbOrderFrozen = verbOrderByHabit(presentVerbsRaw, scores, verbUnread)
+        }
+    }
+    val presentVerbs = verbOrderFrozen?.filter { it in presentVerbsRaw }
+        ?: presentVerbsRaw
     val verbApps = remember(azApps, verbByPackage, selectedVerb, badgeCounts) {
         val verb = selectedVerb ?: return@remember emptyList()
         azApps.filter { verbByPackage[it.packageName] == verb }
@@ -1137,11 +1152,38 @@ fun AppCenterContent(
     // 声明提前到底部栏滚动判定之前，赋值仍在 Column onSizeChanged。
     var isLandscapeAc by remember { mutableStateOf(false) }
 
-    // 永远收起（Bob 2026-12-26）：底部只剩齿轮位搜索图标；
-    // 点图标临时展开聚焦，离开（失焦且无字）回图标。
+    // C 方签融合（Bob 2026-12-26 定版）：底部方签排与搜索同排，
+    // 搜索固定右下；点搜索进 B 键盘顶栏，取消/收键盘回按钮态
+    // （此前只是收键盘、顶栏还留着，Bob 指出要回按钮态）。
     var intentSearchOpen by remember { mutableStateOf(false) }
     val intentBarCollapsedEffective =
-        !intentSearchOpen && !intentFocused && !imeVisible && query.isEmpty()
+        !intentSearchOpen && !intentFocused && !imeVisible
+    // 搜索态取消返回回按钮态：键盘由可见变不可见（返回键/下滑
+    // 收键盘）且搜索开着时，关搜索回按钮态并清焦点；查询保留，
+    // 按钮变 × 点按清空回初始。展开未弹键盘时不误关（只认
+    // true→false 跳变）。
+    var prevImeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) {
+        if (prevImeVisible && !imeVisible && intentSearchOpen) {
+            intentSearchOpen = false
+            focusManager.clearFocus()
+        }
+        prevImeVisible = imeVisible
+    }
+    // 应用上滑签收起（Bob 定版）：上滑累计超 48dp 方签收起只留
+    // 搜索钮，下滑超阈值/回顶恢复；筛选态签保持露出（要能换词）。
+    var verbChipsCollapsed by remember { mutableStateOf(false) }
+    var verbChipsScrollAccum by remember { mutableStateOf(0f) }
+    val verbChipsThresholdPx = with(density) { IntentBarCollapseThresholdDp.dp.toPx() }
+    fun onVerbChipsScroll(deltaPx: Float, atTop: Boolean) {
+        val r = intentBarCollapsedAfterScroll(
+            verbChipsCollapsed, verbChipsScrollAccum, deltaPx, atTop,
+            verbChipsThresholdPx
+        )
+        verbChipsCollapsed = r.first
+        verbChipsScrollAccum = r.second
+    }
+    val verbChipsVisible = !verbChipsCollapsed || selectedVerb != null
 
     Box(
         modifier = modifier
@@ -1227,14 +1269,8 @@ fun AppCenterContent(
             )
         }
 
-        if (!isLandscapeAc && !searching) {
-            AppCenterVerbChipsRow(
-                presentVerbs = presentVerbs,
-                unreadCounts = verbUnread,
-                selected = selectedVerb,
-                onSelect = { selectedVerb = it }
-            )
-        }
+        // C 方签融合：动词签移到底部与搜索同排（见底部栏），
+        // 顶部不再另起整行大圆签。
         // v0.68.62（Bob）：横屏双栏——左索引右网格，竖屏用原单列
         if (isLandscapeAc) {
             AppCenterLandscape(
@@ -1242,10 +1278,10 @@ fun AppCenterContent(
                     groupAppsByLetter(verbApps) { app ->
                         groupKey(app.label) { c -> pinyinInitialWithDict(context, c) }
                     },
-                verbPresent = presentVerbs,
-                verbUnreadCounts = verbUnread,
                 selectedVerb = selectedVerb,
-                onSelectVerb = { selectedVerb = it },
+                onListScrollDelta = { deltaPx, atTop ->
+                    onVerbChipsScroll(deltaPx, atTop)
+                },
                 letters = letters,
                 totalCount = displayResults?.size ?: azApps.size,
                 favApps = if (selectedVerb == null) dockApps else emptyList(),
@@ -1321,7 +1357,7 @@ fun AppCenterContent(
                 onSearchPositioned = { intentBoundsInRoot = it },
                 // 426：横屏 morph 按钮位 bounds 回传（与竖屏同一排除状态，见根 Box 观察者）
                 onMorphButtonPositioned = { morphButtonBoundsInRoot = it },
-                bottomContentPaddingDp = appCenterBottomBarPaddingDp(0, false, intentBarCollapsedEffective),
+                bottomContentPaddingDp = appCenterBottomBarPaddingDp(if (intentChip != null) 1 else 0, intentBarCollapsedEffective, false),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -1347,7 +1383,25 @@ fun AppCenterContent(
                     .fillMaxSize()
                     // 应用中心升级：composing 期间结果区降透明度至 0.6（Bob 定稿③）
                     .graphicsLayer { alpha = if (composingDim) 0.6f else 1f }
-                    .nestedScroll(nested),
+                    .nestedScroll(nested)
+                    .nestedScroll(remember {
+                        object : NestedScrollConnection {
+                            override fun onPreScroll(
+                                available: Offset,
+                                source: NestedScrollSource
+                            ): Offset {
+                                if (source == NestedScrollSource.UserInput) {
+                                    // available.y<0 内容上移（上滑）
+                                    onVerbChipsScroll(
+                                        -available.y,
+                                        listState.firstVisibleItemIndex == 0 &&
+                                            listState.firstVisibleItemScrollOffset == 0
+                                    )
+                                }
+                                return Offset.Zero
+                            }
+                        }
+                    }),
                 // v0.41.7：列表不再统一 padding（之前字母头用负 offset 伸进左留白，
                 // 在某些行渲染异常）；改为每项各自加正向 padding——应用行保持
                 // 72dp 左缩进 + 64dp 右缩进（左隐形触发区/右 rail 避让），字母头占满宽
@@ -1355,7 +1409,7 @@ fun AppCenterContent(
                 // v0.40.0：底部留出手势条高度，避免末行被手势条盖住
                 contentPadding = PaddingValues(
                     top = AppCenterListTopPaddingDp.dp,
-                    bottom = appCenterBottomBarPaddingDp(0, false, intentBarCollapsedEffective).dp
+                    bottom = appCenterBottomBarPaddingDp(if (intentChip != null) 1 else 0, intentBarCollapsedEffective, false).dp
                 )
             ) {
                 val results = displayResults
@@ -1560,6 +1614,18 @@ fun AppCenterContent(
                 }
                 }
             },
+            verbPresent = if (searching) emptyList() else presentVerbs,
+            verbUnreadCounts = verbUnread,
+            selectedVerb = selectedVerb,
+            onSelectVerb = { selectedVerb = it },
+            verbChipsVisible = verbChipsVisible,
+            onClearFilterAndQuery = {
+                selectedVerb = null
+                onQueryFieldChange(TextFieldValue(""))
+                intentSearchOpen = false
+                focusManager.clearFocus()
+                keyboardController?.hide()
+            },
             collapsed = intentBarCollapsedEffective,
             snapCollapse = false,
             reduceMotion = reduceMotion,
@@ -1574,8 +1640,9 @@ fun AppCenterContent(
             intentFocused = intentFocused,
             onIntentFocusedChange = {
                 intentFocused = it
-                // 离开搜索回图标（有字保留胶囊显示查询，不藏字）。
-                if (!it && query.isEmpty()) intentSearchOpen = false
+                // 取消返回回按钮态（Bob 2026-12-26）：失焦即关搜索
+                // 回方签排＋搜索钮，查询保留由 × 清空，不再留顶栏。
+                if (!it) intentSearchOpen = false
             },
             onIntentBoundsChange = { intentBoundsInRoot = it },
             onMorphButtonBoundsChange = { morphButtonBoundsInRoot = it },

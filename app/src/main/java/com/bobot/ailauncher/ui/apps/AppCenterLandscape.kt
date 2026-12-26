@@ -10,6 +10,10 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -187,11 +191,10 @@ fun AppCenterLandscape(
     homeLetter: Char? = null,
     // F 意图胶囊沉底：底部意图栏占高，网格底部留白防末行被盖
     bottomContentPaddingDp: Int = 96,
-    // 动词圆签（Bob 2026-12-26 A，横屏同口径八词全露不横滑）
-    verbPresent: List<AppVerb> = emptyList(),
-    verbUnreadCounts: Map<AppVerb, Int> = emptyMap(),
+    // C 方签融合：动词签在底部栏与搜索同排（横屏同口径），
+    // 网格滚动上报给调用点做上滑收签。
     selectedVerb: AppVerb? = null,
-    onSelectVerb: (AppVerb?) -> Unit = {},
+    onListScrollDelta: (Float, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -438,20 +441,30 @@ fun AppCenterLandscape(
                         }
                 )
                 }
-                if (searchResults == null) {
-                    AppCenterVerbChipsRow(
-                        presentVerbs = verbPresent,
-                        unreadCounts = verbUnreadCounts,
-                        selected = selectedVerb,
-                        onSelect = onSelectVerb
-                    )
-                }
+                // C 方签融合：顶部动词行退场，签在底部与搜索同排。
                 // 网格区（浮层搜索的宿主）：结果网格与普通网格同处一个 Box，
                 // 浮层搜索栏叠在两者上方（后画＝在上），网格本身不动。
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .nestedScroll(remember {
+                            object : NestedScrollConnection {
+                                override fun onPreScroll(
+                                    available: Offset,
+                                    source: NestedScrollSource
+                                ): Offset {
+                                    if (source == NestedScrollSource.UserInput) {
+                                        onListScrollDelta(
+                                            -available.y,
+                                            gridState.firstVisibleItemIndex == 0 &&
+                                                gridState.firstVisibleItemScrollOffset == 0
+                                        )
+                                    }
+                                    return Offset.Zero
+                                }
+                            }
+                        })
                 ) {
                 val results = searchResults
                 if (results != null) {
