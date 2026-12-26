@@ -51,9 +51,12 @@ fun mergeProbeEntries(
 
 /** 探针数存取（薄壳，I/O 在 SharedPreferences；纯逻辑在上面两个纯函数里，可单测）。 */
 object BadgeProbeStore {
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
     /** 读全部探针数（包名 → 数 to 上报时间）；脏条目跳过。 */
     fun loadEntries(context: Context): Map<String, Pair<Int, Long>> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = this.prefs(context)
         val out = mutableMapOf<String, Pair<Int, Long>>()
         for ((pkg, value) in prefs.all) {
             val parsed = (value as? String)?.let { parseStickyValue(it) } ?: continue
@@ -67,7 +70,7 @@ object BadgeProbeStore {
      * 的包删掉（清掉的探针数不复活）。
      */
     fun saveEntries(context: Context, entries: Map<String, Pair<Int, Long>>) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = this.prefs(context)
         val editor = prefs.edit()
         for ((pkg, entry) in entries) {
             editor.putString(pkg, formatStickyValue(entry.first, entry.second))
@@ -80,7 +83,7 @@ object BadgeProbeStore {
 
     /** 启动应用时清掉该包探针数（启动=去读消息了，与粘性数同款）。 */
     fun clearForPackage(context: Context, pkg: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = this.prefs(context)
         if (!prefs.contains(pkg)) return
         prefs.edit().remove(pkg).apply()
     }

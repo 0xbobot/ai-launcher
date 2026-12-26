@@ -22,6 +22,9 @@ import kotlinx.coroutines.launch
  */
 object WakeWindowStore {
     private const val PREFS = "wake_window"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private const val KEY_PREFIX = "first_screen_on_"
     private const val KEY_SCREEN_OFF_PREFIX = "last_screen_off_"
 
@@ -67,7 +70,7 @@ object WakeWindowStore {
 
     /** 记一次亮屏（只记当天第一次），并顺手清掉 14 天前的旧记录。 */
     fun recordScreenOn(context: Context, nowMs: Long = System.currentTimeMillis()) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = this.prefs(context)
         val key = KEY_PREFIX + dateKeyOf(nowMs)
         if (prefs.contains(key)) return
         val editor = prefs.edit()
@@ -81,7 +84,7 @@ object WakeWindowStore {
      * 样本；白天短暂熄屏会被当晚最后一次覆盖。保留 14 天。
      */
     fun recordScreenOff(context: Context, nowMs: Long = System.currentTimeMillis()) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = this.prefs(context)
         val minute = minutesOfDay(nowMs)
         val dayMs = if (minute < 4 * 60) nowMs - 86_400_000L else nowMs
         val key = KEY_SCREEN_OFF_PREFIX + dateKeyOf(dayMs)
@@ -149,7 +152,7 @@ object WakeWindowStore {
 
     /** 读最近 7 天（不含今天）的第一次亮屏样本，算今天的起床窗（分钟）。 */
     fun wakeWindowMinutesFor(context: Context, nowMs: Long): Pair<Int, Int> {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = this.prefs(context)
         val samples = mutableListOf<Int>()
         var cursor = startOfDayMs(nowMs) - 86_400_000L // 从昨天往回找
         repeat(KEEP_DAYS) {

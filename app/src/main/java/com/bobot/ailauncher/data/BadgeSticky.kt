@@ -37,9 +37,12 @@ fun formatStickyValue(number: Int, time: Long): String = "$number,$time"
 
 /** 粘性数存取（薄壳，I/O 在 SharedPreferences）。 */
 object BadgeStickyStore {
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
     /** 读全部粘性数（包名→number）；脏条目跳过。 */
     fun loadNumbers(context: Context): Map<String, Int> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = this.prefs(context)
         val out = mutableMapOf<String, Int>()
         for ((pkg, value) in prefs.all) {
             val parsed = (value as? String)?.let { parseStickyValue(it) } ?: continue
@@ -53,7 +56,7 @@ object BadgeStickyStore {
      * number > 0 记下（带上报时间），number == 0 清掉该包。
      */
     fun recordPostedNumber(context: Context, pkg: String, number: Int) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = this.prefs(context)
         if (number > 0) {
             prefs.edit()
                 .putString(pkg, formatStickyValue(number, System.currentTimeMillis()))
@@ -66,7 +69,7 @@ object BadgeStickyStore {
 
     /** 启动应用时清掉该包粘性（启动=去读消息了）。 */
     fun clearForPackage(context: Context, pkg: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = this.prefs(context)
         if (!prefs.contains(pkg)) return
         prefs.edit().remove(pkg).apply()
     }

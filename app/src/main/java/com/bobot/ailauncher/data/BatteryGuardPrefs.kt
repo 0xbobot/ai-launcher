@@ -12,24 +12,27 @@ object BatteryGuardPrefs {
     private const val KEY_WARN_PCT = "warn_pct"
     private const val KEY_CRITICAL_PCT = "critical_pct"
 
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
     /**
      * v0.57.0：电量守护默认开启，不再提供开关。恒为 true。
      */
     fun isEnabled(context: Context): Boolean = true
 
     fun setEnabled(context: Context, v: Boolean) {
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        prefs(context)
             .edit().putBoolean(KEY_ENABLED, v).apply()
     }
 
     /** 提醒阈值，默认 10 */
     fun warnPct(context: Context): Int =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        prefs(context)
             .getInt(KEY_WARN_PCT, 10)
 
     /** 紧急阈值，默认 5 */
     fun criticalPct(context: Context): Int =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        prefs(context)
             .getInt(KEY_CRITICAL_PCT, 5)
 
 }
