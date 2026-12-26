@@ -208,6 +208,56 @@ tap_rid() {
   return 0
 }
 
+# 永远收起形态（Bob 2026-12-26）：应用中心底部只剩搜索图标，齿轮/胶囊
+# 节点收起态不在 dump 里。到达判据改认 appcenter_list（应用中心独有），
+# 展开态齿轮在场也算。$1=dump 文件路径。
+ac_landed() {
+  [ -f "$1" ] && grep -q 'resource-id="appcenter_list"\|resource-id="appcenter_settings"' "$1" 2> /dev/null
+}
+# 点收起态搜索图标展开胶囊（图标节点无 resource-id/content-desc，
+# 按 dump 里右下可点方块定位：y 在屏下部、x 在右半、宽高近方形；
+# 意图签在图标左侧更宽，不误点）。展开后重拉 dump 覆盖 $1 基名文件。
+# 已展开（intent_input 在场）直接返回。$1=dump 基名。
+ac_expand_search() {
+  local BASE="$1" CTR
+  if grep -q 'resource-id="intent_input"' "$OUT/$BASE.xml" 2> /dev/null; then
+    return 0
+  fi
+  CTR=$(python3 - "$OUT/$BASE.xml" "$SCR_W" "$SCR_H" <<'PYEOF'
+import re, sys
+path, W, H = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+try:
+    data = open(path, encoding="utf-8", errors="replace").read()
+except Exception:
+    data = ""
+best = None
+for n in re.findall(r"<node[^>]*>", data):
+    if 'clickable="true"' not in n:
+        continue
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+    if not b:
+        continue
+    x1, y1, x2, y2 = map(int, b.groups())
+    w, h = x2 - x1, y2 - y1
+    if y1 > H * 0.78 and x1 > W * 0.55 and 0.6 < w / max(h, 1) < 1.7 and w < W * 0.25:
+        if best is None or x1 > best[0]:
+            best = (x1, y1, x2, y2)
+if best:
+    print("%d %d" % ((best[0] + best[2]) // 2, (best[1] + best[3]) // 2))
+PYEOF
+)
+  if [ -z "$CTR" ]; then
+    CTR="$(( SCR_W * 786 / 1000 )) $(( SCR_H * 908 / 1000 ))"
+    log "ac_expand_search: icon node not found, fallback tap ($CTR)"
+  else
+    log "ac_expand_search: tap collapsed search icon at ($CTR)"
+  fi
+  adb shell input tap $CTR || true
+  sleep 2
+  adb shell uiautomator dump "/sdcard/$BASE.xml" > /dev/null 2>&1 || true
+  adb pull "/sdcard/$BASE.xml" "$OUT/$BASE.xml" > /dev/null 2>&1 || true
+}
+
 
 
 # --- 1. 安装 ---
@@ -362,7 +412,7 @@ shot "appcenter"
 # 进了应用中心（齿轮在）就必须断言 appcenter_list 高度占屏高四成以上。
 adb shell uiautomator dump /sdcard/ac_list.xml > /dev/null 2>&1 || true
 adb pull /sdcard/ac_list.xml "$OUT/ac_list.xml" > /dev/null 2>&1 || true
-if [ -f "$OUT/ac_list.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/ac_list.xml"; then
+if [ -f "$OUT/ac_list.xml" ] && ac_landed "$OUT/ac_list.xml"; then
   if python3 - "$OUT/ac_list.xml" "$SCR_H" <<'PYEOF'
 import re, sys
 data = open(sys.argv[1], encoding="utf-8", errors="replace").read()
@@ -425,6 +475,7 @@ for fx, fy in cands:
 print("%d %d %d %d" % (W * 540 // 1080, H * 2000 // 2400, W * 540 // 1080, H * 800 // 2400))
 PYEOF
 }
+
 ac_open_d3() {
   local DUMP="${1:-ac_open}"
   adb shell am force-stop "$PKG" || true
@@ -443,7 +494,7 @@ ac_open_d3() {
     sleep 3
     adb shell uiautomator dump "/sdcard/$DUMP.xml" > /dev/null 2>&1 || true
     adb pull "/sdcard/$DUMP.xml" "$OUT/$DUMP.xml" > /dev/null 2>&1 || true
-    if [ -f "$OUT/$DUMP.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/$DUMP.xml"; then
+    if [ -f "$OUT/$DUMP.xml" ] && ac_landed "$OUT/$DUMP.xml"; then
       return 0
     fi
     log "ac_open_d3: open try $TRY did not land in App Center, retrying swipe"
@@ -464,6 +515,7 @@ shot "dark-home"
 # 横屏腿上没进应用中心，set_dump.xml 是首页、齿轮定位落空，假 FAIL）。
 # 未进则整段跳过不计 FAIL（与第 9/10/31 段同口径）；夜间模式照常复原。
 if ac_open_d3 set_dump; then
+ac_expand_search set_dump
 shot "dark-appcenter"
 # R3-B：设置页深色亲验——点应用中心齿轮（content-desc="设置"，dump 定位，兜底坐标按
 # dark-appcenter 截图实测齿轮约 (985,505)）进设置页；506 把大模型卡从「助手」分区搬到
@@ -527,6 +579,7 @@ sleep 2
 # 脚本跟上；文案审计第 2 批把前半句「好像有应用能帮你，」砍掉，只留动作名。）
 # 到达验证走 ac_open_d3；未进则整段跳过不计 FAIL。
 if ac_open_d3 ac9_dump; then
+  ac_expand_search ac9_dump
   AC9X=$(SX 540); AC9Y=$(SY 330)
   CTR=$(center_rid "$OUT/ac9_dump.xml" "intent_input")
   if [ -n "$CTR" ]; then AC9X=$(echo "$CTR" | cut -d' ' -f1); AC9Y=$(echo "$CTR" | cut -d' ' -f2); log "ac9 capsule by tag at ($AC9X,$AC9Y)"; fi
@@ -563,6 +616,7 @@ fi
 # 横屏断言集同构（appcenter-landscape-*）。到达验证走 ac_open_d3（第 9 段前定义，
 # 与第 31 段 dock-drag 同款口径）；未进则整段跳过不计 FAIL。
 if ac_open_d3 ac_dump; then
+  ac_expand_search ac_dump
   shot "appcenter2"
 if [ "$LANDSCAPE" = "1" ]; then
   # 横屏分支（F2 销账·线 C）：横屏搜索已与竖屏统一契约（同一 IntentCapsuleField /
@@ -583,7 +637,7 @@ if [ "$LANDSCAPE" = "1" ]; then
   # ① Dock 面板车道（起点取 dock_panel 中心；竖屏同滑成立正因起点落在全宽
   # Dock 上，手机横屏面板在右下）② 原中线车道 ③ §21 同款左下车道。
   # 到达后再断言，避免把「没打开」误记成「搜索坏了」。
-  if [ -f "$OUT/ac_dump.xml" ] && ! grep -q 'resource-id="appcenter_settings"' "$OUT/ac_dump.xml"; then
+  if [ -f "$OUT/ac_dump.xml" ] && ! ac_landed "$OUT/ac_dump.xml"; then
     AC_LANE=""
     PANEL=$(grep -o '<node[^>]*resource-id="dock_panel"[^>]*>' "$OUT/ac_dump.xml" | head -1)
     if [ -n "$PANEL" ]; then
@@ -599,14 +653,14 @@ if [ "$LANDSCAPE" = "1" ]; then
         adb pull /sdcard/ac_dump.xml "$OUT/ac_dump.xml" > /dev/null 2>&1 || true
       fi
     fi
-    if ! grep -q 'resource-id="appcenter_settings"' "$OUT/ac_dump.xml" 2>/dev/null; then
+    if ! ac_landed "$OUT/ac_dump.xml" 2>/dev/null; then
       adb shell input swipe "$(SX 540)" "$(SY 2000)" "$(SX 540)" "$(SY 800)" 300 || true
       AC_LANE="${AC_LANE:+$AC_LANE+}center"
       sleep 3
       adb shell uiautomator dump /sdcard/ac_dump.xml > /dev/null 2>&1 || true
       adb pull /sdcard/ac_dump.xml "$OUT/ac_dump.xml" > /dev/null 2>&1 || true
     fi
-    if ! grep -q 'resource-id="appcenter_settings"' "$OUT/ac_dump.xml" 2>/dev/null; then
+    if ! ac_landed "$OUT/ac_dump.xml" 2>/dev/null; then
       adb shell input swipe "$(SX 200)" "$(SY 2250)" "$(SX 200)" "$(SY 1000)" 300 || true
       AC_LANE="${AC_LANE:+$AC_LANE+}left"
       sleep 3
@@ -1517,7 +1571,7 @@ fresh_ensure_ac() {
   SWEX=$(echo "$SW" | cut -d' ' -f3); SWEY=$(echo "$SW" | cut -d' ' -f4)
   for TRY in 1 2 3; do
     fresh_dump
-    if [ -f "$OUT/fresh_dump.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/fresh_dump.xml"; then
+    if [ -f "$OUT/fresh_dump.xml" ] && ac_landed "$OUT/fresh_dump.xml"; then
       return 0
     fi
     log "fresh-ensure: not in App Center, re-entering (try $TRY)"
@@ -1526,7 +1580,7 @@ fresh_ensure_ac() {
     sleep 2
   done
   fresh_dump
-  [ -f "$OUT/fresh_dump.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/fresh_dump.xml"
+  [ -f "$OUT/fresh_dump.xml" ] && ac_landed "$OUT/fresh_dump.xml"
 }
 fresh_find_label() {
   local label="$1" tries="$2" i
@@ -1550,7 +1604,7 @@ fresh_find_label() {
     # 24 轮全在首页 dump 上找标签、install 假 FAIL（uninstall 方向则
     # 假 PASS）。每轮先验面，不在应用中心就轻量重进；三次重进仍不在场
     # 返回 2（调用方跳过不计分，不许在错误表面上判有/无）。
-    if [ -f "$OUT/fresh_dump.xml" ] && ! grep -q 'resource-id="appcenter_settings"' "$OUT/fresh_dump.xml"; then
+    if [ -f "$OUT/fresh_dump.xml" ] && ! ac_landed "$OUT/fresh_dump.xml"; then
       if ! fresh_ensure_ac; then
         log "fresh-find: surface invalid, cannot verify '$label'"
         return 2
@@ -1594,7 +1648,7 @@ fresh_find_label() {
     sleep 1
   done
   fresh_dump
-  if [ -f "$OUT/fresh_dump.xml" ] && ! grep -q 'resource-id="appcenter_settings"' "$OUT/fresh_dump.xml"; then
+  if [ -f "$OUT/fresh_dump.xml" ] && ! ac_landed "$OUT/fresh_dump.xml"; then
     log "fresh-find: surface invalid at end, cannot verify '$label'"
     return 2
   fi
@@ -1609,7 +1663,7 @@ fresh_scroll_top() {
     # （2026-11-11/11-12 small 腿实证），退出了就地重进、回到顶即停，
     # 不再盲滑。
     fresh_dump
-    if [ ! -f "$OUT/fresh_dump.xml" ] || ! grep -q 'resource-id="appcenter_settings"' "$OUT/fresh_dump.xml"; then
+    if [ ! -f "$OUT/fresh_dump.xml" ] || ! ac_landed "$OUT/fresh_dump.xml"; then
       log "fresh-scroll-top: left App Center after swipe $i/10, re-entering"
       fresh_ensure_ac || log "fresh-scroll-top: re-entry failed, search guard will judge"
       return 0
@@ -1832,11 +1886,11 @@ for TRY in 1 2 3 4; do
     sleep 1
     continue
   fi
-  if grep -q 'resource-id="cover_hero"' "$OUT/layout_probe.xml" && ! grep -q 'resource-id="appcenter_settings"' "$OUT/layout_probe.xml"; then
+  if grep -q 'resource-id="cover_hero"' "$OUT/layout_probe.xml" && ! ac_landed "$OUT/layout_probe.xml"; then
     HOME_OK=1
     break
   fi
-  if grep -q 'resource-id="appcenter_settings"' "$OUT/layout_probe.xml"; then
+  if ac_landed "$OUT/layout_probe.xml"; then
     adb shell input keyevent KEYCODE_BACK || true
     log "layout: still in app center, BACK to exit D3 (try $TRY)"
     sleep 1
@@ -1859,7 +1913,7 @@ for LANE in "540 2000 540 800" "200 2250 200 1000" "200 1600 200 600"; do
   sleep 3
   adb shell uiautomator dump /sdcard/layout_ac.xml > /dev/null 2>&1 || true
   adb pull /sdcard/layout_ac.xml "$OUT/layout_ac.xml" > /dev/null 2>&1 || true
-  if [ -f "$OUT/layout_ac.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/layout_ac.xml"; then
+  if [ -f "$OUT/layout_ac.xml" ] && ac_landed "$OUT/layout_ac.xml"; then
     AC_OK=1
     break
   fi
@@ -1867,6 +1921,7 @@ for LANE in "540 2000 540 800" "200 2250 200 1000" "200 1600 200 600"; do
 done
 log "layout: app center reached=$AC_OK"
 shot "layout-appcenter"
+ac_expand_search layout_ac
 if tap_rid "$OUT/layout_ac.xml" "appcenter_settings"; then
   sleep 3
   shot "layout-settings"
@@ -2078,7 +2133,7 @@ BAND_REOPENED=0
 FOLD_EXPANDED=0
 for TRY in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   band_dump ac_band
-  if [ -f "$OUT/ac_band.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/ac_band.xml"; then
+  if [ -f "$OUT/ac_band.xml" ] && ac_landed "$OUT/ac_band.xml"; then
     # 底部导航栏（3 键导航约 48dp）会吃掉带内最底部的点按：只认导航栏顶边
     # 以上的行（run 42746521326：Settings 行中心 y=2373 落在导航栏区内，
     # 两次点按均被系统吃掉）。NAV_TOP 从 dump 的导航栏背景节点取，缺省 SCR_H。
@@ -2117,7 +2172,7 @@ for TRY in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
       fi
     fi
   fi
-  if [ ! -f "$OUT/ac_band.xml" ] || ! grep -q 'resource-id="appcenter_settings"' "$OUT/ac_band.xml" 2>/dev/null; then
+  if [ ! -f "$OUT/ac_band.xml" ] || ! ac_landed "$OUT/ac_band.xml" 2>/dev/null; then
     # 上滑被首页引导卡吃掉时 dump 仍是首页：重进一次再找行（只重进一次）
     if [ "$BAND_REOPENED" = "0" ]; then
       BAND_REOPENED=1
@@ -2195,7 +2250,7 @@ if [ -n "$A_LBL" ]; then
   # chevron 收起态 content-desc“展开不常用”就点一次组头展开再找（与 A / fresh_find_label 同口径）。
   for TRY in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     band_dump ac_band_b
-    if [ ! -f "$OUT/ac_band_b.xml" ] || ! grep -q 'resource-id="appcenter_settings"' "$OUT/ac_band_b.xml" 2>/dev/null; then
+    if [ ! -f "$OUT/ac_band_b.xml" ] || ! ac_landed "$OUT/ac_band_b.xml" 2>/dev/null; then
       # 不在应用中心（B 入口上滑被首页引导卡吃掉，small 腿 2026-11-22
       # 实证：band_open_d3 三次重试未进，B 随后在首页上盲滑 20 次假 FAIL）：
       # 只重进一次；重进后仍不在就跳过本段、不计 FAIL（A 循环同款恢复口径）。
@@ -2208,7 +2263,7 @@ if [ -n "$A_LBL" ]; then
       B_ENTRY_FAILED=1
       break
     fi
-    if [ -f "$OUT/ac_band_b.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/ac_band_b.xml"; then
+    if [ -f "$OUT/ac_band_b.xml" ] && ac_landed "$OUT/ac_band_b.xml"; then
       # 同名 label 有多份拷贝时按 zone 取在中屏区的那份（见 band_pick_row 注）。
       B=$(band_pick_row "$OUT/ac_band_b.xml" "$MID_LO" "$MID_HI" "$(( SCR_W - 100 ))" "$A_LBL" || true)
       if [ -n "$B" ]; then B_HIT="$B"; break; fi
@@ -2343,7 +2398,7 @@ dockdrag_open_d3() {
     adb shell input swipe "$SWX" "$SWY" "$SWEX" "$SWEY" 300 || true
     sleep 3
     dockdrag_dump dockdrag_open
-    if [ -f "$OUT/dockdrag_open.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/dockdrag_open.xml"; then
+    if [ -f "$OUT/dockdrag_open.xml" ] && ac_landed "$OUT/dockdrag_open.xml"; then
       return 0
     fi
     log "dock-drag: open try $TRY did not land in App Center, retrying swipe"
@@ -2402,7 +2457,7 @@ dockdrag_find_handles() {
   DOCK_HANDLES=""
   for TRY in 1 2 3 4 5 6; do
     dockdrag_dump dockdrag0
-    if [ -f "$OUT/dockdrag0.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/dockdrag0.xml"; then
+    if [ -f "$OUT/dockdrag0.xml" ] && ac_landed "$OUT/dockdrag0.xml"; then
       DOCK_HANDLES=$(dockdrag_handles "$OUT/dockdrag0.xml" || true)
       if [ "$(printf '%s' "$DOCK_HANDLES" | grep -c .)" -ge 2 ]; then
         return 0
@@ -2431,7 +2486,7 @@ if dockdrag_open_d3 && dockdrag_find_handles; then
   # 拖完先留档一次（dockdrag_after.xml）：区分“拖动把页划走了”与
   # “还在页内但手柄找不到了”——find 的下滑会改动状态，不能拿它当证据。
   dockdrag_dump dockdrag_after
-  if [ -f "$OUT/dockdrag_after.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/dockdrag_after.xml"; then
+  if [ -f "$OUT/dockdrag_after.xml" ] && ac_landed "$OUT/dockdrag_after.xml"; then
     DOCK_IN_AC=1
   else
     log "dock-drag: drag left App Center - reorder check skipped (not counted)"
@@ -2468,7 +2523,7 @@ if dockdrag_open_d3 && dockdrag_find_handles; then
     fi
   fi
 else
-  if [ -f "$OUT/dockdrag0.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/dockdrag0.xml"; then
+  if [ -f "$OUT/dockdrag0.xml" ] && ac_landed "$OUT/dockdrag0.xml"; then
     log "dock-drag: in App Center but fewer than 2 drag handles after scrolls (landscape leg has no dock drag UI, or dock seed failed) - segment skipped (not counted)"
   else
     log "dock-drag: not in App Center after open attempts - segment skipped (not counted)"
@@ -2821,7 +2876,7 @@ if [ -n "$UX_PANEL" ]; then
   fi
   # 误入应用中心时先退回首页重试，避免后续子段连环截错页
   ux_dump ux_aipage
-  if grep -q 'resource-id="appcenter_settings"' "$OUT/ux_aipage.xml" 2> /dev/null; then
+  if ac_landed "$OUT/ux_aipage.xml"; then
     log "ux dock paging: landed in App Center, backing out and retrying"
     adb shell input keyevent KEYCODE_BACK || true
     sleep 2
@@ -3005,11 +3060,11 @@ ux_trig_ac_open() {
 ux_record ux-anim-appcenter-open ux_trig_ac_open
 sleep 2
 ux_dump ux_ac_open
-if ! grep -q 'resource-id="appcenter_settings"' "$OUT/ux_ac_open.xml" 2> /dev/null; then
+if ! ac_landed "$OUT/ux_ac_open.xml"; then
   log "ux appcenter open: slow swipe did not land, falling back to ac_open_d3"
   ac_open_d3 ux_ac_open || true
 fi
-if [ -f "$OUT/ux_ac_open.xml" ] && grep -q 'resource-id="appcenter_settings"' "$OUT/ux_ac_open.xml"; then
+if [ -f "$OUT/ux_ac_open.xml" ] && ac_landed "$OUT/ux_ac_open.xml"; then
   ok "ux-appcenter-open"
   UX_AC_OK=1
 else
@@ -3027,7 +3082,7 @@ if [ "$UX_AC_OK" = 1 ]; then
     adb shell input swipe "$(SX 540)" "$(SY 900)" "$(SX 540)" "$(SY 1400)" 300 || true
     sleep 1
     ux_dump ux_ac_unread
-    if ! grep -q 'resource-id="appcenter_settings"' "$OUT/ux_ac_unread.xml" 2> /dev/null; then
+    if ! ac_landed "$OUT/ux_ac_unread.xml"; then
       log "ux unread: scroll left App Center, reopening"
       ac_open_d3 ux_ac_unread || true
       break
@@ -3063,7 +3118,7 @@ if [ "$UX_AC_OK" = 1 ]; then
           dockdrag_dump ux_handles
         fi
       fi
-      if grep -q 'resource-id="appcenter_settings"' "$OUT/ux_handles.xml" 2> /dev/null; then
+      if ac_landed "$OUT/ux_handles.xml"; then
         DOCK_HANDLES=$(dockdrag_handles "$OUT/ux_handles.xml" || true)
         if [ "$(printf '%s' "$DOCK_HANDLES" | grep -c .)" -ge 2 ]; then
           return 0
@@ -3126,6 +3181,7 @@ if [ "$UX_AC_OK" = 1 ]; then
     log "ux intent: input node missing, reopening App Center once"
     ac_open_d3 ux_ac_intent0 || true
   fi
+  ac_expand_search ux_ac_intent0
   if ux_tap_node ux_ac_intent0 rid intent_input; then
     sleep 2
     adb shell input text "cal" || true
@@ -3158,7 +3214,7 @@ if [ "$UX_AC_OK" = 1 ]; then
   ux_dump ux_home2
   shot "home-after-appcenter-close"
   if grep -q 'resource-id="dock_panel"' "$OUT/ux_home2.xml" 2> /dev/null \
-      && ! grep -q 'resource-id="appcenter_settings"' "$OUT/ux_home2.xml" 2> /dev/null; then
+      && ! ac_landed "$OUT/ux_home2.xml"; then
     ok "ux-appcenter-close"
   else
     ng "ux-appcenter-close"
@@ -3262,6 +3318,7 @@ ks_open_settings_expand() { # 前置：本 App 主页在前台；成功后 ks_se
   adb shell input swipe "$(SX 540)" "$(SY 2000)" "$(SX 540)" "$(SY 800)" 300 || true
   sleep 3
   ks_dump ks_ac
+  ac_expand_search ks_ac
   local CTR=$(center_rid "$OUT/ks_ac.xml" "appcenter_settings")
   if [ -n "$CTR" ]; then
     adb shell input swipe $(echo "$CTR" | cut -d' ' -f1) $(echo "$CTR" | cut -d' ' -f2) \
