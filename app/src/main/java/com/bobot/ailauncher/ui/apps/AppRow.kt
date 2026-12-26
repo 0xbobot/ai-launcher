@@ -353,7 +353,7 @@ internal fun AppRow(
                     )
                     // v0.41.0（B 方案）：行距拉大——纵向 padding 12dp，图标 40dp，呼吸感
                     // Bob 2026-11-03：一屏 8 个——图标 44dp 不变，紧凑纵向 4→8dp（行高 60dp），行间距 4dp（步进 64dp）
-                    .padding(horizontal = 16.dp, vertical = if (compact) 8.dp else 16.dp),
+                    .padding(horizontal = 16.dp, vertical = if (compact) 6.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // 未读角标：叠在图标右上角、微微压住角；纯视觉覆盖层，不抢行点按；
@@ -409,6 +409,17 @@ internal fun AppRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    // 审计全修：无预览时计数贴名字后，不在右端孤悬、右半不空
+                    if (badgeAsTextCount && preview == null && badgeCount > 0) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                            fontSize = AILauncherType.Body.fontSize,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = AILauncherColors.current.Alert.copy(alpha = contentAlpha),
+                            maxLines = 1
+                        )
+                    }
                     if (badgeAsTextCount && showPinnedMark && isPinned) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -431,7 +442,7 @@ internal fun AppRow(
                         )
                     }
                 }
-                if (badgeAsTextCount && badgeCount > 0) {
+                if (badgeAsTextCount && preview != null && badgeCount > 0) {
                     Text(
                         text = if (badgeCount > 99) "99+" else badgeCount.toString(),
                         fontSize = AILauncherType.Body.fontSize,

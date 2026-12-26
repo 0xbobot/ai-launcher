@@ -1162,13 +1162,32 @@ fun AppCenterContent(
     // 收键盘）且搜索开着时，关搜索回按钮态并清焦点；查询保留，
     // 按钮变 × 点按清空回初始。展开未弹键盘时不误关（只认
     // true→false 跳变）。
-    var prevImeVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(imeVisible) {
-        if (prevImeVisible && !imeVisible && intentSearchOpen) {
-            intentSearchOpen = false
-            focusManager.clearFocus()
-        }
-        prevImeVisible = imeVisible
+    // 录屏根因（2026-12-27）：返回先被输入法吃掉只收键盘，顶栏
+    // 还留着，再返回 MainScreen 直接退首页。旧 LaunchedEffect
+    // (imeVisible) 在真机没把状态关掉（焦点仍在、顶栏不收）。
+    // 改 snapshotFlow 持续读 ime inset 跳变＋强制清焦点态，
+    // 不靠焦点回调；再加 BackHandler 兜底：键盘已收、顶栏还在
+    // 时返回先回按钮态，不退页（MainScreen 的返回在它之后）。
+    val latestSearchOpen by rememberUpdatedState(intentSearchOpen)
+    LaunchedEffect(Unit) {
+        var prevIme = false
+        snapshotFlow { WindowInsets.ime.getBottom(density) > 0 }
+            .collect { visible ->
+                if (prevIme && !visible && latestSearchOpen) {
+                    intentSearchOpen = false
+                    intentFocused = false
+                    focusManager.clearFocus()
+                }
+                prevIme = visible
+            }
+    }
+    androidx.activity.compose.BackHandler(
+        enabled = intentSearchOpen || intentFocused
+    ) {
+        intentSearchOpen = false
+        intentFocused = false
+        focusManager.clearFocus()
+        keyboardController?.hide()
     }
     // 应用上滑签收起（Bob 定版）：上滑累计超 48dp 方签收起只留
     // 搜索钮，下滑超阈值/回顶恢复；筛选态签保持露出（要能换词）。
@@ -1405,7 +1424,7 @@ fun AppCenterContent(
                 // v0.41.7：列表不再统一 padding（之前字母头用负 offset 伸进左留白，
                 // 在某些行渲染异常）；改为每项各自加正向 padding——应用行保持
                 // 72dp 左缩进 + 64dp 右缩进（左隐形触发区/右 rail 避让），字母头占满宽
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 // v0.40.0：底部留出手势条高度，避免末行被手势条盖住
                 contentPadding = PaddingValues(
                     top = AppCenterListTopPaddingDp.dp,

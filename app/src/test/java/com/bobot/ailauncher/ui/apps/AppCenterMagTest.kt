@@ -19,11 +19,11 @@ class AppCenterMagTest {
 
     @Test
     fun rowGeometry_iconAxis52_row56() {
-        assertEquals(56, AppCenterRowHeightDp)
+        assertEquals(52, AppCenterRowHeightDp)
         assertEquals(40, AppCenterRowIconDp)
         // 图标左轴 = 段 padding 36 + 行内 16 = 52（旧 88）
         assertEquals(52, AppCenterIconAxisDp)
-        assertEquals(36, AppCenterGroupHeaderHeightDp)
+        assertEquals(32, AppCenterGroupHeaderHeightDp)
         assertEquals(52, AppCenterGroupLabelStartDp)
         assertEquals(AppCenterIconAxisDp, AppCenterGroupLabelStartDp)
         // 吸顶图标轨：细行 34 常驻，徽章/图标 22、间距 6、最多 8 图标
@@ -31,8 +31,8 @@ class AppCenterMagTest {
         assertEquals(22, AppCenterStickyTrailIconDp)
         assertEquals(6, AppCenterStickyTrailGapDp)
         assertEquals(9, AppCenterStickyTrailCapacity)
-        // 行高 = 图标 40 + 上下各 8；触控 ≥48
-        assertEquals(AppCenterRowHeightDp, AppCenterRowIconDp + 16)
+        // 行高 = 图标 40 + 上下各 6（审计全修收一档）；触控 ≥48
+        assertEquals(AppCenterRowHeightDp, AppCenterRowIconDp + 12)
         assertTrue(AppCenterRowHeightDp >= 48)
     }
 
@@ -93,10 +93,10 @@ class AppCenterMagTest {
 
     @Test
     fun railFractions_ergonomic() {
-        // 竖屏不凝缩（Bob 2026-12-23 晚）：占比 0.78、底距 56
+        // 竖屏不凝缩：占比 0.78、底距 84（审计全修止于签排上方）
         assertEquals(0.78f, RAIL_FRACTION_PORTRAIT)
         assertEquals(0.84f, RAIL_FRACTION_LANDSCAPE)
-        assertEquals(56, RAIL_BOTTOM_INSET_DP)
+        assertEquals(84, RAIL_BOTTOM_INSET_DP)
     }
 
     @Test
@@ -435,7 +435,7 @@ class AppCenterMagTest {
         assertEquals(0f, alphas.first())
         assertEquals(1f, alphas.last())
         assertTrue(alphas.zipWithNext().all { (a, b) -> b > a })
-        assertEquals(176, IntentBottomFadeHeightDp)
+        assertEquals(104, IntentBottomFadeHeightDp)
     }
 
     @Test
@@ -491,7 +491,7 @@ class AppCenterMagTest {
             verbOrderByHabit(listOf(AppVerb.WATCH, AppVerb.CHAT), emptyMap(), emptyMap())
                 .sortedBy { it.ordinal }
         )
-        assertEquals(44, VerbChipSizeDp)
+        assertEquals(42, VerbChipSizeDp)
         assertEquals(13, VerbChipCornerDp)
     }
 

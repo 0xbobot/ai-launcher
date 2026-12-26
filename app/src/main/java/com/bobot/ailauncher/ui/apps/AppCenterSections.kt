@@ -153,17 +153,17 @@ internal const val AppCenterGhostMarkerAlpha = 0.35f
 
 /**
  * A 杂志排版（Bob 2026-12-23 选 A＋动效＋rail 人体工学）几何口径，
- * 纯常量供单测锁：行高 56（图标 40＋上下 8）、图标左轴 52
- * （段 padding start 36＋行内 16）、组标行 36、组标左轴与图标列
+ * 纯常量供单测锁：行高 52（图标 40＋上下 6，审计全修收一档）、图标左轴 52
+ * （段 padding start 36＋行内 16）、组标行 32、组标左轴与图标列
  * 左轴同为 52（Bob 2026-12-23 晚：组标字母/图标左边缘与应用
  * 图标对齐，不偏左悬着）、行右缩进 56 避 rail（48 宽＋8 呼吸）。
  */
-internal const val AppCenterRowHeightDp = 56
+internal const val AppCenterRowHeightDp = 52
 internal const val AppCenterRowIconDp = 40
 internal const val AppCenterRowStartDp = 36
 internal const val AppCenterRowEndDp = 56
 internal const val AppCenterIconAxisDp = AppCenterRowStartDp + 16
-internal const val AppCenterGroupHeaderHeightDp = 36
+internal const val AppCenterGroupHeaderHeightDp = 32
 internal const val AppCenterGroupLabelStartDp = AppCenterIconAxisDp
 /** 吸顶图标轨（Bob 2026-12-23 B 同材质连片＋字母入轨）：细行高 34
  * 常驻不变，徽章方块与迷你图标同规格 22dp、间距 6，轨容量
@@ -250,7 +250,7 @@ internal fun AppCenterGroupHeader(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = AILauncherColors.current.Title.copy(alpha = 0.72f),
+                tint = AILauncherColors.current.Title.copy(alpha = 0.88f),
                 modifier = Modifier.size(16.dp).semantics { invisibleToUser() }
             )
         } else if (label != null) {
@@ -259,8 +259,8 @@ internal fun AppCenterGroupHeader(
                 fontFamily = FontFamily.Serif,
                 fontSize = AILauncherType.Body.fontSize,
                 lineHeight = AILauncherType.Body.lineHeight,
-                fontWeight = FontWeight.SemiBold,
-                color = AILauncherColors.current.Title.copy(alpha = 0.72f),
+                fontWeight = FontWeight.Bold,
+                color = AILauncherColors.current.Title.copy(alpha = 0.88f),
                 maxLines = 1
             )
         }
@@ -270,14 +270,14 @@ internal fun AppCenterGroupHeader(
 
 /**
  * 动词方签（Bob 2026-12-26 C 融合定版）：底部方签排与搜索同排，
- * 无「全」签，44dp 方签圆角 13 与应用图标同尺寸同圆角同族，
- * 48dp 触控框内居中，选中墨底，未读砖红角标挂签右上（只计
+ * 无「全」签，42dp 方签圆角 13 与应用图标同圆角同族，
+ * 48dp 触控框内左对齐（视觉左缘＝图标左轴），选中墨底，未读砖红角标挂签右上（只计
  * 主归类）。搜索保持圆形大一号分主次：方的是分类，圆的是行动。
  * 对齐：首签左缘与应用图标左缘同轴（52dp），签横滑。
  */
-internal const val VerbChipSizeDp = 44
+internal const val VerbChipSizeDp = 42
 internal const val VerbChipTouchDp = 48
-internal const val VerbChipGapDp = 8
+internal const val VerbChipGapDp = 6
 internal const val VerbChipCornerDp = 13
 
 /**
@@ -329,7 +329,8 @@ private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () 
             .size(VerbChipTouchDp.dp)
             .semantics { contentDescription = "只看「$label」" }
             .clickable { onClick() },
-        contentAlignment = Alignment.Center
+        // 审计全修：视觉左缘对齐图标左轴，不在触控框内居中漂移
+        contentAlignment = Alignment.CenterStart
     ) {
         Box(
             modifier = Modifier
@@ -337,7 +338,8 @@ private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () 
                 .clip(RoundedCornerShape(VerbChipCornerDp.dp))
                 .background(
                     if (selected) AILauncherColors.current.Title
-                    else AILauncherColors.current.Card
+                    // 签面降白带暖（审计：白得跳），与纸底同色温
+                    else AILauncherColors.current.AccentSoft
                 )
                 .border(
                     1.dp,
@@ -361,8 +363,8 @@ private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () 
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = (-2).dp, y = 2.dp)
-                    .height(16.dp)
+                    .offset(x = (-4).dp, y = 4.dp)
+                    .height(15.dp)
                     .clip(RoundedCornerShape(50))
                     .background(AILauncherColors.current.Alert)
                     .padding(horizontal = 4.dp),
@@ -579,7 +581,8 @@ private fun StickyTrailSlot(
                 onClick = onClick
             )
             .semantics { contentDescription = clickLabel },
-        contentAlignment = Alignment.Center
+        // 审计全修：轨图标左缘对齐应用图标左轴（槽内左对齐）
+        contentAlignment = Alignment.CenterStart
     ) {
         Box(
             modifier = Modifier.graphicsLayer {
@@ -659,8 +662,8 @@ internal fun AppCenterStickyTrailRow(
                 Icon(
                     Icons.Filled.Settings,
                     contentDescription = "设置",
-                    tint = AILauncherColors.current.Hint,
-                    modifier = Modifier.size(20.dp)
+                    tint = AILauncherColors.current.Hint.copy(alpha = 0.85f),
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -998,11 +1001,11 @@ internal fun unreadPreviewShortSentence(preview: String): String {
     return if (end >= 0) text.substring(0, if (text[end] == '\n') end else end + 1) else text
 }
 
-/** 底部渐隐带高（dp）：行滑入先消隐再进胶囊下，不硬切不透字。 */
-internal const val IntentBottomFadeHeightDp = 176
+/** 底部渐隐带高（dp，审计全修 176→104）：只在签排上沿一小段消隐，行不被洗成半透明禁用态。 */
+internal const val IntentBottomFadeHeightDp = 104
 
 /** 底部渐隐带 alpha 曲线（纯函数）：顶全透→底全实，单调递增。 */
-internal fun intentBottomFadeAlphas(): List<Float> = listOf(0f, 0.5f, 0.88f, 1f)
+internal fun intentBottomFadeAlphas(): List<Float> = listOf(0f, 0.18f, 0.55f, 1f)
 
 /** 小签视觉高（dp，Bob 2026-12-24 居中版图）：36 高与轨/胶囊协调，触控外扩 48。 */
 internal const val IntentChipHeightDp = 36
@@ -1289,13 +1292,32 @@ internal fun AppCenterIntentBottomBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (verbChipsVisible && verbPresent.isNotEmpty()) {
-                    AppCenterVerbChipsRow(
-                        presentVerbs = verbPresent,
-                        unreadCounts = verbUnreadCounts,
-                        selected = selectedVerb,
-                        onSelect = onSelectVerb,
-                        modifier = Modifier.weight(1f)
-                    )
+                    // 审计全修：签排右缘在搜索钮前渐隐收口，半露签
+                    // 淡出不被搜索钮硬压截断；与搜索钮留 8dp 间隔。
+                    Box(modifier = Modifier.weight(1f)) {
+                        AppCenterVerbChipsRow(
+                            presentVerbs = verbPresent,
+                            unreadCounts = verbUnreadCounts,
+                            selected = selectedVerb,
+                            onSelect = onSelectVerb,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(28.dp)
+                                .height(IntentBarCollapsedSizeDp.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            AILauncherColors.current.Background.copy(alpha = 0f),
+                                            AILauncherColors.current.Background.copy(alpha = 0.92f)
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }
@@ -1304,9 +1326,6 @@ internal fun AppCenterIntentBottomBar(
                 Box(
                     modifier = Modifier
                         .size(IntentBarCollapsedSizeDp.dp)
-                        .clip(CircleShape)
-                        .background(AILauncherColors.current.Card)
-                        .border(1.dp, AILauncherColors.current.Divider, CircleShape)
                         .semantics {
                             contentDescription = if (filterActive) "清空筛选" else "搜索"
                         }
@@ -1319,6 +1338,14 @@ internal fun AppCenterIntentBottomBar(
                         },
                     contentAlignment = Alignment.Center
                 ) {
+                    // 审计全修：搜索视觉圆 44dp（触控仍 48），只比方签大一档不抢戏
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(AILauncherColors.current.AccentSoft)
+                            .border(1.dp, AILauncherColors.current.Divider, CircleShape)
+                    )
                     if (filterActive) {
                         Icon(
                             Icons.Filled.Close,
@@ -1332,7 +1359,7 @@ internal fun AppCenterIntentBottomBar(
                             contentDescription = null,
                             tint = AILauncherColors.current.Title,
                             // 放大镜光学居中：圆心偏左上，整图右下移 1.5dp
-                            modifier = Modifier.size(22.dp).offset(x = 1.5.dp, y = 1.5.dp)
+                            modifier = Modifier.size(20.dp).offset(x = 1.5.dp, y = 1.5.dp)
                         )
                     }
                 }
