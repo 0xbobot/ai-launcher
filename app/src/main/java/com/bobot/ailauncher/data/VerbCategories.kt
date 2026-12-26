@@ -163,7 +163,7 @@ private val VERB_LABEL_KEYWORDS: List<Pair<AppVerb, List<String>>> = listOf(
     AppVerb.WORK to listOf("日历", "邮箱", "邮件", "文档", "表格", "演示", "笔记", "待办", "chatgpt", "claude", "gemini", "copilot", "notion", "gmail", "outlook"),
     AppVerb.TRAVEL to listOf("地图", "打车", "12306", "携程", "航班", "火车", "导航", "maps", "uber"),
     AppVerb.SHOP to listOf("淘宝", "京东", "拼多多", "美团", "饿了么", "购物", "商城", "amazon"),
-    AppVerb.LEARN to listOf("读书", "阅读", "课程", "词典", "单词", "kindle", "duolingo", "得到")
+    AppVerb.LEARN to listOf("微信读书", "读书", "阅读", "课程", "词典", "单词", "kindle", "duolingo", "得到")
 )
 
 /**
