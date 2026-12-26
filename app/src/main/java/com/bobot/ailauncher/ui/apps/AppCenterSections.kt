@@ -19,6 +19,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -206,29 +208,33 @@ internal fun stickyTrailAnimDurationMs(
         msSinceLastPassedChange < StickyTrailFastStepMs
     ) 0 else 360
 
-/** 入场级联：只首屏前 11 项、每项错峰 28ms、260ms 淡入上移 10dp。 */
-internal fun appCenterEntranceDelayMs(order: Int): Long =
-    order.coerceIn(0, 10) * 14L
-
-/** 入场透明度下限：2026-12-26 录屏首帧整列 alpha=0 近乎空白，
- * 主内容不能消失半秒；从 0.45 起淡入，仍有级联感。 */
-internal fun appCenterEntranceAlpha(progress: Float): Float =
-    0.45f + 0.55f * progress.coerceIn(0f, 1f)
+/** 整页入场位移（A 分区托盘，Bob 2026-12-26）：内容已就位、
+ * 整页从下方 40dp 滑入，透明度恒 1——砍逐行级联，进页面
+ * 主内容立即可见，不再半秒空白。 */
+internal fun appCenterPageEntranceOffsetDp(progress: Float): Float =
+    (1f - progress.coerceIn(0f, 1f)) * 40f
 
 /**
  * 组标行：只留字母/图标（Bob 2026-12-23：金线与长白线都删，
  * 多组同屏几条横线太乱；靠留白分段）。未读信封后不标计数。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AppCenterGroupHeader(
     label: String? = null,
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(AppCenterGroupHeaderHeightDp.dp)
+            .then(
+                if (onLongClick != null) Modifier.combinedClickable(
+                    onClick = {}, onLongClick = onLongClick
+                ) else Modifier
+            )
             .padding(
                 start = AppCenterGroupLabelStartDp.dp,
                 end = AppCenterRowEndDp.dp
@@ -257,29 +263,13 @@ internal fun AppCenterGroupHeader(
 }
 
 /**
- * 入场级联修饰符：enabled 只在应用中心打开后约 750ms 内为真
- * （调用点状态），首屏行依次淡入上移；之后滚到的行不播，
- * 减动态时调用点直接传 false。只动透明度与 10dp 位移，无过冲。
+ * 旧逐行入场级联已砍（A 分区托盘）：入场改整页滑入（调用点
+ * 根 Box 位移），行本身不再错峰淡入。保留修饰符签名免各段
+ * 调用点大改，恒直通。
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
-internal fun Modifier.appCenterEntrance(order: Int, enabled: Boolean): Modifier {
-    if (!enabled) return this
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(appCenterEntranceDelayMs(order))
-        shown = true
-    }
-    val progress by animateFloatAsState(
-        targetValue = if (shown) 1f else 0f,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
-        label = "acEntrance"
-    )
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    return this.graphicsLayer {
-        alpha = appCenterEntranceAlpha(progress)
-        translationY = (1f - progress) * with(density) { 6.dp.toPx() }
-    }
-}
+internal fun Modifier.appCenterEntrance(order: Int, enabled: Boolean): Modifier = this
 
 /** 一键隐藏按钮文案（3.1）：「藏起 N 个不常用的应用」——同一个 N 只说一次。 */
 internal fun hideInactiveButtonText(inactiveCount: Int): String =
@@ -497,6 +487,9 @@ internal fun AppCenterStickyTrailRow(
     // 改版顶部合并一行：信封进轨首槽、右侧未读总览（真实计数）。
     unreadTotal: Int = 0,
     unreadAppCount: Int = 0,
+    // A 分区托盘＋Bob 追加：滑动后总览隐藏、本次不恢复；
+    // 隐藏后轨区扩到整行，总览区不再占位。
+    overviewVisible: Boolean = true,
     onJumpUnread: () -> Unit = {},
     onLaunchApp: (AppInfo) -> Unit,
     onJumpToSection: (AppCenterStickySection) -> Unit,
@@ -542,9 +535,11 @@ internal fun AppCenterStickyTrailRow(
         // 改版：信封固定首槽（有未读时），连续流整体右移一槽、
         // 窗口容量少一格；右侧未读总览与轨同行。
         val envelopeOffset = if (unreadAppCount > 0) 1 else 0
+        // 顶部固定分区：轨在自己区内挤出、总览在右区，两区不重叠；
+        // 总览隐藏后轨区扩满（容量随之放大）。
         val streamCapacity = stickyTrailStreamCapacity(
             envelopeOffset = envelopeOffset,
-            overviewVisible = unreadAppCount > 0
+            overviewVisible = overviewVisible && unreadAppCount > 0
         )
         if (envelopeOffset == 1) {
             StickyTrailSlot(
@@ -567,8 +562,20 @@ internal fun AppCenterStickyTrailRow(
                     reduceMotion = reduceMotion
                 )
             }
-            val overview = unreadOverviewText(unreadTotal, unreadAppCount)
+            val overview = if (overviewVisible) {
+                unreadOverviewText(unreadTotal, unreadAppCount)
+            } else ""
             if (overview.isNotEmpty()) {
+                // 分区细线：轨区与总览区之间固定分隔，总览永不被盖。
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = ((envelopeOffset + streamCapacity) *
+                            AppCenterStickyTrailSlotDp + 8).dp)
+                        .width(1.dp)
+                        .height(18.dp)
+                        .background(AILauncherColors.current.Divider)
+                )
                 Text(
                     text = overview,
                     fontSize = AILauncherType.Caption.fontSize,
@@ -910,6 +917,23 @@ internal fun intentBarCollapsedAfterScroll(
 )
 
 /**
+ * 托盘单向收起锁（Bob 2026-12-26 追加）：上滑累计超阈值即锁
+ * 收起（总览同隐、托盘收成齿轮位搜索钮让空间），本次进入内
+ * 下滑/回顶都不恢复，下次重新进入才恢复（状态不持久化）。
+ * 反向先抵消累计，锁上后恒真。deltaPx>0 为内容上移。
+ */
+internal fun intentTrayLatchedAfterScroll(
+    latched: Boolean,
+    accumulatedDeltaPx: Float,
+    deltaPx: Float,
+    thresholdPx: Float
+): Pair<Boolean, Float> {
+    if (latched) return true to 0f
+    val accum = (accumulatedDeltaPx + deltaPx).coerceAtLeast(0f)
+    return if (accum >= thresholdPx) true to 0f else false to accum
+}
+
+/**
  * 展开胶囊宽（纯函数）：整体以屏幕中线居中，最大宽扣两侧 rail
  * 预留（右端停在字母列之前不压字母，左缘相应内收视觉仍居中）；
  * 横屏再限 560。窄屏不小于收起钮尺寸。
@@ -931,7 +955,7 @@ internal fun intentChipLabel(card: SmartCard): String {
 /** 底部意图栏占高（纯函数）：胶囊约 52＋边距，有签再加签行；列表底部留白据此防末行被盖。 */
 internal fun appCenterBottomBarPaddingDp(
     chipCount: Int, chipsVisible: Boolean, collapsed: Boolean = false
-): Int = if (!collapsed && chipsVisible && chipCount > 0) 112 else 76
+): Int = if (!collapsed && chipsVisible && chipCount > 0) 128 else 84
 
 /**
  * 底部意图栏（居中版，Bob 2026-12-24）：小签 36dp 高同轴居中＋
@@ -984,9 +1008,24 @@ internal fun AppCenterIntentBottomBar(
         val expandedWidth = intentBarExpandedWidthDp(
             maxWidth.value.toInt(), isLandscape
         ).dp
+        // A 分区托盘：小签与胶囊共用实底托盘，行滑到托盘下被
+        // 干净遮住，渐隐只做托盘上沿过渡；收起时托盘随胶囊
+        // 向齿轮位收缩成图标托，锚点不动。
+        val trayWidth = (expandedWidth + 16.dp) +
+            (64.dp - (expandedWidth + 16.dp)) * progress
+        Box(
+            modifier = Modifier
+                .width(trayWidth)
+                .align(Alignment.BottomCenter)
+                .shadow(6.dp, RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(28.dp))
+                .background(AILauncherColors.current.Card)
+                .border(1.dp, AILauncherColors.current.Divider, RoundedCornerShape(28.dp))
+                .padding(8.dp)
+        ) {
         Column(
-            modifier = Modifier.width(expandedWidth).align(Alignment.BottomCenter),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.Start
         ) {
             if (chipsVisible && chips.isNotEmpty()) {
                 Row(
@@ -1009,9 +1048,10 @@ internal fun AppCenterIntentBottomBar(
                                     .height(IntentChipHeightDp.dp)
                                     .shadow(2.dp, RoundedCornerShape(50))
                                     .clip(RoundedCornerShape(50))
-                                    .background(AILauncherColors.current.Card)
+                                    .background(AILauncherColors.current.AccentSoft)
                                     .border(
-                                        1.dp, AILauncherColors.current.Divider,
+                                        1.dp, AILauncherColors.current.Accent
+                                            .copy(alpha = 0.35f),
                                         RoundedCornerShape(50)
                                     )
                                     .padding(horizontal = 14.dp),
@@ -1020,7 +1060,7 @@ internal fun AppCenterIntentBottomBar(
                                 Text(
                                     text = chip.label,
                                     fontSize = 12.5.sp, // lint-ok 设计图 12.5sp 介于 Caption/Footnote 两档之间
-                                    color = AILauncherColors.current.Title,
+                                    color = AILauncherColors.current.Accent,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1107,6 +1147,7 @@ internal fun AppCenterIntentBottomBar(
                 }
             }
         }
+        } // 托盘 Box
     }
 }
 
@@ -1277,6 +1318,10 @@ fun LazyListScope.AppCenterDockSection(
     onDockDragOffsetYChange: (Float) -> Unit,
     density: Density,
     actions: AppCenterRowActions,
+    // A 分区托盘：拖动手柄只在编辑态出现（长按星标组头进/出），
+    // 常驻太吵；行长按弹窗不变。
+    dockEditMode: Boolean = false,
+    onToggleDockEditMode: () -> Unit = {},
 ) {
     // v0.25.7：去掉"全部应用"标题（Bob）
     // v0.41.31（Bob）：Dock 分区——A 之前，像隐藏分区一样；
@@ -1286,7 +1331,8 @@ fun LazyListScope.AppCenterDockSection(
         item(key = "gh:dock") {
             AppCenterGroupHeader(
                 icon = Icons.Filled.Star,
-                modifier = Modifier.appCenterEntrance(0, actions.entranceEnabled)
+                modifier = Modifier.appCenterEntrance(0, actions.entranceEnabled),
+                onLongClick = onToggleDockEditMode
             )
         }
         itemsIndexed(dockOrder, key = { _, app -> "d:${app.packageName}" }) { index, app ->
@@ -1381,7 +1427,7 @@ fun LazyListScope.AppCenterDockSection(
                 // 同一个角上（Bob 10:52 视频 f_033 放大：手柄横线压住了 ⓘ；
                 // 字母行没有手柄，只有收藏区撞上）。拖动排序只在收起态有
                 // 意义，收起时手柄恢复；ⓘ 的位置不动。
-                if (!isPopupExpandedX) Icon(
+                if (dockEditMode && !isPopupExpandedX) Icon(
                     imageVector = Icons.Filled.DragHandle,
                     contentDescription = "拖动排序",
                     tint = AILauncherColors.current.Hint,

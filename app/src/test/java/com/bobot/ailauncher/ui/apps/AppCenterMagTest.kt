@@ -36,16 +36,28 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun entranceDelay_staggerCapped() {
-        assertEquals(0L, appCenterEntranceDelayMs(0))
-        assertEquals(14L, appCenterEntranceDelayMs(1))
-        assertEquals(140L, appCenterEntranceDelayMs(10))
-        // 首屏之后不再错峰（级联只首屏）
-        assertEquals(140L, appCenterEntranceDelayMs(30))
-        assertEquals(0L, appCenterEntranceDelayMs(-3))
-        // 入场主内容不消失：透明度下限 0.45
-        assertEquals(0.45f, appCenterEntranceAlpha(0f))
-        assertEquals(1f, appCenterEntranceAlpha(1f))
+    fun pageEntrance_wholePageSlideNoCascade() {
+        // 整页滑入：起 40dp、终 0，内容全程可见（无逐行级联）
+        assertEquals(40f, appCenterPageEntranceOffsetDp(0f))
+        assertEquals(20f, appCenterPageEntranceOffsetDp(0.5f))
+        assertEquals(0f, appCenterPageEntranceOffsetDp(1f))
+        assertEquals(0f, appCenterPageEntranceOffsetDp(2f))
+    }
+
+    @Test
+    fun intentTrayLatch_oneWayNoRestore() {
+        // 上滑累计超阈值锁收起；反向先抵消
+        var r = intentTrayLatchedAfterScroll(false, 0f, 30f, 48f)
+        assertEquals(false, r.first)
+        r = intentTrayLatchedAfterScroll(false, r.second, -20f, 48f)
+        assertEquals(false, r.first)
+        r = intentTrayLatchedAfterScroll(false, r.second, 40f, 48f)
+        assertEquals(true, r.first)
+        // 锁上后下滑/回顶都不恢复（本次进入内单向）
+        r = intentTrayLatchedAfterScroll(true, 0f, -200f, 48f)
+        assertEquals(true, r.first)
+        r = intentTrayLatchedAfterScroll(true, 0f, 0f, 48f)
+        assertEquals(true, r.first)
     }
 
     @Test
@@ -425,10 +437,10 @@ class AppCenterMagTest {
 
     @Test
     fun bottomBarPadding_chipsAddHeight() {
-        assertEquals(76, appCenterBottomBarPaddingDp(0, true))
-        assertEquals(76, appCenterBottomBarPaddingDp(1, false))
-        assertEquals(112, appCenterBottomBarPaddingDp(1, true))
-        assertEquals(76, appCenterBottomBarPaddingDp(1, true, collapsed = true))
+        assertEquals(84, appCenterBottomBarPaddingDp(0, true))
+        assertEquals(84, appCenterBottomBarPaddingDp(1, false))
+        assertEquals(128, appCenterBottomBarPaddingDp(1, true))
+        assertEquals(84, appCenterBottomBarPaddingDp(1, true, collapsed = true))
     }
 
     @Test

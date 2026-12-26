@@ -3,6 +3,9 @@
 package com.bobot.ailauncher.ui.apps
 
 import android.content.Intent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import android.os.SystemClock
 import android.provider.Telephony
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -1003,15 +1006,19 @@ fun AppCenterContent(
         )
     }
 
-    // A 杂志排版入场级联：打开后约 750ms 内首屏行错峰淡入上移，
-    // 之后滚到的行不播；减动态恒不播。只动行本身，无关元素不动。
-    var entrancePlayed by remember { mutableStateOf(reduceMotion) }
-    LaunchedEffect(Unit) {
-        if (!entrancePlayed) {
-            delay(750)
-            entrancePlayed = true
-        }
-    }
+    // A 分区托盘入场：整页从下方滑入、内容已就位，砍逐行级联；
+    // 减动态直接就位。透明度恒 1，主内容立即可见。
+    var pageEntered by remember { mutableStateOf(reduceMotion) }
+    LaunchedEffect(Unit) { pageEntered = true }
+    val pageEntranceProgress by animateFloatAsState(
+        targetValue = if (pageEntered) 1f else 0f,
+        animationSpec = tween(
+            if (reduceMotion) 0 else 240, easing = FastOutSlowInEasing
+        ),
+        label = "acPageEntrance"
+    )
+    // 星标编辑态（长按星标组头进/出）：手柄只在编辑态出现。
+    var dockEditMode by remember { mutableStateOf(false) }
     // 未读新到高亮：与上一份未读包名集比差集，新进组的行暖金底衰减；
     // 首份（打开时已有未读）不高亮，避免与入场级联打架。
     var seenUnreadPkgs by remember { mutableStateOf<Set<String>?>(null) }
@@ -1032,17 +1039,9 @@ fun AppCenterContent(
         }
     }
 
-    // 未读预览横向滚动（Bob 2026-12-23 选 B）：行量测回报溢出集，
-    // 只滚最上面一条；列表滚动/手指按下/减动态即停（marqueeTargetPkg）。
-    var previewOverflowPkgs by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var listPointerDown by remember { mutableStateOf(false) }
-    val previewMarqueePkg = marqueeTargetPkg(
-        orderedPkgs = unreadApps.map { it.packageName },
-        overflowPkgs = previewOverflowPkgs,
-        listScrolling = listState.isScrollInProgress,
-        pointerDown = listPointerDown,
-        reduceMotion = reduceMotion
-    )
+    // A 分区托盘：未读预览静态完整短句不横滚（横滚左端裁切
+    // 像被切断）；短句已由 unreadPreviewShortSentence 截首句，
+    // 超长单行省略。手指按下观察随之撤。
 
     // 行动作公共参数（AppCenterSections.kt）：各列表段共用同一份。
     val rowActions = AppCenterRowActions(
@@ -1060,16 +1059,7 @@ fun AppCenterContent(
         onUnreadRowOpened = ::scheduleUnreadCancelAfterOpen,
         onHideApp = ::hideApp,
         peekPkgs = peekPkgs,
-        entranceEnabled = !entrancePlayed,
-        unreadHighlightPkgs = unreadHighlightPkgs,
-        previewMarqueePkg = previewMarqueePkg,
-        onPreviewOverflowChange = { pkg, overflowing ->
-            previewOverflowPkgs = if (overflowing) {
-                previewOverflowPkgs + pkg
-            } else {
-                previewOverflowPkgs - pkg
-            }
-        }
+        unreadHighlightPkgs = unreadHighlightPkgs
     )
 
 
@@ -1106,34 +1096,33 @@ fun AppCenterContent(
     // 声明提前到底部栏滚动判定之前，赋值仍在 Column onSizeChanged。
     var isLandscapeAc by remember { mutableStateOf(false) }
 
-    // 底部栏意图收起（Bob 2026-12-24 居中版图）：上滑找应用累计
-    // 48dp 收起成齿轮位搜索钮，下滑/回顶展开，停留不弹回；
-    // 聚焦/有字/键盘时恒展开。快速 fling 单次位移大则直接贴合。
-    var intentBarCollapsed by remember { mutableStateOf(false) }
+    // 托盘单向收起锁（Bob 2026-12-26 追加）：滑动后总览隐藏、
+    // 托盘收成齿轮位搜索钮让空间，本次进入内不再恢复，下次
+    // 重新进入恢复（remember 不持久化，离开重组即重置）。
+    // 点图标临时展开聚焦搜索，离开（失焦且无字）回图标。
+    var intentTrayLatched by remember { mutableStateOf(false) }
+    var intentSearchOpen by remember { mutableStateOf(false) }
     var intentBarSnap by remember { mutableStateOf(false) }
     var intentBarAccumPx by remember { mutableStateOf(0f) }
     val intentBarThresholdPx = with(density) {
         IntentBarCollapseThresholdDp.dp.toPx()
     }
-    val intentBarScrollConnection = remember(intentFocused, query, isLandscapeAc) {
+    val intentBarScrollConnection = remember(intentFocused, query) {
         object : NestedScrollConnection {
             override fun onPostScroll(
                 consumed: Offset, available: Offset, source: NestedScrollSource
             ): Offset {
-                if (!intentFocused && query.isEmpty()) {
+                if (!intentTrayLatched && !intentFocused && query.isEmpty()) {
                     val deltaPx = -consumed.y
-                    val atTop = !isLandscapeAc &&
-                        listState.firstVisibleItemIndex == 0 &&
-                        listState.firstVisibleItemScrollOffset == 0
-                    val (next, accum) = intentBarCollapsedAfterScroll(
-                        intentBarCollapsed, intentBarAccumPx, deltaPx,
-                        atTop, intentBarThresholdPx
+                    val (next, accum) = intentTrayLatchedAfterScroll(
+                        intentTrayLatched, intentBarAccumPx, deltaPx,
+                        intentBarThresholdPx
                     )
-                    if (next != intentBarCollapsed) {
+                    if (next != intentTrayLatched) {
                         intentBarSnap = kotlin.math.abs(deltaPx) >
                             intentBarThresholdPx * 2
                     }
-                    intentBarCollapsed = next
+                    intentTrayLatched = next
                     intentBarAccumPx = accum
                 }
                 return Offset.Zero
@@ -1141,11 +1130,17 @@ fun AppCenterContent(
         }
     }
     val intentBarCollapsedEffective =
-        intentBarCollapsed && !intentFocused && !imeVisible && query.isEmpty()
+        intentTrayLatched && !intentSearchOpen &&
+            !intentFocused && !imeVisible && query.isEmpty()
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                translationY = with(density) {
+                    appCenterPageEntranceOffsetDp(pageEntranceProgress).dp.toPx()
+                }
+            }
             // v0.68.45（走查）：实底纸面——之前透明，主屏大时间透过来盖住列表
             // 430（Bob 2026-11-05 晚亲批纹理方向）：实底纸面换成已批纹理背景
             // （纵向暖灰渐变＋顶部暖光晕＋极淡颗粒，主题感知；竖屏横屏同根 Box，
@@ -1212,6 +1207,7 @@ fun AppCenterContent(
                 railFocusItem = railFocusItem,
                 unreadTotal = unreadTotal,
                 unreadAppCount = unreadApps.size,
+                overviewVisible = !intentTrayLatched,
                 onJumpUnread = {
                     scope.launch { listState.animateScrollToItem(unreadFirstIndex) }
                 },
@@ -1326,15 +1322,6 @@ fun AppCenterContent(
                     .fillMaxSize()
                     // 应用中心升级：composing 期间结果区降透明度至 0.6（Bob 定稿③）
                     .graphicsLayer { alpha = if (composingDim) 0.6f else 1f }
-                    // 手指按下观察（不消费）：按下即停未读预览横向滚动
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                listPointerDown = event.changes.any { it.pressed }
-                            }
-                        }
-                    }
                     .nestedScroll(nested),
                 // v0.41.7：列表不再统一 padding（之前字母头用负 offset 伸进左留白，
                 // 在某些行渲染异常）；改为每项各自加正向 padding——应用行保持
@@ -1368,7 +1355,12 @@ fun AppCenterContent(
                     dockDragOffsetY = dockDragOffsetY,
                     onDockDragOffsetYChange = { dockDragOffsetY = it },
                     density = density,
-                    actions = rowActions
+                    actions = rowActions,
+                    dockEditMode = dockEditMode,
+                    onToggleDockEditMode = {
+                        dockEditMode = !dockEditMode
+                        hapticView.tickHaptic()
+                    }
                 )
                 // A-Z 列表（v0.41.0 B 方案）
                 // v0.41.8：每组 = 应用行 + 组间间距（字母不再独占一行，Bob）。
@@ -1503,10 +1495,7 @@ fun AppCenterContent(
             snapCollapse = intentBarSnap,
             reduceMotion = reduceMotion,
             isLandscape = isLandscapeAc,
-            onExpandSearch = {
-                intentBarCollapsed = false
-                intentBarAccumPx = 0f
-            },
+            onExpandSearch = { intentSearchOpen = true },
             queryField = queryField,
             onQueryFieldChange = ::onQueryFieldChange,
             onCapsuleSubmit = {
@@ -1514,7 +1503,11 @@ fun AppCenterContent(
                 keyboardController?.hide()
             },
             intentFocused = intentFocused,
-            onIntentFocusedChange = { intentFocused = it },
+            onIntentFocusedChange = {
+                intentFocused = it
+                // 离开搜索回图标（有字保留胶囊显示查询，不藏字）。
+                if (!it && query.isEmpty()) intentSearchOpen = false
+            },
             onIntentBoundsChange = { intentBoundsInRoot = it },
             onMorphButtonBoundsChange = { morphButtonBoundsInRoot = it },
             focusManager = focusManager,
