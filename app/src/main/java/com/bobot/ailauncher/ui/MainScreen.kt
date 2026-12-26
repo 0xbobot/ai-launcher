@@ -496,7 +496,6 @@ private fun HomeHost(
         if ((dockState != DockState.D3 || pickerActive) && !blindActive) {
             AppRail(
                 items = homeItems,
-                presentLetters = pickerLetters.toSet(),
                 onActiveItem = { item ->
                     val i = homeItems.indexOf(item)
                     pickerIndex = i

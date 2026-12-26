@@ -257,9 +257,6 @@ fun AppCenterContent(
     val unreadVisible = unreadApps.isNotEmpty()
     // 改版未读限三行折叠展开态（锚点占位随之算，见 unreadSectionSize）。
     var unreadExpanded by remember { mutableStateOf(false) }
-    val unreadTotal = remember(unreadApps, badgeCounts) {
-        unreadApps.sumOf { badgeCounts[it.packageName] ?: 0 }
-    }
     val dockApps = remember(catalog, dockTick, hidden, unreadMemberPkgs) {
         val pinned = UiPrefs.getDockPinned(context)
         if (pinned.isEmpty()) emptyList()
@@ -1096,7 +1093,7 @@ fun AppCenterContent(
     // 声明提前到底部栏滚动判定之前，赋值仍在 Column onSizeChanged。
     var isLandscapeAc by remember { mutableStateOf(false) }
 
-    // 托盘单向收起锁（Bob 2026-12-26 追加）：滑动后总览隐藏、
+    // 托盘单向收起锁（Bob 2026-12-26 追加）：滑动后
     // 托盘收成齿轮位搜索钮让空间，本次进入内不再恢复，下次
     // 重新进入恢复（remember 不持久化，离开重组即重置）。
     // 点图标临时展开聚焦搜索，离开（失焦且无字）回图标。
@@ -1205,9 +1202,7 @@ fun AppCenterContent(
                 searchCount = displayResults?.size ?: 0,
                 reduceMotion = reduceMotion,
                 railFocusItem = railFocusItem,
-                unreadTotal = unreadTotal,
                 unreadAppCount = unreadApps.size,
-                overviewVisible = !intentTrayLatched,
                 onJumpUnread = {
                     scope.launch { listState.animateScrollToItem(unreadFirstIndex) }
                 },

@@ -349,11 +349,10 @@ internal data class AppCenterStickyTrailState(
 /** 轨容量 9 格：可见窗口是最近 9 个，左→右最新→最旧。 */
 internal const val AppCenterStickyTrailCapacity = 9
 
-/** 流容量：信封占首槽；右侧未读总览在场时再让两槽，
- * 否则滚动后图标铺满整行压住总览文字（2026-12-26 录屏）。 */
-internal fun stickyTrailStreamCapacity(envelopeOffset: Int, overviewVisible: Boolean): Int =
-    (AppCenterStickyTrailCapacity - envelopeOffset - if (overviewVisible) 2 else 0)
-        .coerceAtLeast(1)
+/** 流容量：信封占首槽，其余整行归轨（顶部未读总览已删，
+ * Bob 2026-12-26：不需要这个概览）。 */
+internal fun stickyTrailStreamCapacity(envelopeOffset: Int): Int =
+    (AppCenterStickyTrailCapacity - envelopeOffset).coerceAtLeast(1)
 
 /** 可见窗口在流中的下标（左→右降序）：最近 9 个，超量右端丢弃。 */
 internal fun stickyTrailWindowIndices(
@@ -484,12 +483,8 @@ internal fun AppCenterStickyTrailRow(
     // rail scrub 聚焦项（聚焦窗，Bob 2026-12-24）：轨内对应徽章
     // 同步金色强调，松手 null 恢复；只动徽章配色，不动轨布局。
     railFocusItem: RailItem? = null,
-    // 改版顶部合并一行：信封进轨首槽、右侧未读总览（真实计数）。
-    unreadTotal: Int = 0,
+    // 信封进轨首槽（有未读时）；顶部未读总览已删（Bob 2026-12-26）。
     unreadAppCount: Int = 0,
-    // A 分区托盘＋Bob 追加：滑动后总览隐藏、本次不恢复；
-    // 隐藏后轨区扩到整行，总览区不再占位。
-    overviewVisible: Boolean = true,
     onJumpUnread: () -> Unit = {},
     onLaunchApp: (AppInfo) -> Unit,
     onJumpToSection: (AppCenterStickySection) -> Unit,
@@ -532,15 +527,10 @@ internal fun AppCenterStickyTrailRow(
             )
             return@Box
         }
-        // 改版：信封固定首槽（有未读时），连续流整体右移一槽、
-        // 窗口容量少一格；右侧未读总览与轨同行。
+        // 信封固定首槽（有未读时），连续流整体右移一槽、
+        // 窗口容量少一格；整行归轨，无右侧总览区。
         val envelopeOffset = if (unreadAppCount > 0) 1 else 0
-        // 顶部固定分区：轨在自己区内挤出、总览在右区，两区不重叠；
-        // 总览隐藏后轨区扩满（容量随之放大）。
-        val streamCapacity = stickyTrailStreamCapacity(
-            envelopeOffset = envelopeOffset,
-            overviewVisible = overviewVisible && unreadAppCount > 0
-        )
+        val streamCapacity = stickyTrailStreamCapacity(envelopeOffset)
         if (envelopeOffset == 1) {
             StickyTrailSlot(
                 position = 0,
@@ -560,28 +550,6 @@ internal fun AppCenterStickyTrailRow(
                     ),
                     emphasized = railFocusItem == RailItem.Unread,
                     reduceMotion = reduceMotion
-                )
-            }
-            val overview = if (overviewVisible) {
-                unreadOverviewText(unreadTotal, unreadAppCount)
-            } else ""
-            if (overview.isNotEmpty()) {
-                // 分区细线：轨区与总览区之间固定分隔，总览永不被盖。
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = ((envelopeOffset + streamCapacity) *
-                            AppCenterStickyTrailSlotDp + 8).dp)
-                        .width(1.dp)
-                        .height(18.dp)
-                        .background(AILauncherColors.current.Divider)
-                )
-                Text(
-                    text = overview,
-                    fontSize = AILauncherType.Caption.fontSize,
-                    color = AILauncherColors.current.Hint,
-                    maxLines = 1,
-                    modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
         }
@@ -856,10 +824,6 @@ internal fun intentChips(
     }
     return emptyList()
 }
-
-/** 未读总览文案（改版顶部合并一行右侧）：真实计数，不编造。 */
-internal fun unreadOverviewText(total: Int, appCount: Int): String =
-    if (total > 0 && appCount > 0) "未读 $total · $appCount 个应用" else ""
 
 /** 未读限行（改版）：默认三行，余下折叠一行可展开。 */
 internal const val UnreadVisibleRowLimit = 3
@@ -2255,18 +2219,8 @@ internal fun BoxScope.AppCenterRailSection(
                 lastEyePull = cp
             }
         }
-        val currentRailLetter by remember(letterAnchors) {
-            derivedStateOf {
-                val first = listState.firstVisibleItemIndex
-                letterAnchors.entries
-                    .filter { it.value <= first }
-                    .maxByOrNull { it.value }?.key
-            }
-        }
         AppRail(
             items = railItems,
-            presentLetters = letters.toSet(),
-            currentLetter = currentRailLetter,
             onActiveItem = onRailItem,
             onRelease = stopGlide,
             forcedActiveIndex = mirrorIndex,

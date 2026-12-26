@@ -61,11 +61,10 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun stickyTrailStreamCapacity_reservesOverview() {
-        assertEquals(9, stickyTrailStreamCapacity(0, false))
-        assertEquals(8, stickyTrailStreamCapacity(1, false))
-        // 信封+总览在场：流只占 6 槽，图标不压总览
-        assertEquals(6, stickyTrailStreamCapacity(1, true))
+    fun stickyTrailStreamCapacity_envelopeOnly() {
+        // 顶部总览已删：整行归轨，只让信封首槽
+        assertEquals(9, stickyTrailStreamCapacity(0))
+        assertEquals(8, stickyTrailStreamCapacity(1))
     }
 
     @Test
@@ -498,8 +497,6 @@ class AppCenterMagTest {
 
     @Test
     fun unreadRedesign_overviewFoldPreview() {
-        assertEquals("未读 32 · 5 个应用", unreadOverviewText(32, 5))
-        assertEquals("", unreadOverviewText(0, 0))
         assertEquals(3, unreadVisibleCount(5, expanded = false))
         assertEquals(5, unreadVisibleCount(5, expanded = true))
         assertEquals(2, unreadVisibleCount(2, expanded = false))

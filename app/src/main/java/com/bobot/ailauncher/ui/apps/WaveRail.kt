@@ -453,9 +453,8 @@ internal fun WaveRail(
     letterAlpha: Float = 0.6f,
     // 竖屏强制全字母不折叠（Bob 2026-12-24）；横屏 false 维持凝缩
     forceFullLetters: Boolean = false,
-    // 改版（2026-12-25）：完整 A-Z 里没应用的字母弱化、当前组字母金色。
-    presentLetters: Set<Char> = emptySet(),
-    currentLetter: Char? = null
+    // 字母导航单色（Bob 2026-12-26）：当前组不金、空字母不灰，
+    // 全列同一墨色；scrub 聚焦靠气泡＋其余淡出报字，不靠变色。
 ) {
     val density = LocalDensity.current
     val hapticView = LocalView.current
@@ -902,28 +901,10 @@ internal fun WaveRail(
                                     includeFontPadding = false,
                                 ),
                             )
-                            // scrub 当前段金色渐入（180ms，只动当前段一处；
-                            // 波浪位移既有保留，不放大——Bob 2025-10-25 口径）
-                            val segActive = displayIndex >= 0 &&
-                                displayIndex in slot.letterIndices
-                            // 当前组字母常驻金色（改版）；没应用的字母弱化不缺席。
-                            val isCurrent = currentLetter != null &&
-                                slot.label == currentLetter.toString()
-                            val isEmptyLetter = slot.label.length == 1 &&
-                                slot.label[0] in 'A'..'Z' &&
-                                presentLetters.isNotEmpty() &&
-                                slot.label[0] !in presentLetters
-                            val segColor by androidx.compose.animation.animateColorAsState(
-                                targetValue = if (segActive || isCurrent)
-                                    AILauncherColors.current.Accent
-                                else AILauncherColors.current.Title
-                                    .copy(
-                                        alpha = letterAlpha *
-                                            if (isEmptyLetter) 0.32f else 1f
-                                    ),
-                                animationSpec = tween(if (reduceMotion) 0 else 180),
-                                label = "railSegGold"
-                            )
+                            // 单色：段标签恒同一墨色（letterAlpha），
+                            // 当前组/空字母/scrub 都不变色。
+                            val segColor = AILauncherColors.current.Title
+                                .copy(alpha = letterAlpha)
                             // 固定字号绘制：LocalDensity fontScale 钉 1.0，
                             // 与模式判定同口径，系统字体放大不撑盒不裁字
                             CompositionLocalProvider(
@@ -973,14 +954,8 @@ internal fun WaveRail(
                                     scaleX = pulse
                                     scaleY = pulse
                                 }
-                            val iconActive = displayIndex == slot.itemIndex
-                            val iconColor by androidx.compose.animation.animateColorAsState(
-                                targetValue = if (iconActive)
-                                    AILauncherColors.current.Accent
-                                else AILauncherColors.current.Title.copy(alpha = 0.6f),
-                                animationSpec = tween(if (reduceMotion) 0 else 180),
-                                label = "railIconGold"
-                            )
+                            val iconColor = AILauncherColors.current.Title
+                                .copy(alpha = 0.6f)
                             when (item) {
                                 // v0.68.6：精致版 HouseGlyph（细描边+圆角+门洞）
                                 RailItem.House -> HouseGlyph(
@@ -1161,8 +1136,6 @@ internal fun AppRail(
     railFraction: Float = RAIL_FRACTION_PORTRAIT,
     letterAlpha: Float = 0.6f,
     forceFullLetters: Boolean = false,
-    presentLetters: Set<Char> = emptySet(),
-    currentLetter: Char? = null,
     // 字母导航统一样式（Bob 2026-10-25）：触控列宽统一 48dp——
     // 应用中心竖屏/横屏与首页选择器三处同值，不再各走默认
     railWidth: Dp = 48.dp,
@@ -1187,8 +1160,6 @@ internal fun AppRail(
         railFraction = railFraction,
         letterAlpha = letterAlpha,
         forceFullLetters = forceFullLetters,
-        presentLetters = presentLetters,
-        currentLetter = currentLetter,
         railWidth = railWidth,
         // 应用中心升级：rail 根节点挂 testTag，供 layout_check 做几何断言
         // （在屏 + 与胶囊不相交；节点缺失时断言侧 INFO 跳过）

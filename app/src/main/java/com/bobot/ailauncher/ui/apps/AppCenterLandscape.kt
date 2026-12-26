@@ -794,7 +794,6 @@ fun AppCenterLandscape(
                     .padding(end = cutoutRight)
             ) {
             AppRail(
-                presentLetters = letters.toSet(),
                 // 字母导航完全统一（Bob 2026-10-25 追问）：项目表走三处共用的
                 // buildRailItems（RailItems.kt），构造与此前逐字一致，仅换调用；
                 // letters 即调用点按 azGroups 派生的有应用字母集（与竖屏同源）。
