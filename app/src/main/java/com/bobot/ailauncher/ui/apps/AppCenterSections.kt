@@ -1292,8 +1292,9 @@ internal fun AppCenterIntentBottomBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (verbChipsVisible && verbPresent.isNotEmpty()) {
-                    // 审计全修：签排右缘在搜索钮前渐隐收口，半露签
-                    // 淡出不被搜索钮硬压截断；与搜索钮留 8dp 间隔。
+                    // 审计全修：签排容器在搜索钮前 8dp 收口，半露签
+                    // 截在容器边缘作可滑提示，不被搜索钮压住（渐隐罩
+                    // 与壁纸底色对不上会成色块，冒烟截图证伪后撤掉）。
                     Box(modifier = Modifier.weight(1f)) {
                         AppCenterVerbChipsRow(
                             presentVerbs = verbPresent,
@@ -1301,24 +1302,6 @@ internal fun AppCenterIntentBottomBar(
                             selected = selectedVerb,
                             onSelect = onSelectVerb,
                             modifier = Modifier.fillMaxWidth()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .width(28.dp)
-                                .height(IntentBarCollapsedSizeDp.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            com.bobot.ailauncher.ui.theme.pageTextureGradientColors(
-                                                AILauncherColors.current.isDark, bottomLift = true
-                                            ).second.copy(alpha = 0f),
-                                            com.bobot.ailauncher.ui.theme.pageTextureGradientColors(
-                                                AILauncherColors.current.isDark, bottomLift = true
-                                            ).second.copy(alpha = 0.92f)
-                                        )
-                                    )
-                                )
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
