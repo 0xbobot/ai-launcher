@@ -922,15 +922,12 @@ internal fun appCenterBottomBarPaddingDp(
 ): Int = if (!collapsed && chipsVisible && chipCount > 0) 128 else 84
 
 /**
- * 底部意图栏（居中版，Bob 2026-12-24）：小签 36dp 高同轴居中＋
- * 搜索胶囊居中限宽（最大宽扣 rail 区，右端不压字母）。上滑收起
- * 时小签淡出、胶囊向齿轮位收缩裁切，齿轮原地 morph 成 52dp
- * 搜索钮，锚点不动无大闪；点钮展开并聚焦键盘。横屏同口径居中。
+ * 底部搜索（Bob 2026-12-26）：永远收成齿轮位 52dp 搜索图标，
+ * 无托盘、无小签、无常驻胶囊；点图标胶囊展开聚焦键盘，离开
+ * （失焦且无字）收回图标。展开宽居中限宽不压字母，横屏同口径。
  */
 @Composable
 internal fun AppCenterIntentBottomBar(
-    chips: List<IntentChip>,
-    chipsVisible: Boolean,
     collapsed: Boolean,
     snapCollapse: Boolean,
     reduceMotion: Boolean,
@@ -945,7 +942,6 @@ internal fun AppCenterIntentBottomBar(
     onMorphButtonBoundsChange: (Rect) -> Unit,
     focusManager: FocusManager,
     onOpenSettings: () -> Unit,
-    onChipClick: (IntentChip) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val query = queryField.text
@@ -972,67 +968,13 @@ internal fun AppCenterIntentBottomBar(
         val expandedWidth = intentBarExpandedWidthDp(
             maxWidth.value.toInt(), isLandscape
         ).dp
-        // A 分区托盘：小签与胶囊共用实底托盘，行滑到托盘下被
-        // 干净遮住，渐隐只做托盘上沿过渡；收起时托盘随胶囊
-        // 向齿轮位收缩成图标托，锚点不动。
-        val trayWidth = (expandedWidth + 16.dp) +
-            (64.dp - (expandedWidth + 16.dp)) * progress
+        // 永远收起（Bob 2026-12-26）：底部只剩齿轮位搜索图标，
+        // 无托盘盒、无小签；点图标胶囊向左展开聚焦，离开收回。
         Box(
             modifier = Modifier
-                .width(trayWidth)
+                .width(expandedWidth)
                 .align(Alignment.BottomCenter)
-                .shadow(6.dp, RoundedCornerShape(28.dp))
-                .clip(RoundedCornerShape(28.dp))
-                .background(AILauncherColors.current.Card)
-                .border(1.dp, AILauncherColors.current.Divider, RoundedCornerShape(28.dp))
-                .padding(8.dp)
         ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.Start
-        ) {
-            if (chipsVisible && chips.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .height(((IntentChipTouchHeightDp + 8) * (1f - progress)).dp)
-                        .clipToBounds()
-                        .graphicsLayer { alpha = 1f - progress },
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (chip in chips) {
-                        Box(
-                            modifier = Modifier
-                                .height(IntentChipTouchHeightDp.dp)
-                                .clickable(enabled = progress < 0.5f) { onChipClick(chip) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .height(IntentChipHeightDp.dp)
-                                    .shadow(2.dp, RoundedCornerShape(50))
-                                    .clip(RoundedCornerShape(50))
-                                    .background(AILauncherColors.current.AccentSoft)
-                                    .border(
-                                        1.dp, AILauncherColors.current.Accent
-                                            .copy(alpha = 0.35f),
-                                        RoundedCornerShape(50)
-                                    )
-                                    .padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = chip.label,
-                                    fontSize = 12.5.sp, // lint-ok 设计图 12.5sp 介于 Caption/Footnote 两档之间
-                                    color = AILauncherColors.current.Accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
             // 胶囊向齿轮位收缩：外框宽渐缩、右端锚定，内框保持展开宽
             // 左侧被裁，齿轮位置几乎不动；过半齿轮 morph 成搜索钮。
             Box(
@@ -1111,7 +1053,6 @@ internal fun AppCenterIntentBottomBar(
                 }
             }
         }
-        } // 托盘 Box
     }
 }
 

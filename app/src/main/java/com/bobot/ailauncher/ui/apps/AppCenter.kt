@@ -1060,75 +1060,15 @@ fun AppCenterContent(
     )
 
 
-    // F 意图小签：智能卡流同源（DayOverview 结论＋下一步动作），
-    // 分钟 tick 让过期签及时消失；聚焦时隐藏让位键盘。
-    val smartCards by SmartCardRepository.cards.collectAsState()
-    var chipNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            chipNowMs = System.currentTimeMillis()
-            delay(60_000L)
-        }
-    }
-    // 小签无卡补下一场会：日历直读（IO），分钟 tick 跟随刷新；
-    // 无权限/无事件为空，不编造。
-    var chipEvents by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
-    LaunchedEffect(chipNowMs) {
-        chipEvents = withContext(Dispatchers.IO) {
-            if (CalendarRepository.hasCalendarPermission(context)) {
-                CalendarRepository.loadTodayEvents(context)
-            } else emptyList()
-        }
-    }
-    val chips = remember(smartCards, chipNowMs, unreadApps, chipEvents, badgeCounts) {
-        intentChips(
-            smartCards, chipNowMs,
-            unreadApps = unreadApps,
-            nextMeeting = nextIntentMeeting(chipEvents, chipNowMs),
-            unreadCounts = badgeCounts
-        )
-    }
-    val chipsVisible = !intentFocused && !imeVisible
     // v0.68.70（Bob）：横屏判断改用量实际尺寸（LocalConfiguration 也不可靠）；
     // 声明提前到底部栏滚动判定之前，赋值仍在 Column onSizeChanged。
     var isLandscapeAc by remember { mutableStateOf(false) }
 
-    // 托盘单向收起锁（Bob 2026-12-26 追加）：滑动后
-    // 托盘收成齿轮位搜索钮让空间，本次进入内不再恢复，下次
-    // 重新进入恢复（remember 不持久化，离开重组即重置）。
-    // 点图标临时展开聚焦搜索，离开（失焦且无字）回图标。
-    var intentTrayLatched by remember { mutableStateOf(false) }
+    // 永远收起（Bob 2026-12-26）：底部只剩齿轮位搜索图标；
+    // 点图标临时展开聚焦，离开（失焦且无字）回图标。
     var intentSearchOpen by remember { mutableStateOf(false) }
-    var intentBarSnap by remember { mutableStateOf(false) }
-    var intentBarAccumPx by remember { mutableStateOf(0f) }
-    val intentBarThresholdPx = with(density) {
-        IntentBarCollapseThresholdDp.dp.toPx()
-    }
-    val intentBarScrollConnection = remember(intentFocused, query) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset, available: Offset, source: NestedScrollSource
-            ): Offset {
-                if (!intentTrayLatched && !intentFocused && query.isEmpty()) {
-                    val deltaPx = -consumed.y
-                    val (next, accum) = intentTrayLatchedAfterScroll(
-                        intentTrayLatched, intentBarAccumPx, deltaPx,
-                        intentBarThresholdPx
-                    )
-                    if (next != intentTrayLatched) {
-                        intentBarSnap = kotlin.math.abs(deltaPx) >
-                            intentBarThresholdPx * 2
-                    }
-                    intentTrayLatched = next
-                    intentBarAccumPx = accum
-                }
-                return Offset.Zero
-            }
-        }
-    }
     val intentBarCollapsedEffective =
-        intentTrayLatched && !intentSearchOpen &&
-            !intentFocused && !imeVisible && query.isEmpty()
+        !intentSearchOpen && !intentFocused && !imeVisible && query.isEmpty()
 
     Box(
         modifier = modifier
@@ -1145,7 +1085,6 @@ fun AppCenterContent(
             // 2026-11-29 抽屉半透明（回桌面白闪）：纹理层即唯一遮罩，alpha 0.8，
             // 首页透 20% 出来；0.68.45“仍不透明”的口径就此作废。
             .pageTextureBackground(alpha = AppCenterBackgroundAlpha, bottomLift = true)
-            .nestedScroll(intentBarScrollConnection)
             // v0.68.93：点胶囊外释放焦点（观察不消费，列表滚动/点按照旧）
             .onGloballyPositioned { rootPosInRoot = it.positionInRoot() }
             .clearIntentFocusOnOutsideTap(
@@ -1291,7 +1230,7 @@ fun AppCenterContent(
                 onSearchPositioned = { intentBoundsInRoot = it },
                 // 426：横屏 morph 按钮位 bounds 回传（与竖屏同一排除状态，见根 Box 观察者）
                 onMorphButtonPositioned = { morphButtonBoundsInRoot = it },
-                bottomContentPaddingDp = appCenterBottomBarPaddingDp(chips.size, chipsVisible, intentBarCollapsedEffective),
+                bottomContentPaddingDp = appCenterBottomBarPaddingDp(0, false, intentBarCollapsedEffective),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -1325,7 +1264,7 @@ fun AppCenterContent(
                 // v0.40.0：底部留出手势条高度，避免末行被手势条盖住
                 contentPadding = PaddingValues(
                     top = AppCenterListTopPaddingDp.dp,
-                    bottom = appCenterBottomBarPaddingDp(chips.size, chipsVisible, intentBarCollapsedEffective).dp
+                    bottom = appCenterBottomBarPaddingDp(0, false, intentBarCollapsedEffective).dp
                 )
             ) {
                 val results = displayResults
@@ -1483,10 +1422,8 @@ fun AppCenterContent(
     // 的 Box 放进 Column，unweighted 子项先量满全高，weight(1f)
     // 的列表分到 0 高，整列应用不渲染（665-667 真机空白根因）。
     AppCenterIntentBottomBar(
-            chips = chips,
-            chipsVisible = chipsVisible,
             collapsed = intentBarCollapsedEffective,
-            snapCollapse = intentBarSnap,
+            snapCollapse = false,
             reduceMotion = reduceMotion,
             isLandscape = isLandscapeAc,
             onExpandSearch = { intentSearchOpen = true },
@@ -1506,35 +1443,6 @@ fun AppCenterContent(
             onMorphButtonBoundsChange = { morphButtonBoundsInRoot = it },
             focusManager = focusManager,
             onOpenSettings = onOpenSettings,
-            onChipClick = { chip ->
-                when (chip) {
-                    is IntentChip.Card ->
-                        SmartCardActions.performAction(context, chip.card)
-                    is IntentChip.Unread -> {
-                        if (openUnreadApp(chip.app)) {
-                            scheduleUnreadCancelAfterOpen(chip.app)
-                        }
-                    }
-                    is IntentChip.Meeting -> SmartCardActions.performAction(
-                        context,
-                        SmartCard(
-                            id = "cal|${chip.event.eventId}|${chip.event.begin}",
-                            kind = SmartCardKind.CALENDAR,
-                            sourceLabel = "日历",
-                            fact = chip.event.title,
-                            prep = null,
-                            actionLabel = if (chip.meetingUrl != null) "加入会议" else "看日程",
-                            sortMs = chip.event.begin,
-                            deadlineMs = chip.event.end,
-                            action = SmartCardAction.CalendarEvent(
-                                chip.event.eventId, chip.meetingUrl
-                            ),
-                            sourceKey = "cal|${chip.event.eventId}|${chip.event.begin}"
-                        ),
-                        memorySignal = null
-                    )
-                }
-            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
