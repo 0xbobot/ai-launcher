@@ -1359,7 +1359,6 @@ fun AppCenterContent(
                     dockEditMode = dockEditMode,
                     onToggleDockEditMode = {
                         dockEditMode = !dockEditMode
-                        hapticView.tickHaptic()
                     }
                 )
                 // A-Z 列表（v0.41.0 B 方案）
