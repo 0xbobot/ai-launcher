@@ -3070,6 +3070,16 @@ if [ "$UX_AC_OK" = 1 ]; then
     done
     return 1
   }
+  # A 分区托盘：手柄只在编辑态出现，长按星标组头先进编辑态
+  if [ "$LANDSCAPE" != 1 ]; then
+    dockdrag_dump ux_star_header
+    UX_SH_C=$(ux_center ux_star_header rid appcenter_star_header || true)
+    if [ -n "$UX_SH_C" ]; then
+      log "ux starred drag: long-press star header at ($UX_SH_C) to enter edit mode"
+      adb shell input swipe $UX_SH_C $UX_SH_C 900 || true
+      sleep 1
+    fi
+  fi
   if [ "$LANDSCAPE" = 1 ]; then
     log "ux starred drag: landscape leg has no drag handles - skipped (not counted)"
   elif ux_find_handles_small; then

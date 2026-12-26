@@ -1331,7 +1331,8 @@ fun LazyListScope.AppCenterDockSection(
         item(key = "gh:dock") {
             AppCenterGroupHeader(
                 icon = Icons.Filled.Star,
-                modifier = Modifier.appCenterEntrance(0, actions.entranceEnabled),
+                modifier = Modifier.appCenterEntrance(0, actions.entranceEnabled)
+                    .testTag("appcenter_star_header"),
                 onLongClick = onToggleDockEditMode
             )
         }
