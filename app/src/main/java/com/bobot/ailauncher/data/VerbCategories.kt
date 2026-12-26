@@ -67,7 +67,7 @@ private val VERB_PACKAGES: List<Pair<AppVerb, List<String>>> = listOf(
         "com.slack", "com.microsoft.teams", "us.zoom.videomeetings",
         "com.alibaba.android.rimet", "com.ss.android.lark",
         "com.larksuite.suite", "com.feishu", "com.tencent.wework",
-        "com.google.android.apps.messaging", "com.android.mms",
+        "com.google.android.apps.messaging", "com.android.mms", "com.android.messaging",
         "com.samsung.android.messaging", "com.android.dialer",
         "com.google.android.dialer", "com.android.contacts",
         "com.google.android.contacts", "com.apple.facetime"
@@ -77,7 +77,7 @@ private val VERB_PACKAGES: List<Pair<AppVerb, List<String>>> = listOf(
         "com.netflix.mediaclient", "com.qiyi.video", "com.youku.phone",
         "com.tencent.qqlive", "com.ss.android.ugc.aweme",
         "com.smile.gifmaker", "com.xingin.xhs", "com.instagram.android",
-        "com.google.android.apps.photos", "com.android.gallery3d",
+        "com.google.android.apps.photos", "com.android.gallery3d", "com.android.camera2", "com.google.android.GoogleCamera",
         "com.miui.gallery", "com.sec.android.gallery3d",
         "com.ss.android.article.news", "com.netease.newsreader.activity",
         "com.tencent.news", "com.sina.weibo", "com.zhihu.android",
@@ -101,7 +101,7 @@ private val VERB_PACKAGES: List<Pair<AppVerb, List<String>>> = listOf(
     ),
     AppVerb.WORK to listOf(
         "com.google.android.gm", "com.microsoft.office.outlook",
-        "com.google.android.calendar", "com.google.android.apps.docs",
+        "com.google.android.calendar", "com.android.calendar", "com.android.documentsui", "com.android.settings", "com.google.android.apps.docs",
         "com.google.android.apps.docs.editors.sheets",
         "com.google.android.apps.docs.editors.slides",
         "com.google.android.apps.drive", "com.microsoft.office.word",

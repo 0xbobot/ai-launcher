@@ -314,18 +314,6 @@ internal fun AppCenterVerbChipsRow(
                 )
             }
         }
-        // 右缘渐隐：示意横滑（行·买·学滑出），不盖 rail 本体
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .width(40.dp)
-                .height(VerbChipTouchDp.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(Color.Transparent, AILauncherColors.current.Background.copy(alpha = 0.85f))
-                    )
-                )
-        )
     }
 }
 
