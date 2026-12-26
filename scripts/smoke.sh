@@ -3082,7 +3082,7 @@ if [ "$UX_AC_OK" = 1 ]; then
   # 滑出去了就重进并停手，不在错误表面上判有无）
   ux_dump ux_ac_unread
   UX_TRY=0
-  while ! grep -q 'text="99+"\|text="7"' "$OUT/ux_ac_unread.xml" 2> /dev/null && [ "$UX_TRY" -lt 3 ]; do
+  while ! grep -Eq 'text=" ?(99\+|7)"' "$OUT/ux_ac_unread.xml" 2> /dev/null && [ "$UX_TRY" -lt 3 ]; do
     UX_TRY=$((UX_TRY + 1))
     adb shell input swipe "$(SX 540)" "$(SY 900)" "$(SX 540)" "$(SY 1400)" 300 || true
     sleep 1
@@ -3094,14 +3094,17 @@ if [ "$UX_AC_OK" = 1 ]; then
     fi
   done
   shot "appcenter-unread-badge"
-  if grep -q 'text="99+"\|text="7"' "$OUT/ux_ac_unread.xml" 2> /dev/null; then
+  if grep -Eq 'text=" ?(99\+|7)"' "$OUT/ux_ac_unread.xml" 2> /dev/null; then
     ok "ux-unread-badge"
   else
     ng "ux-unread-badge"
   fi
   # 置顶标记（改版）：图钉改名字后「◆ 已置顶」文字小标记，
   # seed 里第一个未读应用同时置顶，未读区应有该文字节点。
-  if grep -q '◆ 已置顶' "$OUT/ux_ac_unread.xml" 2> /dev/null; then
+  # 横屏（tablet/landphone）是紧凑形态：计数与标记拆成带前导空格的
+  # 独立节点（text=" 99+" / text=" ◆" / text=" 7"，2026-12-26 nightly
+  # 实证），断言兼容两种节点形态，口径不变。
+  if grep -q '◆ 已置顶\|text=" \?◆' "$OUT/ux_ac_unread.xml" 2> /dev/null; then
     ok "ux-unread-pin"
   else
     ng "ux-unread-pin"
