@@ -101,6 +101,9 @@ import com.bobot.ailauncher.data.AppCatalog
 import com.bobot.ailauncher.data.AppInfo
 import com.bobot.ailauncher.data.AppVerb
 import com.bobot.ailauncher.data.VerbCategories
+import com.bobot.ailauncher.data.AiAssistPackages
+import com.bobot.ailauncher.data.CustomCategories
+import com.bobot.ailauncher.data.isAiApp
 import com.bobot.ailauncher.data.verbForApp
 import com.bobot.ailauncher.data.verbUnreadCounts
 import com.bobot.ailauncher.data.AppSearchIndex
@@ -323,17 +326,39 @@ fun AppCenterContent(
     }
     val presentVerbs = verbOrderFrozen?.filter { it in presentVerbsRaw }
         ?: presentVerbsRaw
-    val verbApps = remember(azApps, verbByPackage, selectedVerb, badgeCounts) {
-        val verb = selectedVerb ?: return@remember emptyList()
-        azApps.filter { verbByPackage[it.packageName] == verb }
-            .sortedWith(
-                compareByDescending<AppInfo> { badgeCounts[it.packageName] ?: 0 }
-                    .thenBy { it.label.toString() }
-            )
+    // AI 签固定首位（Bob 2026-12-27）：判定复用 isAiApp（名单/
+    // 助手意图/长按标记同一口径，标记后即进 AI 签结果）。
+    var aiSelected by remember { mutableStateOf(false) }
+    val aiMappingTick by CustomCategories.mappingTick.collectAsState()
+    val aiApps = remember(azApps, aiMappingTick) {
+        val mapping = CustomCategories.getMapping(context)
+        val assistPackages = AiAssistPackages.get(context)
+        azApps.filter { isAiApp(it.packageName, mapping, assistPackages) }
     }
-    // 选中词因改归类变空时自动回全部，不留空筛选。
+    val aiUnread = remember(aiApps, badgeCounts) {
+        aiApps.sumOf { badgeCounts[it.packageName] ?: 0 }
+    }
+    val filterActive = selectedVerb != null || aiSelected
+    val verbApps = remember(azApps, aiApps, verbByPackage, selectedVerb, aiSelected, badgeCounts) {
+        val base = when {
+            aiSelected -> aiApps
+            selectedVerb != null -> azApps.filter { verbByPackage[it.packageName] == selectedVerb }
+            else -> return@remember emptyList()
+        }
+        base.sortedWith(
+            compareByDescending<AppInfo> { badgeCounts[it.packageName] ?: 0 }
+                .thenBy { it.label.toString() }
+        )
+    }
+    val filterUnread = remember(verbApps, badgeCounts) {
+        verbApps.sumOf { badgeCounts[it.packageName] ?: 0 }
+    }
+    // 选中词因改归类变空时自动回全部，不留空筛选；AI 同理。
     LaunchedEffect(presentVerbs, selectedVerb) {
         if (selectedVerb != null && selectedVerb !in presentVerbs) selectedVerb = null
+    }
+    LaunchedEffect(aiApps, aiSelected) {
+        if (aiSelected && aiApps.isEmpty()) aiSelected = false
     }
 
     // 未读组打磨（Bob 2026-11-08 08:02 反馈①）：
@@ -1158,37 +1183,43 @@ fun AppCenterContent(
     var intentSearchOpen by remember { mutableStateOf(false) }
     val intentBarCollapsedEffective =
         !intentSearchOpen && !intentFocused && !imeVisible
-    // 搜索态取消返回回按钮态：键盘由可见变不可见（返回键/下滑
-    // 收键盘）且搜索开着时，关搜索回按钮态并清焦点；查询保留，
-    // 按钮变 × 点按清空回初始。展开未弹键盘时不误关（只认
-    // true→false 跳变）。
-    // 录屏根因（2026-12-27）：返回先被输入法吃掉只收键盘，顶栏
-    // 还留着，再返回 MainScreen 直接退首页。旧 LaunchedEffect
-    // (imeVisible) 在真机没把状态关掉（焦点仍在、顶栏不收）。
-    // 改 snapshotFlow 持续读 ime inset 跳变＋强制清焦点态，
-    // 不靠焦点回调；再加 BackHandler 兜底：键盘已收、顶栏还在
-    // 时返回先回按钮态，不退页（MainScreen 的返回在它之后）。
-    val latestSearchOpen by rememberUpdatedState(intentSearchOpen)
-    val imeInsets = WindowInsets.ime
-    LaunchedEffect(Unit) {
-        var prevIme = false
-        snapshotFlow { imeInsets.getBottom(density) > 0 }
-            .collect { visible ->
-                if (prevIme && !visible && latestSearchOpen) {
-                    intentSearchOpen = false
-                    intentFocused = false
-                    focusManager.clearFocus()
-                }
-                prevIme = visible
-            }
+    // 搜索态取消返回回按钮态（Bob 2026-12-27 双信号）：返回先被
+    // 输入法吃掉只收键盘、应用收不到这次返回，680 的 snapshotFlow
+    // 读 ime inset 真机仍不稳。改双信号任一命中即关搜索回按钮态：
+    // ① imeAnimationTarget 归零（键盘关闭动画一开始就翻，不等
+    // inset 落地）；② 键盘见过后 imeVisible 落假。焦点丢失另有
+    // onIntentFocusedChange 关搜索，顶栏「取消」字钮兜底不靠返回。
+    // 查询保留，按钮变 × 点按清空回初始；展开未弹键盘不误关
+    // （只认见过键盘之后）。
+    var searchKeyboardSeen by remember { mutableStateOf(false) }
+    val imeTargetVisible = WindowInsets.imeAnimationTarget.getBottom(density) > 0
+    LaunchedEffect(intentSearchOpen, imeVisible, imeTargetVisible) {
+        if (!intentSearchOpen) {
+            searchKeyboardSeen = false
+            return@LaunchedEffect
+        }
+        if (imeVisible || imeTargetVisible) searchKeyboardSeen = true
+        if (searchKeyboardSeen && !imeTargetVisible) {
+            intentSearchOpen = false
+            intentFocused = false
+            focusManager.clearFocus()
+        }
     }
+    // 返回分层（Bob 2026-12-27）：搜索态返回回按钮态；分类/AI
+    // 筛选态返回清空回初始；初始态不接，落 MainScreen 回首页。
+    // 一层一退，不跳级。
     androidx.activity.compose.BackHandler(
-        enabled = intentSearchOpen || intentFocused
+        enabled = intentSearchOpen || intentFocused || filterActive
     ) {
-        intentSearchOpen = false
-        intentFocused = false
-        focusManager.clearFocus()
-        keyboardController?.hide()
+        if (intentSearchOpen || intentFocused) {
+            intentSearchOpen = false
+            intentFocused = false
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        } else {
+            selectedVerb = null
+            aiSelected = false
+        }
     }
     // 应用上滑签收起（Bob 定版）：上滑累计超 48dp 方签收起只留
     // 搜索钮，下滑超阈值/回顶恢复；筛选态签保持露出（要能换词）。
@@ -1203,7 +1234,7 @@ fun AppCenterContent(
         verbChipsCollapsed = r.first
         verbChipsScrollAccum = r.second
     }
-    val verbChipsVisible = !verbChipsCollapsed || selectedVerb != null
+    val verbChipsVisible = !verbChipsCollapsed || filterActive
 
     Box(
         modifier = modifier
@@ -1294,29 +1325,29 @@ fun AppCenterContent(
         // v0.68.62（Bob）：横屏双栏——左索引右网格，竖屏用原单列
         if (isLandscapeAc) {
             AppCenterLandscape(
-                azGroups = if (selectedVerb == null) azGroups else
+                azGroups = if (!filterActive) azGroups else
                     groupAppsByLetter(verbApps) { app ->
                         groupKey(app.label) { c -> pinyinInitialWithDict(context, c) }
                     },
-                selectedVerb = selectedVerb,
+                filterActive = filterActive,
                 onListScrollDelta = { deltaPx, atTop ->
                     onVerbChipsScroll(deltaPx, atTop)
                 },
                 letters = letters,
                 totalCount = displayResults?.size ?: azApps.size,
-                favApps = if (selectedVerb == null) dockApps else emptyList(),
+                favApps = if (!filterActive) dockApps else emptyList(),
                 hiddenApps = hiddenApps,
                 hiddenUnlocked = hiddenUnlocked,
                 // 折叠组（419/421）：状态由调用点传入（横屏不另起一套）；
                 // foldMembers 已含压制与 N>0 门，横屏直接用。
-                foldApps = if (selectedVerb == null) foldMembers else emptyList(),
+                foldApps = if (!filterActive) foldMembers else emptyList(),
                 // 未读组：状态由调用点传入（横屏不另起一套）；unreadApps
                 // 已按未读数排好序、含 N>0 门，横屏直接用。
                 // 横屏图标网格（Bob 2026-11-22 定稿）：预览文案 / 显示名 /
                 // 左滑清理 / 右滑关通知在格子里不用，签名已去掉，竖屏仍用
                 // 调用点算好的同一份（见竖屏 AppCenterContent 调用点）。
-                unreadApps = if (selectedVerb == null) unreadApps else
-                    unreadApps.filter { verbByPackage[it.packageName] == selectedVerb },
+                unreadApps = if (!filterActive) unreadApps else
+                    unreadApps.filter { app -> verbApps.any { it.packageName == app.packageName } },
                 activeNotifPkgs = activeNotifPkgs,
                 foldExpanded = foldExpandedState,
                 onToggleFold = {
@@ -1445,17 +1476,18 @@ fun AppCenterContent(
                         onRetryClick = ::onRetryClick,
                         actions = rowActions
                     )
-                } else if (selectedVerb != null) {
+                } else if (filterActive) {
                 AppCenterVerbSection(
-                    verb = selectedVerb!!,
+                    title = if (aiSelected) aiFilterTitle(verbApps.size, filterUnread)
+                        else verbFilterTitle(selectedVerb!!, verbApps.size, filterUnread),
+                    hint = if (aiSelected) "没搜对？长按应用可标记为 AI 应用"
+                        else "没搜对？长按应用换个分类",
                     apps = verbApps,
-                    unread = verbUnread[selectedVerb] ?: 0,
                     unreadPreviews = unreadPreviews,
                     unreadDisplayNames = unreadDisplayNames,
                     activeNotifPkgs = activeNotifPkgs,
                     onClearUnreadNotifications = onClearUnreadNotifications,
                     onDisableAppNotifications = onDisableUnreadNotifications,
-                    onClearFilter = { selectedVerb = null },
                     actions = rowActions
                 )
                 item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -1562,6 +1594,7 @@ fun AppCenterContent(
                 unreadFirstIndex = unreadFirstIndex,
                 homeTarget = homeTarget,
                 searchResults = searchResults,
+                filterActive = filterActive,
                 flashTick = flashTick,
                 flashTarget = flashTarget,
                 scope = scope,
@@ -1637,12 +1670,29 @@ fun AppCenterContent(
             verbPresent = if (searching) emptyList() else presentVerbs,
             verbUnreadCounts = verbUnread,
             selectedVerb = selectedVerb,
-            onSelectVerb = { selectedVerb = it },
+            onSelectVerb = {
+                selectedVerb = it
+                if (it != null) aiSelected = false
+            },
+            aiPresent = !searching && aiApps.isNotEmpty(),
+            aiSelected = aiSelected,
+            aiUnread = aiUnread,
+            onSelectAi = {
+                aiSelected = !aiSelected
+                if (aiSelected) selectedVerb = null
+            },
             verbChipsVisible = verbChipsVisible,
             onClearFilterAndQuery = {
                 selectedVerb = null
+                aiSelected = false
                 onQueryFieldChange(TextFieldValue(""))
                 intentSearchOpen = false
+                focusManager.clearFocus()
+                keyboardController?.hide()
+            },
+            onCancelSearch = {
+                intentSearchOpen = false
+                intentFocused = false
                 focusManager.clearFocus()
                 keyboardController?.hide()
             },

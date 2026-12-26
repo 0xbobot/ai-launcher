@@ -85,7 +85,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.bobot.ailauncher.data.AppCatalog
 import com.bobot.ailauncher.data.AppInfo
-import com.bobot.ailauncher.data.AppVerb
 import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.ui.components.AppBadge
 import com.bobot.ailauncher.ui.components.AppIconImage
@@ -192,8 +191,9 @@ fun AppCenterLandscape(
     // F 意图胶囊沉底：底部意图栏占高，网格底部留白防末行被盖
     bottomContentPaddingDp: Int = 96,
     // C 方签融合：动词签在底部栏与搜索同排（横屏同口径），
-    // 网格滚动上报给调用点做上滑收签。
-    selectedVerb: AppVerb? = null,
+    // 网格滚动上报给调用点做上滑收签。分类/AI 筛选态隐藏
+    // 字母导航（与竖屏同口径，Bob 2026-12-27）。
+    filterActive: Boolean = false,
     onListScrollDelta: (Float, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
@@ -807,7 +807,7 @@ fun AppCenterLandscape(
             // 横屏首页修：主屏 picker 会话中隐藏自己的 rail（同竖屏 homeTarget==null 门，
             // 否则进场手势未松手时首页 picker rail 与本 rail 同时在场）
             // Bob 2026-11-03：搜索后隐藏字母导航（同竖屏门）
-            if (homeTarget == null && searchResults == null) {
+            if (homeTarget == null && searchResults == null && !filterActive) {
             // 横屏 glide（2026-12-03，问题 1：竖屏 v0.68.93 同款搬过来）——
             // 旧 scrollToLetter 每换一个字母就新起一个 animateScrollToItem，
             // 拖动中互相取消/重启，网格到不了目标（Bob 2026-12-03 录像：

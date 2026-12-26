@@ -63,7 +63,6 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -269,16 +268,18 @@ internal fun AppCenterGroupHeader(
 
 
 /**
- * 动词方签（Bob 2026-12-26 C 融合定版）：底部方签排与搜索同排，
- * 无「全」签，42dp 方签圆角 13 与应用图标同圆角同族，
- * 48dp 触控框内左对齐（视觉左缘＝图标左轴），选中墨底，未读砖红角标挂签右上（只计
- * 主归类）。搜索保持圆形大一号分主次：方的是分类，圆的是行动。
+ * 动词方签（Bob 2026-12-26 C 融合定版，12-27 分类即搜索缩小）：
+ * 底部方签排与搜索同排，无「全」签，AI 签固定首位金底，
+ * 36dp 方签圆角 11 与应用图标同族，48dp 触控框内左对齐
+ * （视觉左缘＝图标左轴），选中墨底，未读砖红角标挂签右上
+ * （只计主归类）。搜索圆 40dp 分主次：方的是分类，圆的是行动。
  * 对齐：首签左缘与应用图标左缘同轴（52dp），签横滑。
  */
-internal const val VerbChipSizeDp = 42
+internal const val VerbChipSizeDp = 36
 internal const val VerbChipTouchDp = 48
 internal const val VerbChipGapDp = 6
-internal const val VerbChipCornerDp = 13
+internal const val VerbChipCornerDp = 11
+internal const val SearchButtonVisualDp = 40
 
 /**
  * 签顺序按用户习惯（纯函数）：每词习惯分＝该类应用使用分合计
@@ -303,14 +304,31 @@ internal fun AppCenterVerbChipsRow(
     unreadCounts: Map<AppVerb, Int>,
     selected: AppVerb?,
     onSelect: (AppVerb?) -> Unit,
+    // AI 签固定首位（Bob 2026-12-27）：金底同方签设计，长按
+    // 「标记为 AI 应用」标记后进 AI 签结果；无 AI 应用不出签。
+    aiPresent: Boolean = false,
+    aiSelected: Boolean = false,
+    aiUnread: Int = 0,
+    onSelectAi: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    if (presentVerbs.isEmpty()) return
+    if (presentVerbs.isEmpty() && !aiPresent) return
     LazyRow(
         contentPadding = PaddingValues(end = VerbChipGapDp.dp),
         horizontalArrangement = Arrangement.spacedBy(VerbChipGapDp.dp),
         modifier = modifier.testTag("appcenter_verb_chips")
     ) {
+        if (aiPresent) {
+            item(key = "verb:ai") {
+                VerbChip(
+                    label = "AI",
+                    selected = aiSelected,
+                    unread = aiUnread,
+                    gold = true,
+                    onClick = onSelectAi
+                )
+            }
+        }
         items(presentVerbs, key = { "verb:${it.id}" }) { verb ->
             VerbChip(
                 label = verb.label,
@@ -323,7 +341,13 @@ internal fun AppCenterVerbChipsRow(
 }
 
 @Composable
-private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () -> Unit) {
+private fun VerbChip(
+    label: String,
+    selected: Boolean,
+    unread: Int,
+    gold: Boolean = false,
+    onClick: () -> Unit
+) {
     Box(
         modifier = Modifier
             .size(VerbChipTouchDp.dp)
@@ -337,14 +361,21 @@ private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () 
                 .size(VerbChipSizeDp.dp)
                 .clip(RoundedCornerShape(VerbChipCornerDp.dp))
                 .background(
-                    if (selected) AILauncherColors.current.Title
-                    // 签面降白带暖（审计：白得跳），与纸底同色温
-                    else AILauncherColors.current.AccentSoft
+                    when {
+                        selected -> AILauncherColors.current.Title
+                        // AI 签金底白字（Bob 2026-12-27），与方签同尺寸同圆角
+                        gold -> AILauncherColors.current.Accent
+                        // 签面降白带暖（审计：白得跳），与纸底同色温
+                        else -> AILauncherColors.current.AccentSoft
+                    }
                 )
                 .border(
                     1.dp,
-                    if (selected) AILauncherColors.current.Title
-                    else AILauncherColors.current.Divider,
+                    when {
+                        selected -> AILauncherColors.current.Title
+                        gold -> AILauncherColors.current.Accent
+                        else -> AILauncherColors.current.Divider
+                    },
                     RoundedCornerShape(VerbChipCornerDp.dp)
                 ),
             contentAlignment = Alignment.Center
@@ -353,9 +384,14 @@ private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () 
                 text = label,
                 fontSize = AILauncherType.Body.fontSize,
                 lineHeight = AILauncherType.Body.lineHeight,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) AILauncherColors.current.Background
-                    else AILauncherColors.current.Title,
+                fontWeight = if (selected || gold) FontWeight.SemiBold else FontWeight.Normal,
+                color = when {
+                    // AI 签选中墨底金字，与未选中金底白字互换分状态
+                    selected && gold -> AILauncherColors.current.Accent
+                    selected -> AILauncherColors.current.Background
+                    gold -> Color.White
+                    else -> AILauncherColors.current.Title
+                },
                 maxLines = 1
             )
         }
@@ -363,7 +399,8 @@ private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () 
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = (-4).dp, y = 4.dp)
+                    // 签缩 36 后角标内收到签右上角，不探出签外漂移
+                    .offset(x = (-9).dp, y = 2.dp)
                     .height(15.dp)
                     .clip(RoundedCornerShape(50))
                     .background(AILauncherColors.current.Alert)
@@ -383,10 +420,23 @@ private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () 
     }
 }
 
-/** 筛选标题行文案（纯函数）：「聊 · 3 个应用 · 7 条未读」，无未读不报未读。 */
+/**
+ * 筛选标题行文案（纯函数，Bob 2026-12-27）：一字签在标题写
+ * 完整词「聊天 · 6 个应用 · 9 条未读」，不刻意加「搜」字，
+ * 无未读不报未读。AI 签与关键字搜索同一套表达。
+ */
 internal fun verbFilterTitle(verb: AppVerb, appCount: Int, unread: Int): String =
-    if (unread > 0) "${verb.label} · $appCount 个应用 · $unread 条未读"
-    else "${verb.label} · $appCount 个应用"
+    filterTitleText(verb.fullLabel, appCount, unread)
+
+internal fun aiFilterTitle(appCount: Int, unread: Int): String =
+    filterTitleText("AI 应用", appCount, unread)
+
+internal fun keywordFilterTitle(keyword: String, appCount: Int): String =
+    "「${keyword.trim()}」· $appCount 个应用"
+
+private fun filterTitleText(name: String, appCount: Int, unread: Int): String =
+    if (unread > 0) "$name · $appCount 个应用 · $unread 条未读"
+    else "$name · $appCount 个应用"
 
 /**
  * 旧逐行入场级联已砍（A 分区托盘）：入场改整页滑入（调用点
@@ -1130,8 +1180,13 @@ internal fun AppCenterIntentBottomBar(
     verbUnreadCounts: Map<AppVerb, Int> = emptyMap(),
     selectedVerb: AppVerb? = null,
     onSelectVerb: (AppVerb?) -> Unit = {},
+    aiPresent: Boolean = false,
+    aiSelected: Boolean = false,
+    aiUnread: Int = 0,
+    onSelectAi: () -> Unit = {},
     verbChipsVisible: Boolean = true,
     onClearFilterAndQuery: () -> Unit = {},
+    onCancelSearch: () -> Unit = {},
     collapsed: Boolean,
     snapCollapse: Boolean,
     reduceMotion: Boolean,
@@ -1214,10 +1269,31 @@ internal fun AppCenterIntentBottomBar(
                         .onGloballyPositioned {
                             onIntentBoundsChange(it.boundsInRoot())
                         },
-                    // 无字不出 X（退出靠收键盘/点外面）；有字弱化小 X
-                    // 清空留在输入态，40dp 触控贴内框右端。
-                    trailingContent = if (query.isEmpty()) null else {
-                        {
+                    // 无字出「取消」字钮（Bob 2026-12-27 办法二兜底：
+                    // 返回被输入法吃掉时不靠返回，一点回按钮态）；
+                    // 有字弱化小 X 清空留在输入态，40dp 触控贴内框右端。
+                    trailingContent = {
+                        if (query.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .focusProperties { canFocus = false }
+                                    .clickable { onCancelSearch() }
+                                    .onGloballyPositioned {
+                                        onMorphButtonBoundsChange(it.boundsInRoot())
+                                    }
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "取消",
+                                    fontSize = AILauncherType.Body.fontSize,
+                                    lineHeight = AILauncherType.Body.lineHeight,
+                                    color = AILauncherColors.current.Hint,
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
                             IconButton(
                                 onClick = {
                                     onQueryFieldChange(TextFieldValue(""))
@@ -1246,7 +1322,7 @@ internal fun AppCenterIntentBottomBar(
         // 筛选/有查询时搜索变 ×，点 × 清空回初始；上滑签收起只留
         // 右钮让空间。首签左缘对齐图标列左轴（52dp），右钮右缘让
         // rail（56dp），与列表同一套轴线。
-        val filterActive = selectedVerb != null || query.isNotEmpty()
+        val filterActive = selectedVerb != null || aiSelected || query.isNotEmpty()
         Column(
             modifier = Modifier.fillMaxWidth()
                 .padding(start = AppCenterIconAxisDp.dp, end = AppCenterRowEndDp.dp),
@@ -1291,7 +1367,7 @@ internal fun AppCenterIntentBottomBar(
                     .height(IntentBarCollapsedSizeDp.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (verbChipsVisible && verbPresent.isNotEmpty()) {
+                if (verbChipsVisible && (verbPresent.isNotEmpty() || aiPresent)) {
                     // 审计全修：签排容器在搜索钮前 8dp 收口，半露签
                     // 截在容器边缘作可滑提示，不被搜索钮压住（渐隐罩
                     // 与壁纸底色对不上会成色块，冒烟截图证伪后撤掉）。
@@ -1301,6 +1377,10 @@ internal fun AppCenterIntentBottomBar(
                             unreadCounts = verbUnreadCounts,
                             selected = selectedVerb,
                             onSelect = onSelectVerb,
+                            aiPresent = aiPresent,
+                            aiSelected = aiSelected,
+                            aiUnread = aiUnread,
+                            onSelectAi = onSelectAi,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1325,10 +1405,10 @@ internal fun AppCenterIntentBottomBar(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    // 审计全修：搜索视觉圆 44dp（触控仍 48），只比方签大一档不抢戏
+                    // 分类即搜索缩小：搜索视觉圆 40dp（触控仍 48），只比方签大一档不抢戏
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(SearchButtonVisualDp.dp)
                             .clip(CircleShape)
                             .background(AILauncherColors.current.AccentSoft)
                             .border(1.dp, AILauncherColors.current.Divider, CircleShape)
@@ -1417,7 +1497,26 @@ fun LazyListScope.AppCenterSearchResultsSection(
             }
         }
     } else {
-        // 搜索计数在常驻细行（AppCenterStickyTrailRow），列表内不重复。
+        // 关键字与分类同一套表达（Bob 2026-12-27）：标题行报
+        // 「「微」· 2 个应用」，不刻意加「搜」字；底部说明一行。
+        item(key = "search:title") {
+            Text(
+                text = keywordFilterTitle(filterQuery, results.size),
+                fontSize = AILauncherType.BodyLarge.fontSize,
+                lineHeight = AILauncherType.BodyLarge.lineHeight,
+                fontWeight = FontWeight.SemiBold,
+                color = AILauncherColors.current.Title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = AppCenterIconAxisDp.dp,
+                        end = AppCenterRowEndDp.dp,
+                        top = 8.dp, bottom = 8.dp
+                    )
+            )
+        }
         items(results, key = { "s:${it.packageName}" }) { app ->
             // v0.68.53（Bob）：生长式——长按行直接在下方展开快捷卡，
             // 同一张圆角卡（20.dp），不重复图标标题，像从行里长出来
@@ -1486,6 +1585,20 @@ fun LazyListScope.AppCenterSearchResultsSection(
                     )
                 }
             }
+        }
+        item(key = "search:hint") {
+            Text(
+                text = "没找到？换个词试试",
+                fontSize = AILauncherType.Footnote.fontSize,
+                lineHeight = AILauncherType.Footnote.lineHeight,
+                color = AILauncherColors.current.Hint,
+                maxLines = 1,
+                modifier = Modifier.padding(
+                    start = AppCenterIconAxisDp.dp,
+                    end = AppCenterRowEndDp.dp,
+                    top = 16.dp
+                )
+            )
         }
     }
     item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -1956,59 +2069,39 @@ fun LazyListScope.AppCenterLetterGroupsSection(
 
 
 /**
- * 动词筛选段（Bob 2026-12-26 A）：标题行报数带 × 回全部，
- * 未读在前带预览与右侧计数、其余按字母序（调用点排好），
- * 底部一行长按改归类提示。对齐同圆签排：标题/提示左缘 52dp
- * 与图标左缘同轴，× 与未读计数右缘让 rail 56dp 同轴。
+ * 动词/AI 筛选段（Bob 2026-12-27 分类即搜索）：标题行只报
+ * 完整词与数，不带 ×（清空只认底部 × 与系统返回，同一动作
+ * 不放两处）；未读在前带预览与计数、其余按字母序（调用点
+ * 排好）；底部说明一行。标题/说明左缘 52dp 与图标左缘同轴。
  */
 fun LazyListScope.AppCenterVerbSection(
-    verb: AppVerb,
+    title: String,
+    hint: String,
     apps: List<AppInfo>,
-    unread: Int,
     unreadPreviews: Map<String, String>,
     unreadDisplayNames: Map<String, String>,
     activeNotifPkgs: Set<String>,
     onClearUnreadNotifications: (String) -> Unit,
     onDisableAppNotifications: (String) -> Unit,
-    onClearFilter: () -> Unit,
     actions: AppCenterRowActions,
 ) {
     item(key = "verb:title") {
-        Row(
+        Text(
+            text = title,
+            fontSize = AILauncherType.BodyLarge.fontSize,
+            lineHeight = AILauncherType.BodyLarge.lineHeight,
+            fontWeight = FontWeight.SemiBold,
+            color = AILauncherColors.current.Title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .padding(start = AppCenterIconAxisDp.dp, end = AppCenterRowEndDp.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = verbFilterTitle(verb, apps.size, unread),
-                fontSize = AILauncherType.BodyLarge.fontSize,
-                lineHeight = AILauncherType.BodyLarge.lineHeight,
-                fontWeight = FontWeight.SemiBold,
-                color = AILauncherColors.current.Title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(AILauncherColors.current.Card)
-                    .border(1.dp, AILauncherColors.current.Divider, CircleShape)
-                    .semantics { contentDescription = "看全部应用" }
-                    .clickable { onClearFilter() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = null,
-                    tint = AILauncherColors.current.Title,
-                    modifier = Modifier.size(16.dp).semantics { invisibleToUser() }
+                .padding(
+                    start = AppCenterIconAxisDp.dp,
+                    end = AppCenterRowEndDp.dp,
+                    top = 8.dp, bottom = 8.dp
                 )
-            }
-        }
+        )
     }
     itemsIndexed(apps, key = { _, app -> "v:${app.packageName}" }) { _, app ->
         val isUnread = app.packageName in unreadDisplayNames
@@ -2076,33 +2169,21 @@ fun LazyListScope.AppCenterVerbSection(
         }
     }
     item(key = "verb:hint") {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = AppCenterIconAxisDp.dp,
-                    end = AppCenterRowEndDp.dp,
-                    top = 16.dp
-                )
-        ) {
-            HorizontalDivider(color = AILauncherColors.current.Divider)
-            Text(
-                text = "归类不对？长按应用改归类，改一次记住。",
-                fontSize = AILauncherType.Footnote.fontSize,
-                lineHeight = AILauncherType.Footnote.lineHeight,
-                color = AILauncherColors.current.Hint,
-                modifier = Modifier.padding(top = 12.dp)
+        // 底部说明一行（Bob 2026-12-27）：删「看全部应用」，
+        // 清空只认底部 × 与系统返回。
+        Text(
+            text = hint,
+            fontSize = AILauncherType.Footnote.fontSize,
+            lineHeight = AILauncherType.Footnote.lineHeight,
+            color = AILauncherColors.current.Hint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(
+                start = AppCenterIconAxisDp.dp,
+                end = AppCenterRowEndDp.dp,
+                top = 16.dp
             )
-            Text(
-                text = "看全部应用 ›",
-                fontSize = AILauncherType.Footnote.fontSize,
-                lineHeight = AILauncherType.Footnote.lineHeight,
-                color = AILauncherColors.current.AccentDeep,
-                modifier = Modifier
-                    .clickable { onClearFilter() }
-                    .padding(top = 8.dp, bottom = 8.dp)
-            )
-        }
+        )
     }
 }
 
@@ -2439,6 +2520,9 @@ internal fun BoxScope.AppCenterRailSection(
     unreadFirstIndex: Int,
     homeTarget: UiPrefs.HomeRailTarget?,
     searchResults: List<AppInfo>?,
+    // 分类/AI 筛选态隐藏字母导航（Bob 2026-12-27 评估定版：
+    // 筛选后个位数应用一屏看完，落点仍是全部目录的，修复不划算）
+    filterActive: Boolean = false,
     flashTick: Int,
     flashTarget: String,
     scope: CoroutineScope,
@@ -2462,7 +2546,7 @@ internal fun BoxScope.AppCenterRailSection(
     // 同在此门内，一并隐藏；搜索结束恢复全量字母
     // 折叠组（419）：字母全被折掉时 rail 仍可达折叠专位（否则 Fold
     // 专位在恰恰需要它时不可达）；空目录时 letters 与 fold 皆空，门仍关。
-    if ((letters.isNotEmpty() || foldVisible || unreadVisible) && homeTarget == null && searchResults == null) {
+    if ((letters.isNotEmpty() || foldVisible || unreadVisible) && homeTarget == null && searchResults == null && !filterActive) {
         // 左侧隐形区触发时，右侧可见 rail 跟随显示波浪
         var mirrorIndex by remember { mutableStateOf<Int?>(null) }
         // Niagara 做法：直接滚完整列表，不做内容过滤；松手时列表本来就在位置上，零位移

@@ -10,15 +10,15 @@ import org.json.JSONObject
  * 全部目录不硬塞；长按改归类改一次记住（覆盖自动归类）。
  * 未读只计主归类一词，不重复计数。
  */
-enum class AppVerb(val id: String, val label: String) {
-    CHAT("chat", "聊"),
-    WATCH("watch", "看"),
-    LISTEN("listen", "听"),
-    PAY("pay", "付"),
-    WORK("work", "做"),
-    TRAVEL("travel", "行"),
-    SHOP("shop", "买"),
-    LEARN("learn", "学");
+enum class AppVerb(val id: String, val label: String, val fullLabel: String) {
+    CHAT("chat", "聊", "聊天"),
+    WATCH("watch", "看", "观看"),
+    LISTEN("listen", "听", "收听"),
+    PAY("pay", "付", "付款"),
+    WORK("work", "做", "办公"),
+    TRAVEL("travel", "行", "出行"),
+    SHOP("shop", "买", "购物"),
+    LEARN("learn", "学", "学习");
 
     companion object {
         fun fromId(id: String?): AppVerb? = entries.firstOrNull { it.id == id }

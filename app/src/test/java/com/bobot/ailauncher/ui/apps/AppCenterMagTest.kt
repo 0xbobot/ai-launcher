@@ -491,8 +491,20 @@ class AppCenterMagTest {
             verbOrderByHabit(listOf(AppVerb.WATCH, AppVerb.CHAT), emptyMap(), emptyMap())
                 .sortedBy { it.ordinal }
         )
-        assertEquals(42, VerbChipSizeDp)
-        assertEquals(13, VerbChipCornerDp)
+        // 分类即搜索缩小：签 36、搜索圆 40，触控仍 48
+        assertEquals(36, VerbChipSizeDp)
+        assertEquals(11, VerbChipCornerDp)
+        assertEquals(40, SearchButtonVisualDp)
+        assertEquals(48, VerbChipTouchDp)
+    }
+
+    @Test
+    fun filterTitle_fullWordNoSearchPrefix() {
+        // 一字签标题写完整词，不刻意加「搜」字；AI/关键字同逻辑
+        assertEquals("聊天 · 6 个应用 · 9 条未读", verbFilterTitle(AppVerb.CHAT, 6, 9))
+        assertEquals("办公 · 3 个应用", verbFilterTitle(AppVerb.WORK, 3, 0))
+        assertEquals("AI 应用 · 5 个应用 · 2 条未读", aiFilterTitle(5, 2))
+        assertEquals("「微」· 2 个应用", keywordFilterTitle("微", 2))
     }
 
     @Test
