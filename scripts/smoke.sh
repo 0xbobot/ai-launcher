@@ -516,6 +516,11 @@ shot "dark-home"
 # 未进则整段跳过不计 FAIL（与第 9/10/31 段同口径）；夜间模式照常复原。
 if ac_open_d3 set_dump; then
 ac_expand_search set_dump
+# 展开即聚焦、尾钮是清空 X；BACK 收键盘后重拉 dump 再找齿轮
+adb shell input keyevent KEYCODE_BACK || true
+sleep 1
+adb shell uiautomator dump /sdcard/set_dump.xml > /dev/null 2>&1 || true
+adb pull /sdcard/set_dump.xml "$OUT/set_dump.xml" > /dev/null 2>&1 || true
 shot "dark-appcenter"
 # R3-B：设置页深色亲验——点应用中心齿轮（content-desc="设置"，dump 定位，兜底坐标按
 # dark-appcenter 截图实测齿轮约 (985,505)）进设置页；506 把大模型卡从「助手」分区搬到
@@ -3105,11 +3110,13 @@ if [ "$UX_AC_OK" = 1 ]; then
   # 小步下滑找手柄：dockdrag_find_handles 的大步下滑在列表已到顶时
   # 会触发下拉回首页（r1/r5 实证），这里步子小、滑出就重进
   ux_find_handles_small() {
-    local TRY
+    local TRY UX_SH_DONE=0
     for TRY in 1 2 3 4; do
       dockdrag_dump ux_handles
-      # A 分区托盘：手柄只在编辑态，星标组头在屏时先长按进编辑态
-      if grep -q 'resource-id="appcenter_star_header"' "$OUT/ux_handles.xml" 2> /dev/null; then
+      # A 分区托盘：手柄只在编辑态，星标组头在屏时先长按进编辑态；
+      # 长按是开关，每次查找只按一次，重复长按会把编辑态切回去
+      if [ "$UX_SH_DONE" = 0 ] && grep -q 'resource-id="appcenter_star_header"' "$OUT/ux_handles.xml" 2> /dev/null; then
+        UX_SH_DONE=1
         UX_SH_C=$(ux_center ux_handles rid appcenter_star_header || true)
         if [ -n "$UX_SH_C" ]; then
           log "ux starred drag: long-press star header at ($UX_SH_C) to enter edit mode"
