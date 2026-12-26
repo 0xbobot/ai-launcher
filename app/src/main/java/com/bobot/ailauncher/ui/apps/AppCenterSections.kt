@@ -1060,7 +1060,10 @@ internal fun AppCenterIntentBottomBar(
                                         focusManager.clearFocus()
                                     } else onOpenSettings()
                                 },
-                                modifier = Modifier.testTag("appcenter_settings")
+                                modifier = Modifier.then(
+                                        if (collapsed) Modifier
+                                        else Modifier.testTag("appcenter_settings")
+                                    )
                                     .focusProperties { canFocus = false }
                                     .onGloballyPositioned {
                                         onMorphButtonBoundsChange(it.boundsInRoot())
@@ -1092,6 +1095,7 @@ internal fun AppCenterIntentBottomBar(
                     if (collapsed) {
                         Box(
                             modifier = Modifier.matchParentSize()
+                                .testTag("appcenter_settings")
                                 .clickable { expandAndFocus() }
                         )
                     }
