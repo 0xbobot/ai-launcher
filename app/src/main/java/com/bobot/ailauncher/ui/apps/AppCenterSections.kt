@@ -1097,6 +1097,7 @@ internal fun AppCenterIntentBottomBar(
                     }
                 }
             }
+            }
         }
     }
 }
