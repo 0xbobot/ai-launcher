@@ -1310,8 +1310,12 @@ internal fun AppCenterIntentBottomBar(
                                 .background(
                                     Brush.horizontalGradient(
                                         listOf(
-                                            AILauncherColors.current.Background.copy(alpha = 0f),
-                                            AILauncherColors.current.Background.copy(alpha = 0.92f)
+                                            com.bobot.ailauncher.ui.theme.pageTextureGradientColors(
+                                                AILauncherColors.current.isDark, bottomLift = true
+                                            ).second.copy(alpha = 0f),
+                                            com.bobot.ailauncher.ui.theme.pageTextureGradientColors(
+                                                AILauncherColors.current.isDark, bottomLift = true
+                                            ).second.copy(alpha = 0.92f)
                                         )
                                     )
                                 )

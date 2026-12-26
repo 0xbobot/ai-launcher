@@ -93,10 +93,10 @@ class AppCenterMagTest {
 
     @Test
     fun railFractions_ergonomic() {
-        // 竖屏不凝缩：占比 0.78、底距 84（审计全修止于签排上方）
+        // 竖屏不凝缩：占比 0.78、底距 120（审计全修止于签排上方）
         assertEquals(0.78f, RAIL_FRACTION_PORTRAIT)
         assertEquals(0.84f, RAIL_FRACTION_LANDSCAPE)
-        assertEquals(84, RAIL_BOTTOM_INSET_DP)
+        assertEquals(120, RAIL_BOTTOM_INSET_DP)
     }
 
     @Test

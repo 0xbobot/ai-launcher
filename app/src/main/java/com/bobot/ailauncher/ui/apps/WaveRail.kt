@@ -92,8 +92,8 @@ internal enum class RailSide { LEFT, RIGHT }
 internal const val RAIL_FRACTION_PORTRAIT = 0.78f
 internal const val RAIL_FRACTION_LANDSCAPE = 0.84f
 
-/** rail 底距（竖屏）：整列底边距容器底 56dp，避手势条、落拇指区。 */
-internal const val RAIL_BOTTOM_INSET_DP = 84
+/** rail 底距（竖屏，审计全修）：整列底边距容器底 120dp，止于底部签排上方不与搜索钮相邻。 */
+internal const val RAIL_BOTTOM_INSET_DP = 120
 
 /**
  * rail 纵向落位纯函数（JVM 单测锁）：容器高×占比＝rail 高（可见 rail
