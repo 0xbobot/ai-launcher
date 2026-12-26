@@ -36,22 +36,26 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun tailAction_emptyKeepsSettings_textClears() {
+    fun tailAction_emptyExits_textClears() {
         // 收起态点图标展开搜索
         assertEquals(
             AppCenterTailAction.ExpandSearch,
             appCenterTailAction(collapsed = true, query = "")
         )
-        // 展开无字（聚焦与否无关）保留齿轮进设置
+        // 展开无字 X 退焦（设置在顶部齿轮）
         assertEquals(
-            AppCenterTailAction.OpenSettings,
+            AppCenterTailAction.ExitSearch,
             appCenterTailAction(collapsed = false, query = "")
         )
-        // 有字才变 X 清空
+        // 有字 X 清空
         assertEquals(
             AppCenterTailAction.ClearQuery,
             appCenterTailAction(collapsed = false, query = "飞")
         )
+        // 顶部齿轮推走：锚点前全露、锚点行内随滚动、滚过推走
+        assertEquals(0, settingsGearPushOffsetPx(2, 80, baselineIndex = 5))
+        assertEquals(80, settingsGearPushOffsetPx(5, 80, baselineIndex = 5))
+        assertTrue(settingsGearPushOffsetPx(6, 0, baselineIndex = 5) > 1000)
     }
 
     @Test

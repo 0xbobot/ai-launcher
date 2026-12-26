@@ -59,6 +59,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
@@ -605,6 +606,20 @@ fun AppCenterContent(
     )
     // rail scrub 聚焦项（聚焦窗）：rail 段上报，轨徽章同步金色强调
     var railFocusItem by remember { mutableStateOf<RailItem?>(null) }
+    // 设置齿轮推走位移（Bob 2026-12-26）：基准为入场锚点
+    // （未读组/A 组，搜索态列表顶），滚过即推走不吸顶。
+    val settingsGearBaseline = if (searching) 0
+        else if (unreadVisible) unreadFirstIndex
+        else letterAnchors[letters.firstOrNull()] ?: 0
+    val settingsGearOffsetPx by remember(settingsGearBaseline) {
+        derivedStateOf {
+            settingsGearPushOffsetPx(
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+                settingsGearBaseline
+            )
+        }
+    }
     // v0.41.31（Bob）：打开应用中心默认从 A（首个字母组）开始，不显示 Dock 分区；
     // 除非用户点 rail ★ 才去看 Dock
     var dockInitialScrollDone by remember { mutableStateOf(false) }
@@ -1175,7 +1190,9 @@ fun AppCenterContent(
                 onLaunchApp = { launchApp(it) },
                 onJumpToSection = { section ->
                     scope.launch { listState.animateScrollToItem(section.headerIndex) }
-                }
+                },
+                settingsGearOffsetPx = settingsGearOffsetPx,
+                onOpenSettings = onOpenSettings
             )
         }
 

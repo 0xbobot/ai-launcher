@@ -76,6 +76,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.bobot.ailauncher.data.AppCatalog
@@ -234,13 +235,12 @@ fun AppCenterLandscape(
     // floatingSavedScroll 是否非空区分（见 searchCancelScrollTarget）。
     var floatingSearch by remember { mutableStateOf(false) }
     var floatingSavedScroll by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    // morph 齿轮/X 点按（同竖屏口径）：有字清空、没字进设置
-    // （聚焦无字也保留齿轮，设置可达）。in-flow 顶栏与浮层共用
-    // 同一回调（两处同一时刻只一处在屏上）。
+    // morph X 点按（同竖屏口径）：有字清空、没字退焦；设置入口
+    // 在顶部右端齿轮（随滚动推走）。in-flow 顶栏与浮层共用同一回调。
     val onMorphClick: () -> Unit = {
         when (appCenterTailAction(collapsed = false, query = searchFieldValue.text)) {
             AppCenterTailAction.ClearQuery -> onSearchFieldChange(TextFieldValue(""))
-            else -> onOpenSettings()
+            else -> focusManager.clearFocus()
         }
     }
 
@@ -289,6 +289,18 @@ fun AppCenterLandscape(
                                 gridState.firstVisibleItemScrollOffset > collapseOffsetPx)
                     }
                 }
+            }
+        }
+        // 设置齿轮推走位移（Bob 2026-12-26，同竖屏）：基准入场
+        // 落点行（搜索态网格顶），滚过即推走不吸顶。
+        val settingsGearBaseline = if (searchResults != null) 0 else homeRowStart ?: 0
+        val settingsGearOffsetPx by remember(settingsGearBaseline) {
+            derivedStateOf {
+                settingsGearPushOffsetPx(
+                    gridState.firstVisibleItemIndex,
+                    gridState.firstVisibleItemScrollOffset,
+                    settingsGearBaseline
+                )
             }
         }
         // 悬浮搜索请求位收尾（配合上文 fabFocusRequest，一次性）：
@@ -658,6 +670,26 @@ fun AppCenterLandscape(
                         }
                     }
                 }
+                // 设置齿轮靠右固定（Bob 2026-12-26，同竖屏原总览位）：
+                // 随网格滚动上移推走不吸顶，右端让 rail。
+                if (settingsGearOffsetPx < 48 * 4) {
+                    IconButton(
+                        onClick = { onOpenSettings() },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 4.dp, end = 64.dp)
+                            .offset { IntOffset(0, -settingsGearOffsetPx) }
+                            .size(48.dp)
+                            .testTag("appcenter_settings")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = "设置",
+                            tint = AILauncherColors.current.Hint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
                 // 悬浮按钮（搜索滚动收起后）：搜索在左、齿轮在右（贴 rail）。
                 // Bob 2026-11-26：与 569 的顺序对调，只换左右，按钮本身不动。
                 // 浮层搜索打开时悬浮钮那一行隐藏（浮层里已有齿轮）。
@@ -998,25 +1030,17 @@ private fun LandscapeSearchRow(
             trailingContent = {
                 IconButton(
                     onClick = onMorphClick,
-                    modifier = Modifier.testTag("appcenter_settings")
+                    modifier = Modifier
                         .focusProperties { canFocus = false }
                         .onGloballyPositioned { onMorphButtonPositioned(it.boundsInRoot()) }
                 ) {
-                    if (searchFieldValue.text.isNotEmpty()) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "清空",
-                            tint = AILauncherColors.current.Title,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = "设置",
-                            tint = AILauncherColors.current.Hint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription =
+                            if (searchFieldValue.text.isNotEmpty()) "清空" else "退出搜索",
+                        tint = AILauncherColors.current.Title,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         )

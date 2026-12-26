@@ -488,6 +488,11 @@ internal fun AppCenterStickyTrailRow(
     onJumpUnread: () -> Unit = {},
     onLaunchApp: (AppInfo) -> Unit,
     onJumpToSection: (AppCenterStickySection) -> Unit,
+    // 设置齿轮（Bob 2026-12-26）：放原总览位靠右固定，随列表
+    // 滚动被推走不吸顶（位移由调用点按滚动算，见
+    // settingsGearPushOffsetPx）；轨行 clip 裁掉推走的部分。
+    settingsGearOffsetPx: Int = 0,
+    onOpenSettings: () -> Unit = {},
 ) {
     // 信封已固定首槽，流里的未读徽章不再重复渲染（应用照常入轨）。
     val passed = trail.passedEntries.filter {
@@ -517,6 +522,24 @@ internal fun AppCenterStickyTrailRow(
             .clipToBounds(),
         contentAlignment = Alignment.CenterStart
     ) {
+        // 设置齿轮靠右固定在原总览位，随滚动上移被轨行裁走。
+        if (settingsGearOffsetPx < AppCenterStickyTrailHeightDp * 4) {
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .offset { IntOffset(0, -settingsGearOffsetPx) }
+                    .size(width = 44.dp, height = AppCenterStickyTrailHeightDp.dp)
+                    .testTag("appcenter_settings")
+            ) {
+                Icon(
+                    Icons.Filled.Settings,
+                    contentDescription = "设置",
+                    tint = AILauncherColors.current.Hint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
         // 搜索态轨行显示计数（刊头撤除后计数回轨行，保高不跳）。
         if (searching) {
             Text(
@@ -910,20 +933,35 @@ internal fun intentBarExpandedWidthDp(containerDp: Int, isLandscape: Boolean): I
     return maxOf(IntentBarCollapsedSizeDp, capped)
 }
 
-/** 胶囊尾钮动作：收起态展开搜索；展开有字清空；展开无字进设置。 */
-internal enum class AppCenterTailAction { ExpandSearch, ClearQuery, OpenSettings }
+/** 胶囊尾钮动作：收起态展开搜索；展开有字清空；展开无字退出输入。 */
+internal enum class AppCenterTailAction { ExpandSearch, ClearQuery, ExitSearch }
 
 /**
- * 尾钮判定（纯函数，横竖屏共用）：展开聚焦且无字时保留齿轮
- * 进设置（永远收起后展开即聚焦，聚焦变 X 会让设置不可达）；
- * 有字才变 X 清空，清空后留在输入态。
+ * 尾钮判定（纯函数，横竖屏共用）：设置入口在顶部原总览位
+ * （Bob 2026-12-26），尾钮只管搜索——有字 X 清空（留在输入态），
+ * 无字 X 退焦收回图标。
  */
 internal fun appCenterTailAction(collapsed: Boolean, query: String): AppCenterTailAction =
     when {
         collapsed -> AppCenterTailAction.ExpandSearch
         query.isNotEmpty() -> AppCenterTailAction.ClearQuery
-        else -> AppCenterTailAction.OpenSettings
+        else -> AppCenterTailAction.ExitSearch
     }
+
+/**
+ * 顶部设置齿轮被滚动推走的位移（纯函数，px）：以入场锚点为
+ * 基准——锚点之前（上滑到收藏区）齿轮全露，锚点行内随滚动
+ * 上移，滚过锚点行即完全推走不吸顶；滚回锚点恢复。
+ */
+internal fun settingsGearPushOffsetPx(
+    firstVisibleIndex: Int,
+    firstVisibleOffsetPx: Int,
+    baselineIndex: Int,
+): Int = when {
+    firstVisibleIndex < baselineIndex -> 0
+    firstVisibleIndex == baselineIndex -> firstVisibleOffsetPx
+    else -> Int.MAX_VALUE / 2
+}
 
 /** 小签文案（纯函数）：目标应用名＋下一步动作，同词不重复拼。 */
 internal fun intentChipLabel(card: SmartCard): String {
@@ -1073,14 +1111,11 @@ internal fun AppCenterIntentBottomBar(
                                             expandAndFocus()
                                         AppCenterTailAction.ClearQuery ->
                                             onQueryFieldChange(TextFieldValue(""))
-                                        AppCenterTailAction.OpenSettings ->
-                                            onOpenSettings()
+                                        AppCenterTailAction.ExitSearch ->
+                                            focusManager.clearFocus()
                                     }
                                 },
-                                modifier = Modifier.then(
-                                        if (collapsed) Modifier
-                                        else Modifier.testTag("appcenter_settings")
-                                    )
+                                modifier = Modifier
                                     .focusProperties { canFocus = false }
                                     .onGloballyPositioned {
                                         onMorphButtonBoundsChange(it.boundsInRoot())
@@ -1093,16 +1128,11 @@ internal fun AppCenterIntentBottomBar(
                                         tint = AILauncherColors.current.Title,
                                         modifier = Modifier.size(22.dp)
                                     )
-                                    query.isNotEmpty() -> Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = "清空",
-                                        tint = AILauncherColors.current.Title,
-                                        modifier = Modifier.size(20.dp)
-                                    )
                                     else -> Icon(
-                                        Icons.Filled.Settings,
-                                        contentDescription = "设置",
-                                        tint = AILauncherColors.current.Hint,
+                                        Icons.Filled.Close,
+                                        contentDescription =
+                                            if (query.isNotEmpty()) "清空" else "退出搜索",
+                                        tint = AILauncherColors.current.Title,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -1112,7 +1142,6 @@ internal fun AppCenterIntentBottomBar(
                     if (collapsed) {
                         Box(
                             modifier = Modifier.matchParentSize()
-                                .testTag("appcenter_settings")
                                 .clickable { expandAndFocus() }
                         )
                     }
