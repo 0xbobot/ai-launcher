@@ -3120,9 +3120,10 @@ if [ "$UX_AC_OK" = 1 ]; then
         return 0
       fi
       # A 分区托盘：手柄只在编辑态，星标组头在屏时先长按进编辑态；
-      # 每次查找只按一次
-      if [ "$UX_SH_DONE" = 0 ] && grep -q 'resource-id="appcenter_star_header"' "$OUT/ux_handles.xml" 2> /dev/null; then
-        UX_SH_DONE=1
+      # 组头在屏而手柄不在场说明长按没生效（编辑态下组头下方行
+      # 必带手柄），最多重试 3 次，不会把已进的编辑态切回去
+      if [ "$UX_SH_DONE" -lt 3 ] && grep -q 'resource-id="appcenter_star_header"' "$OUT/ux_handles.xml" 2> /dev/null; then
+        UX_SH_DONE=$((UX_SH_DONE + 1))
         UX_SH_C=$(ux_center ux_handles rid appcenter_star_header || true)
         if [ -n "$UX_SH_C" ]; then
           log "ux starred drag: long-press star header at ($UX_SH_C) to enter edit mode"
