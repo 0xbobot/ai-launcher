@@ -27,19 +27,19 @@ class SmartCardStageshowTest {
     @Test
     fun carouselDot_selected_isTitle() {
         // 当前张实心深灰（Light Title #FF1F1D1A），不用金。
-        assertEquals(Color(0xFF1F1D1A), carouselDotColor(true, AILauncherColors.Light))
-        assertEquals(Color(0xFFF4F2EE), carouselDotColor(true, AILauncherColors.Dark))
+        assertEquals(Color(0xFF2A2118), carouselDotColor(true, AILauncherColors.Light))
+        assertEquals(Color(0xFFF6EEDB), carouselDotColor(true, AILauncherColors.Dark))
     }
 
     @Test
     fun carouselDot_unselected_isHint40() {
         // 其余 Hint 40% 透明度。
         assertEquals(
-            Color(0xFF8A8378).copy(alpha = 0.4f),
+            Color(0xFF97835F).copy(alpha = 0.4f),
             carouselDotColor(false, AILauncherColors.Light)
         )
         assertEquals(
-            Color(0xFF6B6560).copy(alpha = 0.4f),
+            Color(0xFF8A7A63).copy(alpha = 0.4f),
             carouselDotColor(false, AILauncherColors.Dark)
         )
     }

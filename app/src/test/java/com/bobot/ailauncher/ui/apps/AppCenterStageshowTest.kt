@@ -50,13 +50,13 @@ class AppCenterStageshowTest {
 
     @Test
     fun hideButtonContainer_isCard_notGold_light() {
-        assertEquals(Color(0xFFFFFFFF), hideInactiveButtonContainerColor(AILauncherColors.Light))
+        assertEquals(Color(0xFFFFF9EC), hideInactiveButtonContainerColor(AILauncherColors.Light))
         assertNotEquals(Color(0xFFC9A227), hideInactiveButtonContainerColor(AILauncherColors.Light))
     }
 
     @Test
     fun hideButtonContainer_isCard_notGold_dark() {
-        assertEquals(Color(0xFF2A2723), hideInactiveButtonContainerColor(AILauncherColors.Dark))
+        assertEquals(Color(0xFF2C251B), hideInactiveButtonContainerColor(AILauncherColors.Dark))
         assertNotEquals(Color(0xFFC9A227), hideInactiveButtonContainerColor(AILauncherColors.Dark))
     }
 

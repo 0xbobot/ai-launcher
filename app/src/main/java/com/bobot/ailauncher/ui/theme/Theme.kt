@@ -46,10 +46,10 @@ object AILauncherColors {
         val Divider: Color = if (isDark) Color(0xFF453A2A) else Color(0xFFE3D3AC)
 
         // ---- 玻璃拟态（v0.11）：半透明底色 + 系统壁纸透出；API 31+ 叠加 Window 真实背景模糊 ----
-        val GlassCard: Color = if (isDark) Color(0x8C1A1815) else Color(0x8CFFFFFF)
-        val GlassCardStrong: Color = if (isDark) Color(0xE01A1815) else Color(0xE0FFFFFF)
-        val GlassBorder: Color = if (isDark) Color(0x801A1815) else Color(0x80FFFFFF)
-        val Grabber: Color = (if (isDark) Color(0xFFF4F2EE) else Color(0xFF1F1D1A)).copy(alpha = 0.28f)
+        val GlassCard: Color = if (isDark) Color(0x8C1E1912) else Color(0x8CFFFFFF)
+        val GlassCardStrong: Color = if (isDark) Color(0xE01E1912) else Color(0xE0FFFFFF)
+        val GlassBorder: Color = if (isDark) Color(0x801E1912) else Color(0x80FFFFFF)
+        val Grabber: Color = (if (isDark) Color(0xFFF6EEDB) else Color(0xFF2A2118)).copy(alpha = 0.28f)
     }
 
     val Light = Palette(isDark = false)

@@ -17,40 +17,40 @@ class AILauncherColorsTest {
     fun lightPaletteTokens() {
         val p = AILauncherColors.Light
         assertFalse(p.isDark)
-        assertEquals(Color(0xFFF4F2EE), p.Background)
-        assertEquals(Color(0xFFFFFFFF), p.Card)
-        assertEquals(Color(0xFF1F1D1A), p.Title)
-        assertEquals(Color(0xFF5C5852), p.Body)
+        assertEquals(Color(0xFFF6EEDB), p.Background)
+        assertEquals(Color(0xFFFFF9EC), p.Card)
+        assertEquals(Color(0xFF2A2118), p.Title)
+        assertEquals(Color(0xFF6B5B45), p.Body)
         // 应用中心升级 P0-1（Bob 定稿：12sp Hint 加深）：浅色 Hint
-        // 0xFFA8A29A → 0xFF8A8378（暖白底对比约 2.2:1 → 约 3.2:1）
-        assertEquals(Color(0xFF8A8378), p.Hint)
-        assertEquals(Color(0xFFC9A227), p.Accent)
-        assertEquals(Color(0xFFF6ECD4), p.AccentSoft)
+        // 0xFFA8A29A → 0xFF97835F（暖白底对比约 2.2:1 → 约 3.2:1）
+        assertEquals(Color(0xFF97835F), p.Hint)
+        assertEquals(Color(0xFFB07D24), p.Accent)
+        assertEquals(Color(0xFFF3E3BC), p.AccentSoft)
         assertEquals(Color(0xFF4C9A52), p.Success)
-        assertEquals(Color(0xFFE8E2D9), p.Divider)
+        assertEquals(Color(0xFFE3D3AC), p.Divider)
         assertEquals(Color(0x8CFFFFFF), p.GlassCard)
         assertEquals(Color(0xE0FFFFFF), p.GlassCardStrong)
         assertEquals(Color(0x80FFFFFF), p.GlassBorder)
-        assertEquals(Color(0xFF1F1D1A).copy(alpha = 0.28f), p.Grabber)
+        assertEquals(Color(0xFF2A2118).copy(alpha = 0.28f), p.Grabber)
     }
 
     @Test
     fun darkPaletteTokens() {
         val p = AILauncherColors.Dark
         assertTrue(p.isDark)
-        assertEquals(Color(0xFF1A1815), p.Background)
-        assertEquals(Color(0xFF2A2723), p.Card)
-        assertEquals(Color(0xFFF4F2EE), p.Title)
-        assertEquals(Color(0xFFB8B2A8), p.Body)
-        assertEquals(Color(0xFF6B6560), p.Hint)
-        assertEquals(Color(0xFFC9A227), p.Accent)
-        assertEquals(Color(0xFF3A3226), p.AccentSoft)
+        assertEquals(Color(0xFF1E1912), p.Background)
+        assertEquals(Color(0xFF2C251B), p.Card)
+        assertEquals(Color(0xFFF6EEDB), p.Title)
+        assertEquals(Color(0xFFC9BBA3), p.Body)
+        assertEquals(Color(0xFF8A7A63), p.Hint)
+        assertEquals(Color(0xFFD9A441), p.Accent)
+        assertEquals(Color(0xFF3D3120), p.AccentSoft)
         assertEquals(Color(0xFF4C9A52), p.Success)
-        assertEquals(Color(0xFF3A362F), p.Divider)
-        assertEquals(Color(0x8C1A1815), p.GlassCard)
-        assertEquals(Color(0xE01A1815), p.GlassCardStrong)
-        assertEquals(Color(0x801A1815), p.GlassBorder)
-        assertEquals(Color(0xFFF4F2EE).copy(alpha = 0.28f), p.Grabber)
+        assertEquals(Color(0xFF453A2A), p.Divider)
+        assertEquals(Color(0x8C1E1912), p.GlassCard)
+        assertEquals(Color(0xE01E1912), p.GlassCardStrong)
+        assertEquals(Color(0x801E1912), p.GlassBorder)
+        assertEquals(Color(0xFFF6EEDB).copy(alpha = 0.28f), p.Grabber)
     }
 
     @Test

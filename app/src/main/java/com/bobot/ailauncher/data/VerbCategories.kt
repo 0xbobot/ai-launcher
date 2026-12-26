@@ -179,8 +179,12 @@ fun verbForApp(
     }
     VERB_PACKAGE_MAP[packageName]?.let { return it }
     val lower = label.lowercase()
-    for ((verb, words) in VERB_LABEL_KEYWORDS) {
-        if (words.any { lower.contains(it) }) return verb
+    // 长词优先：微信读书是学不是聊
+    val byLength = VERB_LABEL_KEYWORDS
+        .flatMap { (verb, words) -> words.map { verb to it } }
+        .sortedByDescending { it.second.length }
+    for ((verb, word) in byLength) {
+        if (lower.contains(word)) return verb
     }
     return null
 }
