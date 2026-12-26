@@ -759,39 +759,73 @@ internal fun firstPeekPkgs(
  * （连接要宿主披露）、建提醒（要授权宿主执行）点签直达不了，
  * 不出签免死点；其余走 SmartCardActions.performAction 直达。
  */
-/** 意图签模型：只有高置信智能卡下一步（Bob 2026-12-26）。 */
+/** 意图签模型：只有高置信下一步（Bob 2026-12-26）。 */
 internal sealed interface IntentChip {
     val label: String
     data class Card(val card: SmartCard) : IntentChip {
         override val label: String get() = intentChipLabel(card)
     }
+    /** 临近出发导航：地点来自日历事件 location，动作 geo 直达地图。 */
+    data class Navigate(val location: String) : IntentChip {
+        override val label: String
+            get() = "导航去" + location.trim().take(12)
+    }
 }
 
 /**
- * 高置信意图签（Bob 2026-12-26 原则）：默认只有搜索图标；仅非常
- * 精准、清楚判断用户此刻可能需要的下一步才从图标向左展开——
- * 账单到期去还款、会议马上开始可加入（有链接）、预约建提醒
- * （已授权可直接建）。未读类永不出签（太多了、多余），不补位、
- * 不制造智能；其余卡（通知/引导/看日程/打开看看）一律不出。
+ * 高置信意图签清单（Bob 2026-12-26 原则：精准建议才向左展开，
+ * 宁缺毋滥、不制造智能；未读永不出签）。触发与直达：
+ * 1. 会议马上开始且有链接 → 加入会议（日历卡出现窗内）；
+ * 2. 日程 60 分钟内开始且有明确地点 → 导航去地点（geo 直达）；
+ * 3. 账单到期 → 去还款（账单卡出现窗内）；
+ * 4. 预约且已授权可直接建 → 帮我建提醒；
+ * 5. 未接来电 2 小时内 → 回拨（号码明确）；
+ * 6. 快递已到/待取件、航班值机登机、车票检票通知 → 查看
+ *    （通知自带跳转直达，无跳转不出）。
+ * 其余（未读、看日程、打开看看、引导、普通通知）一律不出。
+ * 优先级按紧迫：加入会议 > 出发导航 > 还款 > 建提醒 > 回拨 > 查看。
  */
 internal fun highConfidenceIntentChip(
     cards: List<SmartCard>,
     nowMs: Long,
     reminderReady: Boolean = false,
-): IntentChip.Card? = cards.firstOrNull { card ->
-    if (card.appearFromMs > nowMs || nowMs >= card.deadlineMs ||
-        card.hideActionButton
-    ) return@firstOrNull false
-    when (card.kind) {
-        SmartCardKind.BILL -> card.actionLabel.contains("还款")
-        SmartCardKind.CALENDAR ->
-            (card.action as? SmartCardAction.CalendarEvent)
-                ?.meetingUrl != null
-        SmartCardKind.APPOINTMENT -> reminderReady &&
-            card.action is SmartCardAction.CreateReminder
-        else -> false
+    events: List<CalEvent> = emptyList(),
+): IntentChip? {
+    val live = cards.filter {
+        it.appearFromMs <= nowMs && nowMs < it.deadlineMs &&
+            !it.hideActionButton
     }
-}?.let { IntentChip.Card(it) }
+    live.firstOrNull {
+        it.kind == SmartCardKind.CALENDAR &&
+            (it.action as? SmartCardAction.CalendarEvent)
+                ?.meetingUrl != null
+    }?.let { return IntentChip.Card(it) }
+    events.filter {
+        !it.allDay && it.location.isNotBlank() &&
+            it.end > nowMs && it.begin - nowMs in -30 * 60_000L..60 * 60_000L
+    }.minByOrNull { it.begin }?.let {
+        return IntentChip.Navigate(it.location)
+    }
+    live.firstOrNull {
+        it.kind == SmartCardKind.BILL && it.actionLabel.contains("还款")
+    }?.let { return IntentChip.Card(it) }
+    if (reminderReady) live.firstOrNull {
+        it.kind == SmartCardKind.APPOINTMENT &&
+            it.action is SmartCardAction.CreateReminder
+    }?.let { return IntentChip.Card(it) }
+    live.firstOrNull {
+        it.kind == SmartCardKind.MISSED_CALL &&
+            nowMs - it.appearFromMs <= 2 * 60 * 60_000L
+    }?.let { return IntentChip.Card(it) }
+    live.firstOrNull {
+        it.kind == SmartCardKind.NOTIFICATION &&
+            (it.action as? SmartCardAction.OpenNotification)
+                ?.pendingIntent != null &&
+            listOf("取件", "已到达", "待取", "驿站", "值机", "登机", "检票")
+                .any { kw -> it.fact.contains(kw) }
+    }?.let { return IntentChip.Card(it) }
+    return null
+}
 
 /** 未读限行（改版）：默认三行，余下折叠一行可展开。 */
 internal const val UnreadVisibleRowLimit = 3
@@ -896,8 +930,8 @@ internal fun appCenterBottomBarPaddingDp(
  */
 @Composable
 internal fun AppCenterIntentBottomBar(
-    chip: IntentChip.Card? = null,
-    onChipClick: (IntentChip.Card) -> Unit = {},
+    chip: IntentChip? = null,
+    onChipClick: (IntentChip) -> Unit = {},
     collapsed: Boolean,
     snapCollapse: Boolean,
     reduceMotion: Boolean,

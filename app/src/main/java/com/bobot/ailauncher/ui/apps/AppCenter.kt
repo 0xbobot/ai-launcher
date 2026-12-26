@@ -1072,10 +1072,19 @@ fun AppCenterContent(
             delay(60_000L)
         }
     }
-    val intentChip = remember(smartCards, chipNowMs) {
+    var chipEvents by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
+    LaunchedEffect(chipNowMs) {
+        chipEvents = withContext(Dispatchers.IO) {
+            if (CalendarRepository.hasCalendarPermission(context)) {
+                CalendarRepository.loadTodayEvents(context)
+            } else emptyList()
+        }
+    }
+    val intentChip = remember(smartCards, chipNowMs, chipEvents) {
         highConfidenceIntentChip(
             smartCards, chipNowMs,
-            reminderReady = isWriteCalendarGranted(context)
+            reminderReady = isWriteCalendarGranted(context),
+            events = chipEvents
         )
     }
     // v0.68.70（Bob）：横屏判断改用量实际尺寸（LocalConfiguration 也不可靠）；
@@ -1442,6 +1451,21 @@ fun AppCenterContent(
     AppCenterIntentBottomBar(
             chip = intentChip,
             onChipClick = { chip ->
+                if (chip is IntentChip.Navigate) {
+                    try {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(
+                                    "geo:0,0?q=" + android.net.Uri.encode(
+                                        chip.location.trim()
+                                    )
+                                )
+                            )
+                        )
+                    } catch (_: Exception) {
+                    }
+                } else if (chip is IntentChip.Card) {
                 val action = chip.card.action
                 if (action is SmartCardAction.CreateReminder) {
                     if (createCalendarReminder(context, action)) {
@@ -1455,6 +1479,7 @@ fun AppCenterContent(
                     }
                 } else {
                     SmartCardActions.performAction(context, chip.card)
+                }
                 }
             },
             collapsed = intentBarCollapsedEffective,

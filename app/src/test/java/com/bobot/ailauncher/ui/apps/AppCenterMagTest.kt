@@ -356,9 +356,9 @@ class AppCenterMagTest {
             actionLabel = "打开看看")
         // 账单还款/会议可加入出签
         assertEquals("bill",
-            highConfidenceIntentChip(listOf(bill), 1_000L)?.card?.id)
+            (highConfidenceIntentChip(listOf(bill), 1_000L) as? IntentChip.Card)?.card?.id)
         assertEquals("meet",
-            highConfidenceIntentChip(listOf(meeting), 1_000L)?.card?.id)
+            (highConfidenceIntentChip(listOf(meeting), 1_000L) as? IntentChip.Card)?.card?.id)
         // 无链接看日程、通知空泛、过期/未到窗不出
         assertEquals(null, highConfidenceIntentChip(listOf(noLink), 1_000L))
         assertEquals(null, highConfidenceIntentChip(listOf(notif), 1_000L))
@@ -368,10 +368,31 @@ class AppCenterMagTest {
         // 预约建提醒仅已授权可直接建时出
         assertEquals(null,
             highConfidenceIntentChip(listOf(reminder), 1_000L))
-        assertEquals("rem", highConfidenceIntentChip(
-            listOf(reminder), 1_000L, reminderReady = true)?.card?.id)
+        assertEquals("rem", (highConfidenceIntentChip(
+            listOf(reminder), 1_000L, reminderReady = true)
+            as? IntentChip.Card)?.card?.id)
         // 无卡不出（未读永不补位）
         assertEquals(null, highConfidenceIntentChip(emptyList(), 1_000L))
+        // 临近出发有地点出导航签；远/无地点不出
+        val ev = com.bobot.ailauncher.data.CalEvent(
+            title = "去机场", begin = 1_000L + 30 * 60_000L,
+            end = 1_000L + 90 * 60_000L, location = "宝安机场",
+            allDay = false, eventId = 9L)
+        assertEquals("导航去宝安机场", highConfidenceIntentChip(
+            emptyList(), 1_000L, events = listOf(ev))?.label)
+        assertEquals(null, highConfidenceIntentChip(
+            emptyList(), 1_000L,
+            events = listOf(ev.copy(begin = 1_000L + 3 * 3600_000L,
+                end = 1_000L + 4 * 3600_000L))))
+        assertEquals(null, highConfidenceIntentChip(
+            emptyList(), 1_000L,
+            events = listOf(ev.copy(location = ""))))
+        // 未接来电 2 小时内回拨；快递待取件查看（无跳转不出）
+        val missed = chipCard("miss", kind = SmartCardKind.MISSED_CALL,
+            action = SmartCardAction.Dial("13800000000"),
+            actionLabel = "回拨")
+        assertEquals("miss", (highConfidenceIntentChip(
+            listOf(missed), 1_000L) as? IntentChip.Card)?.card?.id)
     }
 
     @Test
