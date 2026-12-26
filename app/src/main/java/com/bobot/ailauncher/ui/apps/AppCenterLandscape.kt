@@ -234,13 +234,14 @@ fun AppCenterLandscape(
     // floatingSavedScroll 是否非空区分（见 searchCancelScrollTarget）。
     var floatingSearch by remember { mutableStateOf(false) }
     var floatingSavedScroll by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    // morph 齿轮/X 点按（429 同竖屏）：有字清空、没字且聚焦退焦、
-    // 没字且失焦进设置。in-flow 顶栏与浮层共用同一回调（两处同一
-    // 时刻只一处在屏上）；浮层里的 X 退焦后由失焦收尾关浮层回原位。
+    // morph 齿轮/X 点按（同竖屏口径）：有字清空、没字进设置
+    // （聚焦无字也保留齿轮，设置可达）。in-flow 顶栏与浮层共用
+    // 同一回调（两处同一时刻只一处在屏上）。
     val onMorphClick: () -> Unit = {
-        if (searchFieldValue.text.isNotEmpty()) onSearchFieldChange(TextFieldValue(""))
-        else if (searchFocused) focusManager.clearFocus()
-        else onOpenSettings()
+        when (appCenterTailAction(collapsed = false, query = searchFieldValue.text)) {
+            AppCenterTailAction.ClearQuery -> onSearchFieldChange(TextFieldValue(""))
+            else -> onOpenSettings()
+        }
     }
 
     Box(
@@ -1001,7 +1002,7 @@ private fun LandscapeSearchRow(
                         .focusProperties { canFocus = false }
                         .onGloballyPositioned { onMorphButtonPositioned(it.boundsInRoot()) }
                 ) {
-                    if (searchFocused || searchFieldValue.text.isNotEmpty()) {
+                    if (searchFieldValue.text.isNotEmpty()) {
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = "清空",

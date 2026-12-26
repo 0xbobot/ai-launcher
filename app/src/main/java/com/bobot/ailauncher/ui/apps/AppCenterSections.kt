@@ -910,6 +910,21 @@ internal fun intentBarExpandedWidthDp(containerDp: Int, isLandscape: Boolean): I
     return maxOf(IntentBarCollapsedSizeDp, capped)
 }
 
+/** 胶囊尾钮动作：收起态展开搜索；展开有字清空；展开无字进设置。 */
+internal enum class AppCenterTailAction { ExpandSearch, ClearQuery, OpenSettings }
+
+/**
+ * 尾钮判定（纯函数，横竖屏共用）：展开聚焦且无字时保留齿轮
+ * 进设置（永远收起后展开即聚焦，聚焦变 X 会让设置不可达）；
+ * 有字才变 X 清空，清空后留在输入态。
+ */
+internal fun appCenterTailAction(collapsed: Boolean, query: String): AppCenterTailAction =
+    when {
+        collapsed -> AppCenterTailAction.ExpandSearch
+        query.isNotEmpty() -> AppCenterTailAction.ClearQuery
+        else -> AppCenterTailAction.OpenSettings
+    }
+
 /** 小签文案（纯函数）：目标应用名＋下一步动作，同词不重复拼。 */
 internal fun intentChipLabel(card: SmartCard): String {
     val target = card.targetApp?.label?.trim().orEmpty()
@@ -1053,12 +1068,14 @@ internal fun AppCenterIntentBottomBar(
                         trailingContent = {
                             IconButton(
                                 onClick = {
-                                    if (collapsed) expandAndFocus()
-                                    else if (query.isNotEmpty()) {
-                                        onQueryFieldChange(TextFieldValue(""))
-                                    } else if (intentFocused) {
-                                        focusManager.clearFocus()
-                                    } else onOpenSettings()
+                                    when (appCenterTailAction(collapsed, query)) {
+                                        AppCenterTailAction.ExpandSearch ->
+                                            expandAndFocus()
+                                        AppCenterTailAction.ClearQuery ->
+                                            onQueryFieldChange(TextFieldValue(""))
+                                        AppCenterTailAction.OpenSettings ->
+                                            onOpenSettings()
+                                    }
                                 },
                                 modifier = Modifier.then(
                                         if (collapsed) Modifier
@@ -1076,7 +1093,7 @@ internal fun AppCenterIntentBottomBar(
                                         tint = AILauncherColors.current.Title,
                                         modifier = Modifier.size(22.dp)
                                     )
-                                    intentFocused || query.isNotEmpty() -> Icon(
+                                    query.isNotEmpty() -> Icon(
                                         Icons.Filled.Close,
                                         contentDescription = "清空",
                                         tint = AILauncherColors.current.Title,

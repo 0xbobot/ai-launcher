@@ -36,6 +36,25 @@ class AppCenterMagTest {
     }
 
     @Test
+    fun tailAction_emptyKeepsSettings_textClears() {
+        // 收起态点图标展开搜索
+        assertEquals(
+            AppCenterTailAction.ExpandSearch,
+            appCenterTailAction(collapsed = true, query = "")
+        )
+        // 展开无字（聚焦与否无关）保留齿轮进设置
+        assertEquals(
+            AppCenterTailAction.OpenSettings,
+            appCenterTailAction(collapsed = false, query = "")
+        )
+        // 有字才变 X 清空
+        assertEquals(
+            AppCenterTailAction.ClearQuery,
+            appCenterTailAction(collapsed = false, query = "飞")
+        )
+    }
+
+    @Test
     fun pageEntrance_wholePageSlideNoCascade() {
         // 整页滑入：起 40dp、终 0，内容全程可见（无逐行级联）
         assertEquals(40f, appCenterPageEntranceOffsetDp(0f))

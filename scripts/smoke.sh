@@ -516,7 +516,7 @@ shot "dark-home"
 # 未进则整段跳过不计 FAIL（与第 9/10/31 段同口径）；夜间模式照常复原。
 if ac_open_d3 set_dump; then
 ac_expand_search set_dump
-# 展开即聚焦、尾钮是清空 X；BACK 收键盘后重拉 dump 再找齿轮
+# 展开即聚焦、无字尾钮保留齿轮；BACK 收键盘后重拉 dump 再找齿轮
 adb shell input keyevent KEYCODE_BACK || true
 sleep 1
 adb shell uiautomator dump /sdcard/set_dump.xml > /dev/null 2>&1 || true
