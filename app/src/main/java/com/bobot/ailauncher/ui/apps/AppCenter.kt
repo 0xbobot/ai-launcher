@@ -52,6 +52,8 @@ import com.bobot.ailauncher.data.CalendarRepository
 import com.bobot.ailauncher.data.SmartCard
 import com.bobot.ailauncher.data.SmartCardAction
 import com.bobot.ailauncher.data.SmartCardKind
+import com.bobot.ailauncher.data.createCalendarReminder
+import com.bobot.ailauncher.ui.settings.isWriteCalendarGranted
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
@@ -1060,6 +1062,22 @@ fun AppCenterContent(
     )
 
 
+    // 高置信意图签（Bob 2026-12-26）：默认只有搜索图标，仅精准
+    // 下一步才向左展开；分钟 tick 让过期签及时消失。未读永不出签。
+    val smartCards by SmartCardRepository.cards.collectAsState()
+    var chipNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            chipNowMs = System.currentTimeMillis()
+            delay(60_000L)
+        }
+    }
+    val intentChip = remember(smartCards, chipNowMs) {
+        highConfidenceIntentChip(
+            smartCards, chipNowMs,
+            reminderReady = isWriteCalendarGranted(context)
+        )
+    }
     // v0.68.70（Bob）：横屏判断改用量实际尺寸（LocalConfiguration 也不可靠）；
     // 声明提前到底部栏滚动判定之前，赋值仍在 Column onSizeChanged。
     var isLandscapeAc by remember { mutableStateOf(false) }
@@ -1422,6 +1440,23 @@ fun AppCenterContent(
     // 的 Box 放进 Column，unweighted 子项先量满全高，weight(1f)
     // 的列表分到 0 高，整列应用不渲染（665-667 真机空白根因）。
     AppCenterIntentBottomBar(
+            chip = intentChip,
+            onChipClick = { chip ->
+                val action = chip.card.action
+                if (action is SmartCardAction.CreateReminder) {
+                    if (createCalendarReminder(context, action)) {
+                        SmartCardRepository.recordMemorySignal(
+                            context, chip.card,
+                            com.bobot.ailauncher.data.MemorySignal.HANDLED
+                        )
+                        SmartCardRepository.markReminderCreated(
+                            context, chip.card
+                        )
+                    }
+                } else {
+                    SmartCardActions.performAction(context, chip.card)
+                }
+            },
             collapsed = intentBarCollapsedEffective,
             snapCollapse = false,
             reduceMotion = reduceMotion,

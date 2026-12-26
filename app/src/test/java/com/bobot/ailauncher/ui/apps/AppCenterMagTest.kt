@@ -339,24 +339,39 @@ class AppCenterMagTest {
     )
 
     @Test
-    fun intentChips_singleConcrete_expiryAndHostActionsFiltered() {
-        val cards = listOf(
-            chipCard("expired", deadlineMs = 500L),
-            chipCard("guide", kind = SmartCardKind.GUIDE,
-                action = SmartCardAction.Connect("calendar")),
-            chipCard("reminder", kind = SmartCardKind.APPOINTMENT,
-                action = SmartCardAction.CreateReminder(
-                    0L, 1L, "体检", null, null, false,
-                    SmartCardAction.Dial("10000"))),
-            chipCard("future", appearFromMs = 9_000L),
-            chipCard("a"), chipCard("b"), chipCard("c"), chipCard("d")
-        )
-        val chips = intentChips(cards, nowMs = 1_000L)
-        assertEquals(listOf("a"), chips.map { (it as IntentChip.Card).card.id })
-        // 无数据整行不出现
-        assertTrue(intentChips(emptyList(), 1_000L).isEmpty())
-        // 过期即消失
-        assertTrue(intentChips(listOf(chipCard("a")), 10_000L).isEmpty())
+    fun highConfidenceChip_onlyPreciseNextSteps() {
+        val bill = chipCard("bill", kind = SmartCardKind.BILL,
+            actionLabel = "去还款")
+        val meeting = chipCard("meet",
+            action = SmartCardAction.CalendarEvent(7L, "https://meet.example"))
+        val noLink = chipCard("nolink",
+            action = SmartCardAction.CalendarEvent(7L, null),
+            actionLabel = "看日程")
+        val reminder = chipCard("rem", kind = SmartCardKind.APPOINTMENT,
+            action = SmartCardAction.CreateReminder(
+                0L, 1L, "体检", null, null, false,
+                SmartCardAction.Dial("10000")),
+            actionLabel = "帮我建提醒")
+        val notif = chipCard("notif", kind = SmartCardKind.NOTIFICATION,
+            actionLabel = "打开看看")
+        // 账单还款/会议可加入出签
+        assertEquals("bill",
+            highConfidenceIntentChip(listOf(bill), 1_000L)?.card?.id)
+        assertEquals("meet",
+            highConfidenceIntentChip(listOf(meeting), 1_000L)?.card?.id)
+        // 无链接看日程、通知空泛、过期/未到窗不出
+        assertEquals(null, highConfidenceIntentChip(listOf(noLink), 1_000L))
+        assertEquals(null, highConfidenceIntentChip(listOf(notif), 1_000L))
+        assertEquals(null, highConfidenceIntentChip(
+            listOf(chipCard("x", kind = SmartCardKind.BILL,
+                actionLabel = "去还款", deadlineMs = 500L)), 1_000L))
+        // 预约建提醒仅已授权可直接建时出
+        assertEquals(null,
+            highConfidenceIntentChip(listOf(reminder), 1_000L))
+        assertEquals("rem", highConfidenceIntentChip(
+            listOf(reminder), 1_000L, reminderReady = true)?.card?.id)
+        // 无卡不出（未读永不补位）
+        assertEquals(null, highConfidenceIntentChip(emptyList(), 1_000L))
     }
 
     @Test
@@ -367,62 +382,6 @@ class AppCenterMagTest {
             "飞书会议",
             intentChipLabel(chipCard("a", actionLabel = "飞书会议"))
         )
-    }
-
-    @Test
-    fun intentChips_noCards_fallbackUnreadAndMeeting() {
-        fun app(pkg: String, label: String) = com.bobot.ailauncher.data.AppInfo(
-            pkg, label, android.graphics.drawable.ColorDrawable(0)
-        )
-        val meeting = com.bobot.ailauncher.data.CalEvent(
-            title = "周会", begin = 1_000L + 60_000L, end = 1_000L + 3_600_000L,
-            location = "", allDay = false, eventId = 7L
-        )
-        val chips = intentChips(
-            emptyList(), nowMs = 1_000L,
-            unreadApps = listOf(app("a", "飞书"), app("b", "微信"), app("c", "抖音")),
-            nextMeeting = meeting,
-            unreadCounts = mapOf("a" to 24, "b" to 3)
-        )
-        // 改版只留一个具体小签：未读最多应用带真实条数
-        assertEquals(1, chips.size)
-        assertEquals("飞书 24 条未读 · 去看", chips[0].label)
-        // 无未读时下一场会单签
-        val meetingOnly = intentChips(
-            emptyList(), nowMs = 1_000L, nextMeeting = meeting
-        )
-        assertEquals(1, meetingOnly.size)
-        assertTrue(meetingOnly[0] is IntentChip.Meeting)
-        assertTrue(meetingOnly[0].label.endsWith("看日程"))
-        // 空泛「打开看看」卡不出签，落到未读具体签
-        val generic = intentChips(
-            listOf(chipCard("g", actionLabel = "打开看看")),
-            nowMs = 1_000L,
-            unreadApps = listOf(app("a", "飞书")),
-            unreadCounts = mapOf("a" to 24)
-        )
-        assertEquals("飞书 24 条未读 · 去看", generic[0].label)
-        // 有智能卡时不补位
-        val withCard = intentChips(
-            listOf(chipCard("a")), nowMs = 1_000L,
-            unreadApps = listOf(app("a", "飞书")), nextMeeting = meeting
-        )
-        assertEquals(1, withCard.size)
-        assertTrue(withCard[0] is IntentChip.Card)
-        // 真没事整行不出现
-        assertTrue(intentChips(emptyList(), 1_000L).isEmpty())
-    }
-
-    @Test
-    fun nextIntentMeeting_windowAndFilters() {
-        fun ev(begin: Long, end: Long, allDay: Boolean = false, title: String = "会") =
-            com.bobot.ailauncher.data.CalEvent(title, begin, end, "", allDay = allDay)
-        val now = 1_000_000L
-        // 3 小时外不出、已结束不出、全天不出、进行中出
-        assertEquals(null, nextIntentMeeting(listOf(ev(now + 4 * 3600_000L, now + 5 * 3600_000L)), now))
-        assertEquals(null, nextIntentMeeting(listOf(ev(now - 7200_000L, now - 3600_000L)), now))
-        assertEquals(null, nextIntentMeeting(listOf(ev(now + 60_000L, now + 3600_000L, allDay = true)), now))
-        assertTrue(nextIntentMeeting(listOf(ev(now - 60_000L, now + 3600_000L)), now) != null)
     }
 
     @Test

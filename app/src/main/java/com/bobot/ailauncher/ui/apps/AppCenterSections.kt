@@ -759,71 +759,39 @@ internal fun firstPeekPkgs(
  * （连接要宿主披露）、建提醒（要授权宿主执行）点签直达不了，
  * 不出签免死点；其余走 SmartCardActions.performAction 直达。
  */
-/** 意图小签模型：智能卡下一步优先；无卡时补真实未读与下一场会。 */
+/** 意图签模型：只有高置信智能卡下一步（Bob 2026-12-26）。 */
 internal sealed interface IntentChip {
     val label: String
     data class Card(val card: SmartCard) : IntentChip {
         override val label: String get() = intentChipLabel(card)
     }
-    data class Unread(val app: AppInfo, val count: Int = 0) : IntentChip {
-        override val label: String
-            get() = if (count > 0) "${app.label} $count 条未读 · 去看"
-            else "${app.label} · 看未读"
-    }
-    data class Meeting(val event: CalEvent, val meetingUrl: String?) : IntentChip {
-        override val label: String
-            get() = "${intentChipClock(event.begin)} · " +
-                if (meetingUrl != null) "加入会议" else "看日程"
-    }
-}
-
-/** 小签时刻文案（纯函数）：本地时区 HH:mm。 */
-internal fun intentChipClock(ms: Long): String {
-    val cal = java.util.Calendar.getInstance().apply { timeInMillis = ms }
-    return "%02d:%02d".format(
-        cal.get(java.util.Calendar.HOUR_OF_DAY),
-        cal.get(java.util.Calendar.MINUTE)
-    )
 }
 
 /**
- * 下一场会（纯函数）：今日未结束、非全天、标题非空、3 小时内开始
- * （含进行中）的第一场；更远的不出签，免得整天挂着不算下一步。
+ * 高置信意图签（Bob 2026-12-26 原则）：默认只有搜索图标；仅非常
+ * 精准、清楚判断用户此刻可能需要的下一步才从图标向左展开——
+ * 账单到期去还款、会议马上开始可加入（有链接）、预约建提醒
+ * （已授权可直接建）。未读类永不出签（太多了、多余），不补位、
+ * 不制造智能；其余卡（通知/引导/看日程/打开看看）一律不出。
  */
-internal fun nextIntentMeeting(events: List<CalEvent>, nowMs: Long): CalEvent? =
-    events.filter {
-        !it.allDay && it.title.isNotBlank() && it.end > it.begin &&
-            it.end > nowMs && it.begin - nowMs <= 3 * 60 * 60 * 1000L
-    }.minByOrNull { it.begin }
-
-internal fun intentChips(
+internal fun highConfidenceIntentChip(
     cards: List<SmartCard>,
     nowMs: Long,
-    unreadApps: List<AppInfo> = emptyList(),
-    nextMeeting: CalEvent? = null,
-    unreadCounts: Map<String, Int> = emptyMap(),
-): List<IntentChip> {
-    // 改版（2026-12-25）：底部只留一个具体小签。优先级：动作具体的
-    // 智能卡（去还款/加入会议等）＞未读最多应用（带真实条数）＞下一
-    // 场会；「打开看看」这类空泛动作不出签（截图两签并排且空泛，
-    // 与未读区重复），真没事整行不出现，不编造。
-    val cardChip = cards.firstOrNull { card ->
-        card.appearFromMs <= nowMs && nowMs < card.deadlineMs &&
-            card.kind != SmartCardKind.GUIDE &&
-            card.action !is SmartCardAction.Connect &&
-            card.action !is SmartCardAction.CreateReminder &&
-            !card.hideActionButton &&
-            card.actionLabel.trim() != "打开看看"
-    }?.let { IntentChip.Card(it) }
-    if (cardChip != null) return listOf(cardChip)
-    unreadApps.firstOrNull()?.let { app ->
-        return listOf(IntentChip.Unread(app, unreadCounts[app.packageName] ?: 0))
+    reminderReady: Boolean = false,
+): IntentChip.Card? = cards.firstOrNull { card ->
+    if (card.appearFromMs > nowMs || nowMs >= card.deadlineMs ||
+        card.hideActionButton
+    ) return@firstOrNull false
+    when (card.kind) {
+        SmartCardKind.BILL -> card.actionLabel.contains("还款")
+        SmartCardKind.CALENDAR ->
+            (card.action as? SmartCardAction.CalendarEvent)
+                ?.meetingUrl != null
+        SmartCardKind.APPOINTMENT -> reminderReady &&
+            card.action is SmartCardAction.CreateReminder
+        else -> false
     }
-    nextMeeting?.let {
-        return listOf(IntentChip.Meeting(it, extractMeetingUrl(it)))
-    }
-    return emptyList()
-}
+}?.let { IntentChip.Card(it) }
 
 /** 未读限行（改版）：默认三行，余下折叠一行可展开。 */
 internal const val UnreadVisibleRowLimit = 3
@@ -928,6 +896,8 @@ internal fun appCenterBottomBarPaddingDp(
  */
 @Composable
 internal fun AppCenterIntentBottomBar(
+    chip: IntentChip.Card? = null,
+    onChipClick: (IntentChip.Card) -> Unit = {},
     collapsed: Boolean,
     snapCollapse: Boolean,
     reduceMotion: Boolean,
@@ -975,10 +945,51 @@ internal fun AppCenterIntentBottomBar(
                 .width(expandedWidth)
                 .align(Alignment.BottomCenter)
         ) {
+            // 高置信意图签从图标向左展开（Bob 2026-12-26）：仅收起态
+            // 且有高置信下一步时出现，签在图标左侧；展开搜索即让位。
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .height(IntentBarCollapsedSizeDp.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+            if (collapsed && chip != null) {
+                Box(
+                    modifier = Modifier
+                        .height(IntentChipTouchHeightDp.dp)
+                        .clickable { onChipClick(chip) }
+                        .padding(end = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(IntentChipHeightDp.dp)
+                            .shadow(2.dp, RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(50))
+                            .background(AILauncherColors.current.AccentSoft)
+                            .border(
+                                1.dp,
+                                AILauncherColors.current.Accent
+                                    .copy(alpha = 0.35f),
+                                RoundedCornerShape(50)
+                            )
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = chip.label,
+                            fontSize = 12.5.sp, // lint-ok 设计图 12.5sp 介于 Caption/Footnote 两档之间
+                            color = AILauncherColors.current.Accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
             // 胶囊向齿轮位收缩：外框宽渐缩、右端锚定，内框保持展开宽
             // 左侧被裁，齿轮位置几乎不动；过半齿轮 morph 成搜索钮。
             Box(
-                modifier = Modifier.fillMaxWidth().height(IntentBarCollapsedSizeDp.dp)
+                modifier = Modifier.height(IntentBarCollapsedSizeDp.dp)
             ) {
                 val capsuleWidth = expandedWidth +
                     (IntentBarCollapsedSizeDp.dp - expandedWidth) * progress
