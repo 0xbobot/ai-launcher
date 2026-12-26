@@ -1169,9 +1169,10 @@ fun AppCenterContent(
     // 不靠焦点回调；再加 BackHandler 兜底：键盘已收、顶栏还在
     // 时返回先回按钮态，不退页（MainScreen 的返回在它之后）。
     val latestSearchOpen by rememberUpdatedState(intentSearchOpen)
+    val imeInsets = WindowInsets.ime
     LaunchedEffect(Unit) {
         var prevIme = false
-        snapshotFlow { WindowInsets.ime.getBottom(density) > 0 }
+        snapshotFlow { imeInsets.getBottom(density) > 0 }
             .collect { visible ->
                 if (prevIme && !visible && latestSearchOpen) {
                     intentSearchOpen = false
