@@ -139,12 +139,22 @@ def main():
             # 在屏 + 与胶囊不相交（rail 跟随容器高度后不应再顶进顶栏区）；
             # 行高/触控区/气泡位置无 dump 锚点，仍由 JVM 单测 + 真机验收覆盖
             rail = by_rid(r, "appcenter_rail")
+            # 输入态 B（Bob 2026-12-26）：展开态是整幅键盘顶栏，
+            # rail 止于顶栏上方自然收尾（顶栏在上层盖住 rail 底段），
+            # 胶囊×rail 几何相交是设计形态，不再判重叠；收起/旧胶囊
+            # 形态（宽 < 屏宽八成）仍须不压字母。
+            pairs = [("capsule", "settings-gear")]
+            cap_box = by_rid(r, "intent_capsule")
+            if cap_box and (cap_box[0][2] - cap_box[0][0]) > W * 0.8:
+                print("LAYOUT INFO appcenter: keyboard top bar form, "
+                      "capsule x rail overlap by design, skipped")
+            else:
+                pairs.append(("capsule", "rail"))
             check_state(r, "appcenter",
                         {"capsule": cap[0] if cap else None,
                          "settings-gear": gear[0] if gear else None,
                          "rail": rail[0] if rail else None},
-                        [("capsule", "settings-gear"),
-                         ("capsule", "rail")], W, H)
+                        pairs, W, H)
 
     p = os.path.join(d, "layout_settings.xml")
     if os.path.exists(p):
