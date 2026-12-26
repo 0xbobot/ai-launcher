@@ -7,6 +7,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +55,9 @@ import androidx.compose.ui.semantics.semantics
 import com.bobot.ailauncher.data.AI_MAPPING_IN
 import com.bobot.ailauncher.data.AI_MAPPING_OUT
 import com.bobot.ailauncher.data.AppInfo
+import com.bobot.ailauncher.data.AppVerb
+import com.bobot.ailauncher.data.VerbCategories
+import com.bobot.ailauncher.data.verbForApp
 import com.bobot.ailauncher.data.CustomCategories
 import com.bobot.ailauncher.data.AiAssistPackages
 import com.bobot.ailauncher.data.isAiApp
@@ -174,6 +183,7 @@ fun AppPopupMenu(
         // 「卸载」并排，左灯泡、右红色卸载，中间细分隔线，
         // 两半等宽可点；与应用中心内联菜单共用同一组件。
         val inAiPage = rememberIsAiApp(app.packageName)
+        VerbAssignRow(app = app, onDismiss = onDismiss)
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 16.dp),
             color = AILauncherColors.current.Divider
@@ -250,6 +260,7 @@ fun AppShortcutInline(
         // 底部一行（Bob 2026-12-16 提议）：与程序坞长按菜单共用
         // 同一组件——「AI 应用」标记与「卸载」并排两半等宽。
         val inAiPage = rememberIsAiApp(app.packageName)
+        VerbAssignRow(app = app, onDismiss = onDismiss)
         androidx.compose.material3.HorizontalDivider(
             modifier = Modifier.padding(horizontal = 24.dp),
             color = AILauncherColors.current.Divider
@@ -260,6 +271,92 @@ fun AppShortcutInline(
             onDismiss = onDismiss
         )
         Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+
+/**
+ * 动词归类修正（Bob 2026-12-26 A）：长按菜单原地选词，
+ * 当前归类金底，选「只进全部」不再硬塞；改一次记住。
+ * 横滑一排小圆签与应用中心圆签同形，左缘与菜单内容 16dp 对齐。
+ */
+@Composable
+internal fun VerbAssignRow(app: AppInfo, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val tick by VerbCategories.tick.collectAsState()
+    val current = remember(app.packageName, tick) {
+        verbForApp(app.packageName, app.label.toString(), VerbCategories.getOverrides(context))
+    }
+    Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
+        Text(
+            text = "归到哪一类？",
+            fontSize = AILauncherType.Footnote.fontSize,
+            color = AILauncherColors.current.Hint,
+            maxLines = 1
+        )
+        Row(
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppVerb.entries.forEach { verb ->
+                val selected = current == verb
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) AILauncherColors.current.Accent
+                            else AILauncherColors.current.Card
+                        )
+                        .border(
+                            1.dp,
+                            if (selected) AILauncherColors.current.Accent
+                            else AILauncherColors.current.Divider,
+                            CircleShape
+                        )
+                        .semantics { contentDescription = "归到「${verb.label}」" }
+                        .clickable {
+                            VerbCategories.setOverride(context, app.packageName, verb)
+                            IslandToasts.show("记住了，「${app.label}」归到「${verb.label}」")
+                            onDismiss()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = verb.label,
+                        fontSize = AILauncherType.Callout.fontSize,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) Color.White else AILauncherColors.current.Title,
+                        maxLines = 1
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(AILauncherColors.current.Card)
+                    .border(1.dp, AILauncherColors.current.Divider, RoundedCornerShape(50))
+                    .semantics { contentDescription = "只进全部应用" }
+                    .clickable {
+                        VerbCategories.setOverride(context, app.packageName, null)
+                        IslandToasts.show("记住了，「${app.label}」只进全部")
+                        onDismiss()
+                    }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "只进全部",
+                    fontSize = AILauncherType.Callout.fontSize,
+                    color = AILauncherColors.current.Title,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 

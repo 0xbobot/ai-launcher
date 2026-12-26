@@ -99,6 +99,10 @@ import androidx.compose.ui.unit.dp
 import com.bobot.ailauncher.data.ActionUsageTracker
 import com.bobot.ailauncher.data.AppCatalog
 import com.bobot.ailauncher.data.AppInfo
+import com.bobot.ailauncher.data.AppVerb
+import com.bobot.ailauncher.data.VerbCategories
+import com.bobot.ailauncher.data.verbForApp
+import com.bobot.ailauncher.data.verbUnreadCounts
 import com.bobot.ailauncher.data.AppSearchIndex
 import com.bobot.ailauncher.data.CapabilityRegistry
 import com.bobot.ailauncher.ui.home.clearIntentFocusOnOutsideTap
@@ -289,6 +293,33 @@ fun AppCenterContent(
     // Dock 分区占位：行(N) + 间距(1)；为空时不显示
     // v0.41.32（Bob）：幽灵 ★ 与第一行同行，不再单独占一行
     val dockSectionSize = if (dockApps.isNotEmpty()) dockApps.size + 1 else 0
+
+    // 动词圆签（Bob 2026-12-26 A）：归类覆盖 tick 驱动重算，
+    // 空词隐藏，未读只计主归类；筛选态目录未读在前、其余字母序。
+    var selectedVerb by remember { mutableStateOf<AppVerb?>(null) }
+    val verbTick by VerbCategories.tick.collectAsState()
+    val verbByPackage = remember(azApps, verbTick) {
+        val overrides = VerbCategories.getOverrides(context)
+        azApps.associate { it.packageName to verbForApp(it.packageName, it.label.toString(), overrides) }
+    }
+    val presentVerbs = remember(verbByPackage) {
+        AppVerb.entries.filter { verb -> verbByPackage.values.any { it == verb } }
+    }
+    val verbUnread = remember(badgeCounts, verbByPackage) {
+        verbUnreadCounts(badgeCounts, verbByPackage)
+    }
+    val verbApps = remember(azApps, verbByPackage, selectedVerb, badgeCounts) {
+        val verb = selectedVerb ?: return@remember emptyList()
+        azApps.filter { verbByPackage[it.packageName] == verb }
+            .sortedWith(
+                compareByDescending<AppInfo> { badgeCounts[it.packageName] ?: 0 }
+                    .thenBy { it.label.toString() }
+            )
+    }
+    // 选中词因改归类变空时自动回全部，不留空筛选。
+    LaunchedEffect(presentVerbs, selectedVerb) {
+        if (selectedVerb != null && selectedVerb !in presentVerbs) selectedVerb = null
+    }
 
     // 未读组打磨（Bob 2026-11-08 08:02 反馈①）：
     // - 每包最新一条在用通知（完整列表，不截 20 条），供预览行 + 左滑启用判定；
@@ -1196,24 +1227,40 @@ fun AppCenterContent(
             )
         }
 
+        if (!isLandscapeAc && !searching) {
+            AppCenterVerbChipsRow(
+                presentVerbs = presentVerbs,
+                unreadCounts = verbUnread,
+                selected = selectedVerb,
+                onSelect = { selectedVerb = it }
+            )
+        }
         // v0.68.62（Bob）：横屏双栏——左索引右网格，竖屏用原单列
         if (isLandscapeAc) {
             AppCenterLandscape(
-                azGroups = azGroups,
+                azGroups = if (selectedVerb == null) azGroups else
+                    groupAppsByLetter(verbApps) { app ->
+                        groupKey(app.label) { c -> pinyinInitialWithDict(context, c) }
+                    },
+                verbPresent = presentVerbs,
+                verbUnreadCounts = verbUnread,
+                selectedVerb = selectedVerb,
+                onSelectVerb = { selectedVerb = it },
                 letters = letters,
                 totalCount = displayResults?.size ?: azApps.size,
-                favApps = dockApps,
+                favApps = if (selectedVerb == null) dockApps else emptyList(),
                 hiddenApps = hiddenApps,
                 hiddenUnlocked = hiddenUnlocked,
                 // 折叠组（419/421）：状态由调用点传入（横屏不另起一套）；
                 // foldMembers 已含压制与 N>0 门，横屏直接用。
-                foldApps = foldMembers,
+                foldApps = if (selectedVerb == null) foldMembers else emptyList(),
                 // 未读组：状态由调用点传入（横屏不另起一套）；unreadApps
                 // 已按未读数排好序、含 N>0 门，横屏直接用。
                 // 横屏图标网格（Bob 2026-11-22 定稿）：预览文案 / 显示名 /
                 // 左滑清理 / 右滑关通知在格子里不用，签名已去掉，竖屏仍用
                 // 调用点算好的同一份（见竖屏 AppCenterContent 调用点）。
-                unreadApps = unreadApps,
+                unreadApps = if (selectedVerb == null) unreadApps else
+                    unreadApps.filter { verbByPackage[it.packageName] == selectedVerb },
                 activeNotifPkgs = activeNotifPkgs,
                 foldExpanded = foldExpandedState,
                 onToggleFold = {
@@ -1324,6 +1371,20 @@ fun AppCenterContent(
                         onRetryClick = ::onRetryClick,
                         actions = rowActions
                     )
+                } else if (selectedVerb != null) {
+                AppCenterVerbSection(
+                    verb = selectedVerb!!,
+                    apps = verbApps,
+                    unread = verbUnread[selectedVerb] ?: 0,
+                    unreadPreviews = unreadPreviews,
+                    unreadDisplayNames = unreadDisplayNames,
+                    activeNotifPkgs = activeNotifPkgs,
+                    onClearUnreadNotifications = onClearUnreadNotifications,
+                    onDisableAppNotifications = onDisableUnreadNotifications,
+                    onClearFilter = { selectedVerb = null },
+                    actions = rowActions
+                )
+                item { Spacer(modifier = Modifier.height(16.dp)) }
                 } else {
                 AppCenterDockSection(
                     dockApps = dockApps,

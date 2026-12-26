@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
@@ -338,6 +339,7 @@ fun IntentCapsuleField(
                 tint = AILauncherColors.current.Hint,
                 modifier = Modifier
                     .size(20.dp)
+                    .offset(x = 1.5.dp, y = 1.5.dp) // 放大镜光学居中
                     .semantics { invisibleToUser() }
             )
             Spacer(modifier = Modifier.width(10.dp))

@@ -29,21 +29,21 @@ object AILauncherColors {
      * 全部读点走 [current]；颜色值与原 getter 逐一对应的字面值，零变化。
      */
     class Palette(val isDark: Boolean) {
-        val Background: Color = if (isDark) Color(0xFF1A1815) else Color(0xFFF4F2EE)
-        val Card: Color = if (isDark) Color(0xFF2A2723) else Color(0xFFFFFFFF)
-        val Title: Color = if (isDark) Color(0xFFF4F2EE) else Color(0xFF1F1D1A)
-        val Body: Color = if (isDark) Color(0xFFB8B2A8) else Color(0xFF5C5852)
+        val Background: Color = if (isDark) Color(0xFF1E1912) else Color(0xFFF6EEDB) // A1 暖金杂志纸
+        val Card: Color = if (isDark) Color(0xFF2C251B) else Color(0xFFFFF9EC)
+        val Title: Color = if (isDark) Color(0xFFF6EEDB) else Color(0xFF2A2118) // A1 暖墨
+        val Body: Color = if (isDark) Color(0xFFC9BBA3) else Color(0xFF6B5B45)
         // 应用中心升级：浅色 Hint 加深（暖白底上对比度约 2.2:1 → 约 3.2:1），
         // 12sp 辅助文案可读；深色沿旧
-        val Hint: Color = if (isDark) Color(0xFF6B6560) else Color(0xFF8A8378)
-        val Accent: Color = Color(0xFFC9A227)      // sparkle 金（深浅通用）
-        val AccentSoft: Color = if (isDark) Color(0xFF3A3226) else Color(0xFFF6ECD4)
+        val Hint: Color = if (isDark) Color(0xFF8A7A63) else Color(0xFF97835F)
+        val Accent: Color = if (isDark) Color(0xFFD9A441) else Color(0xFFB07D24) // A1 金，深色提一档
+        val AccentSoft: Color = if (isDark) Color(0xFF3D3120) else Color(0xFFF3E3BC)
         // 深金字（rail 聚焦气泡 AccentSoft 实心底上，2026-12-24）：
         // 浅底用深金保证对比，深色底 AccentSoft 偏暗、字回 Accent 本色
-        val AccentDeep: Color = if (isDark) Color(0xFFC9A227) else Color(0xFF8A6D10)
+        val AccentDeep: Color = if (isDark) Color(0xFFD9A441) else Color(0xFF8F651C)
         val Success: Color = Color(0xFF4C9A52)     // 成功绿（深浅通用）
-        val Alert: Color = Color(0xFFE5484D)       // 未读角标红（深浅通用）
-        val Divider: Color = if (isDark) Color(0xFF3A362F) else Color(0xFFE8E2D9)
+        val Alert: Color = Color(0xFFA93424)       // A1 砖红，未读只出数字不回角标感
+        val Divider: Color = if (isDark) Color(0xFF453A2A) else Color(0xFFE3D3AC)
 
         // ---- 玻璃拟态（v0.11）：半透明底色 + 系统壁纸透出；API 31+ 叠加 Window 真实背景模糊 ----
         val GlassCard: Color = if (isDark) Color(0x8C1A1815) else Color(0x8CFFFFFF)

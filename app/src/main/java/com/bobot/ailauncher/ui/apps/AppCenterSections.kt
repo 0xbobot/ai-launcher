@@ -43,6 +43,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -61,6 +62,7 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -90,6 +92,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -114,6 +117,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.bobot.ailauncher.data.AppCatalog
 import com.bobot.ailauncher.data.AppInfo
+import com.bobot.ailauncher.data.AppVerb
 import com.bobot.ailauncher.data.CalEvent
 import com.bobot.ailauncher.data.extractMeetingUrl
 import com.bobot.ailauncher.data.AppUsageTracker
@@ -261,6 +265,132 @@ internal fun AppCenterGroupHeader(
         }
     }
 }
+
+
+/**
+ * 动词圆签排（Bob 2026-12-26 选 A 圆签横滑，注意内容对齐）：
+ * 首签「全」＋八词空词隐藏，42dp 圆签在 48dp 触控框内居中，
+ * 选中墨底，未读砖红角标挂签右上（只计主归类，调用点算好）。
+ * 对齐：首签左缘与应用图标左缘同轴（52dp）、标题/提示同轴、
+ * 计数右缘让 rail（56dp）；横滑右缘渐隐示意可滑，竖屏露五词半。
+ */
+internal const val VerbChipSizeDp = 42
+internal const val VerbChipTouchDp = 48
+internal const val VerbChipGapDp = 8
+
+@Composable
+internal fun AppCenterVerbChipsRow(
+    presentVerbs: List<AppVerb>,
+    unreadCounts: Map<AppVerb, Int>,
+    selected: AppVerb?,
+    onSelect: (AppVerb?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (presentVerbs.isEmpty()) return
+    Box(modifier = modifier.fillMaxWidth()) {
+        LazyRow(
+            contentPadding = PaddingValues(
+                start = AppCenterIconAxisDp.dp,
+                end = AppCenterRowEndDp.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(VerbChipGapDp.dp),
+            modifier = Modifier.fillMaxWidth().testTag("appcenter_verb_chips")
+        ) {
+            item(key = "verb:all") {
+                VerbChip(
+                    label = "全",
+                    selected = selected == null,
+                    unread = 0,
+                    onClick = { onSelect(null) }
+                )
+            }
+            items(presentVerbs, key = { "verb:${it.id}" }) { verb ->
+                VerbChip(
+                    label = verb.label,
+                    selected = selected == verb,
+                    unread = unreadCounts[verb] ?: 0,
+                    onClick = { onSelect(if (selected == verb) null else verb) }
+                )
+            }
+        }
+        // 右缘渐隐：示意横滑（行·买·学滑出），不盖 rail 本体
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(40.dp)
+                .height(VerbChipTouchDp.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color.Transparent, AILauncherColors.current.Background.copy(alpha = 0.85f))
+                    )
+                )
+        )
+    }
+}
+
+@Composable
+private fun VerbChip(label: String, selected: Boolean, unread: Int, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(VerbChipTouchDp.dp)
+            .semantics { contentDescription = if (label == "全") "全部应用" else "只看「$label」" }
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(VerbChipSizeDp.dp)
+                .clip(CircleShape)
+                .background(
+                    if (selected) AILauncherColors.current.Title
+                    else AILauncherColors.current.Card
+                )
+                .border(
+                    1.dp,
+                    if (selected) AILauncherColors.current.Title
+                    else AILauncherColors.current.Divider,
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                fontSize = AILauncherType.Body.fontSize,
+                lineHeight = AILauncherType.Body.lineHeight,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) AILauncherColors.current.Background
+                    else AILauncherColors.current.Title,
+                maxLines = 1
+            )
+        }
+        if (unread > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-2).dp, y = 2.dp)
+                    .height(16.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(AILauncherColors.current.Alert)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (unread > 99) "99+" else unread.toString(),
+                    fontSize = AILauncherType.Caption.fontSize,
+                    lineHeight = AILauncherType.Caption.lineHeight,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** 筛选标题行文案（纯函数）：「聊 · 3 个应用 · 7 条未读」，无未读不报未读。 */
+internal fun verbFilterTitle(verb: AppVerb, appCount: Int, unread: Int): String =
+    if (unread > 0) "${verb.label} · $appCount 个应用 · $unread 条未读"
+    else "${verb.label} · $appCount 个应用"
 
 /**
  * 旧逐行入场级联已砍（A 分区托盘）：入场改整页滑入（调用点
@@ -1207,7 +1337,8 @@ internal fun AppCenterIntentBottomBar(
                                         Icons.Filled.Search,
                                         contentDescription = "搜索",
                                         tint = AILauncherColors.current.Title,
-                                        modifier = Modifier.size(22.dp)
+                                        // 放大镜光学居中：圆心偏左上，整图右下移 1.5dp
+                                        modifier = Modifier.size(22.dp).offset(x = 1.5.dp, y = 1.5.dp)
                                     )
                                     else -> Icon(
                                         Icons.Filled.Close,
@@ -1829,6 +1960,158 @@ fun LazyListScope.AppCenterLetterGroupsSection(
             }
         }
 
+    }
+}
+
+
+/**
+ * 动词筛选段（Bob 2026-12-26 A）：标题行报数带 × 回全部，
+ * 未读在前带预览与右侧计数、其余按字母序（调用点排好），
+ * 底部一行长按改归类提示。对齐同圆签排：标题/提示左缘 52dp
+ * 与图标左缘同轴，× 与未读计数右缘让 rail 56dp 同轴。
+ */
+fun LazyListScope.AppCenterVerbSection(
+    verb: AppVerb,
+    apps: List<AppInfo>,
+    unread: Int,
+    unreadPreviews: Map<String, String>,
+    unreadDisplayNames: Map<String, String>,
+    activeNotifPkgs: Set<String>,
+    onClearUnreadNotifications: (String) -> Unit,
+    onDisableAppNotifications: (String) -> Unit,
+    onClearFilter: () -> Unit,
+    actions: AppCenterRowActions,
+) {
+    item(key = "verb:title") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .padding(start = AppCenterIconAxisDp.dp, end = AppCenterRowEndDp.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = verbFilterTitle(verb, apps.size, unread),
+                fontSize = AILauncherType.BodyLarge.fontSize,
+                lineHeight = AILauncherType.BodyLarge.lineHeight,
+                fontWeight = FontWeight.SemiBold,
+                color = AILauncherColors.current.Title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(AILauncherColors.current.Card)
+                    .border(1.dp, AILauncherColors.current.Divider, CircleShape)
+                    .semantics { contentDescription = "看全部应用" }
+                    .clickable { onClearFilter() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = null,
+                    tint = AILauncherColors.current.Title,
+                    modifier = Modifier.size(16.dp).semantics { invisibleToUser() }
+                )
+            }
+        }
+    }
+    itemsIndexed(apps, key = { _, app -> "v:${app.packageName}" }) { _, app ->
+        val isUnread = app.packageName in unreadDisplayNames
+        Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
+            val isPopupExpandedX = actions.popupApp?.packageName == app.packageName
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        if (isPopupExpandedX) AILauncherColors.current.Card
+                        else Color.Transparent
+                    )
+            ) {
+                AppRow(
+                    app = app,
+                    onLaunch = {
+                        if (isUnread) {
+                            val opened = actions.onOpenUnreadApp(app)
+                            if (opened && app.packageName in activeNotifPkgs) {
+                                actions.onUnreadRowOpened(app)
+                            }
+                            opened
+                        } else actions.onLaunchApp(app)
+                    },
+                    compact = true,
+                    displayLabel = if (isUnread) unreadDisplayNames[app.packageName] else null,
+                    preview = if (isUnread) unreadPreviews[app.packageName]
+                        ?.let { unreadPreviewShortSentence(it) } else null,
+                    badgeAsTextCount = isUnread,
+                    showPinnedMark = isUnread,
+                    swipeActionsEnabled = !isUnread,
+                    onLongClick = {
+                        actions.hapticView.confirmHaptic()
+                        actions.onPopupAppChange(app)
+                    },
+                    showInfoIcon = isPopupExpandedX,
+                    onInfoClick = {
+                        openAppDetailsPage(actions.context, app.packageName)
+                        actions.onPopupAppChange(null)
+                    },
+                    onHide = actions.onHideApp,
+                    showActionPeek = actions.peekPkgs.contains(app.packageName),
+                    actionsVisible = actions.expandedActionsPkg == app.packageName,
+                    onActionsVisibleChange = { expanded ->
+                        actions.onExpandedActionsChange(
+                            if (expanded) app.packageName
+                            else if (actions.expandedActionsPkg == app.packageName) null
+                            else actions.expandedActionsPkg
+                        )
+                    }
+                )
+                AnimatedVisibility(
+                    visible = isPopupExpandedX,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    AppShortcutInline(
+                        app = app,
+                        onDismiss = { actions.onPopupAppChange(null) }
+                    )
+                }
+            }
+        }
+    }
+    item(key = "verb:hint") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = AppCenterIconAxisDp.dp,
+                    end = AppCenterRowEndDp.dp,
+                    top = 16.dp
+                )
+        ) {
+            HorizontalDivider(color = AILauncherColors.current.Divider)
+            Text(
+                text = "归类不对？长按应用改归类，改一次记住。",
+                fontSize = AILauncherType.Footnote.fontSize,
+                lineHeight = AILauncherType.Footnote.lineHeight,
+                color = AILauncherColors.current.Hint,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+            Text(
+                text = "看全部应用 ›",
+                fontSize = AILauncherType.Footnote.fontSize,
+                lineHeight = AILauncherType.Footnote.lineHeight,
+                color = AILauncherColors.current.AccentDeep,
+                modifier = Modifier
+                    .clickable { onClearFilter() }
+                    .padding(top = 8.dp, bottom = 8.dp)
+            )
+        }
     }
 }
 

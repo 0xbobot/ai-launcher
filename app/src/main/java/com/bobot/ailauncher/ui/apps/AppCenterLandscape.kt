@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.bobot.ailauncher.data.AppCatalog
 import com.bobot.ailauncher.data.AppInfo
+import com.bobot.ailauncher.data.AppVerb
 import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.ui.components.AppBadge
 import com.bobot.ailauncher.ui.components.AppIconImage
@@ -186,6 +187,11 @@ fun AppCenterLandscape(
     homeLetter: Char? = null,
     // F 意图胶囊沉底：底部意图栏占高，网格底部留白防末行被盖
     bottomContentPaddingDp: Int = 96,
+    // 动词圆签（Bob 2026-12-26 A，横屏同口径八词全露不横滑）
+    verbPresent: List<AppVerb> = emptyList(),
+    verbUnreadCounts: Map<AppVerb, Int> = emptyMap(),
+    selectedVerb: AppVerb? = null,
+    onSelectVerb: (AppVerb?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -431,6 +437,14 @@ fun AppCenterLandscape(
                             )
                         }
                 )
+                }
+                if (searchResults == null) {
+                    AppCenterVerbChipsRow(
+                        presentVerbs = verbPresent,
+                        unreadCounts = verbUnreadCounts,
+                        selected = selectedVerb,
+                        onSelect = onSelectVerb
+                    )
                 }
                 // 网格区（浮层搜索的宿主）：结果网格与普通网格同处一个 Box，
                 // 浮层搜索栏叠在两者上方（后画＝在上），网格本身不动。
@@ -1298,7 +1312,11 @@ private fun LandscapeFabButton(
                 imageVector = icon,
                 contentDescription = description,
                 tint = AILauncherColors.current.Title,
-                modifier = Modifier.size(20.dp)
+                // 放大镜光学居中（搜索钮）；齿轮同移无感，保持一处口径
+                modifier = Modifier.size(20.dp).offset(
+                    x = if (description == "搜索") 1.5.dp else 0.dp,
+                    y = if (description == "搜索") 1.5.dp else 0.dp
+                )
             )
         }
     }

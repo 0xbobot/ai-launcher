@@ -41,11 +41,11 @@ fun pageTextureGradientColors(isDark: Boolean, bottomLift: Boolean): Pair<Color,
     // 深色按原型值（顶 #211E1A → 底 #0A0A0B，平均亮度与原 Background #1A1815 相当）；
     // 浅色同一结构换浅暖灰系（顶略暖亮 → 底主题暖灰，平均 ≈ 原 #F4F2EE，卡片/文字对比度不动）。
     // 浅色加深：底 #ECE7DC → #E2D8C4（两端拉开，暖灰更显；最深底上主文字对比度仍 >10:1）。
-    val gradientTop = if (isDark) Color(0xFF211E1A) else Color(0xFFF8F5F0)
+    val gradientTop = if (isDark) Color(0xFF2A2118) else Color(0xFFF6EEDB) // A1 纸顶
     // 应用中心 A 杂志排版：底端提亮一档（#E2D8C4→#EAE1D0），壁纸透出时少脏灰；
     // 设置页不传 bottomLift，底色一字不动。alpha 0.8 机制不动。
-    val gradientBottom = if (isDark) Color(0xFF0A0A0B)
-        else if (bottomLift) Color(0xFFEAE1D0) else Color(0xFFE2D8C4)
+    val gradientBottom = if (isDark) Color(0xFF171208)
+        else if (bottomLift) Color(0xFFE2D0AA) else Color(0xFFE9DCC0) // A1 纸底压深
     return gradientTop to gradientBottom
 }
 
