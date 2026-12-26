@@ -476,6 +476,16 @@ class AppCenterMagTest {
     }
 
     @Test
+    fun keyboardTopBar_marginApproximatesKeyInset() {
+        // 输入态 B：内框边距按屏宽比例近似键位内缩，夹 8–24
+        assertEquals(10, keyboardTopBarInnerMarginDp(411))
+        assertEquals(22, keyboardTopBarInnerMarginDp(911))
+        assertEquals(8, keyboardTopBarInnerMarginDp(200))
+        assertEquals(24, keyboardTopBarInnerMarginDp(1600))
+        assertEquals(58, KeyboardTopBarHeightDp)
+    }
+
+    @Test
     fun stickyBadge_matchesRailFocus() {
         fun entry(badge: AppCenterStickyBadge, letter: Char? = null) =
             AppCenterStickyTrailEntry(

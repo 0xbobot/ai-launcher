@@ -1524,8 +1524,17 @@ fun AppCenterContent(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .imePadding()
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp)
+                // 输入态 B：展开顶栏底边贴 IME 上沿零间隙，不加导航栏
+                // 与底距（ime inset 已含导航区）；键盘收起时顶栏（有字
+                // 保留）与收起图标都让开手势条，图标另留 12dp 底距。
+                .then(
+                    if (imeVisible) Modifier
+                    else Modifier.navigationBarsPadding()
+                        .padding(
+                            bottom = if (intentBarCollapsedEffective) 12.dp
+                            else 0.dp
+                        )
+                )
     )
     // v0.40.0：长按 bottom sheet 已删除，改用每行自带的真弹窗菜单（AppPopupMenu）
     } // Box（根）

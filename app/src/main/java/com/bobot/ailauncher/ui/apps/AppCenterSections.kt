@@ -977,9 +977,21 @@ internal fun appCenterBottomBarPaddingDp(
 ): Int = if (!collapsed && chipsVisible && chipCount > 0) 128 else 84
 
 /**
- * 底部搜索（Bob 2026-12-26）：永远收成齿轮位 52dp 搜索图标，
- * 无托盘、无小签、无常驻胶囊；点图标胶囊展开聚焦键盘，离开
- * （失焦且无字）收回图标。展开宽居中限宽不压字母，横屏同口径。
+ * 键盘顶栏内框边距（纯函数，dp）：按屏宽比例近似键位内缩——
+ * 系统不给应用读键盘键位/颜色，无法与 Q/P 键真同轴，只能按
+ * 常见键盘内缩比例（约屏宽 2.5%）近似，夹在 8–24 之间；
+ * 横屏屏宽大边距随之放大。顶栏总高约 58（内框 44＋上下各 7）。
+ */
+internal fun keyboardTopBarInnerMarginDp(containerDp: Int): Int =
+    (containerDp * 0.025f).toInt().coerceIn(8, 24)
+
+internal const val KeyboardTopBarHeightDp = 58
+
+/**
+ * 底部搜索（Bob 2026-12-26）：永远收成齿轮位搜索图标，无托盘、
+ * 无小签、无常驻胶囊；点图标展开为键盘顶栏（输入态 B：整幅
+ * 同材质贴 IME 上沿随升降、内框边距近似键位内缩、无字无 X
+ * 有字弱化小 X），收键盘/失焦且无字收回图标。横屏同口径。
  */
 @Composable
 internal fun AppCenterIntentBottomBar(
@@ -1025,6 +1037,75 @@ internal fun AppCenterIntentBottomBar(
         val expandedWidth = intentBarExpandedWidthDp(
             maxWidth.value.toInt(), isLandscape
         ).dp
+        if (!collapsed) {
+            // 输入态 B 键盘顶栏：整幅同材质、无影，底边贴 IME 上沿
+            // 零间隙（宿主 imePadding 且不加底距），随键盘一起升降；
+            // 底色取键盘常见浅灰/深灰（读不到当前键盘颜色，深色键盘
+            // 时融合感弱一截，对齐口径不变）。字母导航止于顶栏上方。
+            val topBarColor = if (AILauncherColors.current.isDark)
+                Color(0xFF262626) else Color(0xFFE8E8EB)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .graphicsLayer {
+                        // 展开随 progress 升入：从键盘方向上滑 24dp＋淡入，
+                        // 与键盘升起同向，不另闪。
+                        translationY = progress * 24.dp.toPx()
+                        alpha = 1f - progress
+                    }
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                    .background(topBarColor)
+                    .padding(
+                        horizontal = keyboardTopBarInnerMarginDp(
+                            maxWidth.value.toInt()
+                        ).dp,
+                        vertical = 7.dp
+                    )
+            ) {
+                IntentCapsuleField(
+                    value = queryField,
+                    onValueChange = onQueryFieldChange,
+                    onSubmit = onCapsuleSubmit,
+                    showClearButton = false,
+                    showSubmitButton = false,
+                    keywordSubmitCallsOnSubmit = false,
+                    showKeywords = false,
+                    fusedBackground = true,
+                    keyboardTopBar = true,
+                    requestFocusOnMount = wantFocus,
+                    onFocusChanged = { onIntentFocusedChange(it) },
+                    modifier = Modifier.fillMaxWidth()
+                        .onGloballyPositioned {
+                            onIntentBoundsChange(it.boundsInRoot())
+                        },
+                    // 无字不出 X（退出靠收键盘/点外面）；有字弱化小 X
+                    // 清空留在输入态，40dp 触控贴内框右端。
+                    trailingContent = if (query.isEmpty()) null else {
+                        {
+                            IconButton(
+                                onClick = {
+                                    onQueryFieldChange(TextFieldValue(""))
+                                },
+                                modifier = Modifier.size(40.dp)
+                                    .focusProperties { canFocus = false }
+                                    .onGloballyPositioned {
+                                        onMorphButtonBoundsChange(it.boundsInRoot())
+                                    }
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "清空",
+                                    tint = AILauncherColors.current.Hint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+            return@BoxWithConstraints
+        }
         // 永远收起（Bob 2026-12-26）：底部只剩齿轮位搜索图标，
         // 无托盘盒、无小签；点图标胶囊向左展开聚焦，离开收回。
         Box(

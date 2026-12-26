@@ -141,7 +141,11 @@ fun IntentCapsuleField(
     showKeywords: Boolean = true,
     // 应用中心 A 杂志排版：胶囊右端槽位——齿轮 morph 并入胶囊（竖屏横屏同位），
     // 首页不传、胶囊一字不动。槽内按钮自带触控框与 bounds 回传。
-    trailingContent: (@Composable () -> Unit)? = null
+    trailingContent: (@Composable () -> Unit)? = null,
+    // 输入态 B（Bob 2026-12-26 选定）：展开态输入条长成键盘顶栏——
+    // 内框圆角 12、无影无描边、无分隔线、金色光标，像键盘自己的输入框；
+    // 顶栏底色与边距由宿主（应用中心底部栏）负责。默认 false 不变。
+    keyboardTopBar: Boolean = false
 ) {
     val focusRequester = remember { FocusRequester() }
     // v0.68.102（310 冻结修复二轮）：key 改为 requestFocusOnMount 本身——
@@ -238,7 +242,9 @@ fun IntentCapsuleField(
     val canSubmit = !planning && !composing &&
         (value.text.isNotBlank() || currentKeywordText != null)
     // 胶囊圆角一处定义：阴影/裁剪/两变体背景四处共用，改圆角只改这里。
-    val capsuleShape = RoundedCornerShape(28.dp)
+    // 键盘顶栏内框圆角 12，与键帽圆角成比例（输入态 B）。
+    val capsuleShape = if (keyboardTopBar) RoundedCornerShape(12.dp)
+        else RoundedCornerShape(28.dp)
     Row(
         modifier = modifier
             // F 批：几何网锚点（整胶囊 bounds——layout_check 的坐沿/包含
@@ -250,7 +256,7 @@ fun IntentCapsuleField(
             // 下限取 48dp 时两处胶囊各态（空闲/打字/首页）皆稳定 48dp、
             // 不跳高；40dp 下限会使应用中心打字态跳回 48dp、首页恒 48dp，
             // 成两套高度，故不取圆盘视觉值。两处同标。
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (keyboardTopBar) 44.dp else 48.dp)
             // 2026-10-28 意图页设计评审第 1 轮 P2-1：面板语境（solidBackground）
             // 下删 8dp 阴影（玻璃面板内多一层脏边）；应用中心变体（原型样式）
             // 恢复 8dp 阴影（原型白 pill 同款），首页变体一字不动。
@@ -258,7 +264,7 @@ fun IntentCapsuleField(
                 // 底部意图栏优化（Bob 2026-12-24）：应用中心胶囊沉底后
                 // 半透底与滚到下面的行混一起，改暖白实底＋6dp 暖棕轻影
                 // （杂志排版同语言）；首页变体阴影口径不动。
-                if (solidBackground) Modifier
+                if (solidBackground || keyboardTopBar) Modifier
                 else if (fusedBackground) Modifier.shadow(
                     6.dp, capsuleShape,
                     ambientColor = Color(0xFF5C3A1A).copy(alpha = 0.16f),
@@ -297,7 +303,7 @@ fun IntentCapsuleField(
                 }
             )
             .then(
-                if (fusedBackground) {
+                if (fusedBackground && !keyboardTopBar) {
                     val borderColor by animateColorAsState(
                         targetValue = if (isCapsuleFocused)
                             AILauncherColors.current.Accent.copy(alpha = 0.55f)
@@ -376,7 +382,11 @@ fun IntentCapsuleField(
             // 整页金色只留给提交主操作（§四光标例外本次不批准）；光标改
             // Title 色（与输入文字同色，仍一眼可辨），深浅两档同款。
             // 本组件首页与应用中心共用，光标口径随之统一，不另分叉。
-            cursorBrush = SolidColor(AILauncherColors.current.Title),
+            // 输入态 B：顶栏内框光标金色贴提示词左（设计图定版），其余同上。
+            cursorBrush = SolidColor(
+                if (keyboardTopBar) AILauncherColors.current.Accent
+                else AILauncherColors.current.Title
+            ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (canSubmit) onSubmit() }),
             decorationBox = { innerTextField ->
@@ -498,8 +508,9 @@ fun IntentCapsuleField(
             }
         }
         // A 杂志排版：右端槽位（齿轮 morph）——细分隔线＋按钮，贴胶囊右端。
+        // 输入态 B 顶栏去分隔线，弱化小 X 直接贴内框右端。
         if (trailingContent != null) {
-            Box(
+            if (!keyboardTopBar) Box(
                 modifier = Modifier
                     .width(1.dp)
                     .heightIn(min = 20.dp)
