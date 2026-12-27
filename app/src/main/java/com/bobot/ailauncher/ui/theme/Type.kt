@@ -28,20 +28,23 @@ object AILauncherType {
         lineHeight = 28.sp,
         letterSpacing = 0.sp,
     )
-    /** rail 段标签：凝缩索引锚点「A–D」（14sp 无衬线 Medium，Bob 2026-12-05：
+    /** rail 段标签：凝缩索引锚点「A–D」（14sp 无衬线 Light，Bob 2026-12-05：
      * 宋体西文字形宽窄不一、不精致，换无衬线——字母与连接号宽度均匀；
-     * 字距 0.5sp 拉开呼吸感。气泡字母同族，见 RailBubble） */
+     * 字距 0.5sp 拉开呼吸感。Bob 2026-12-27：字重轻一点细一点
+     * 不抢焦点，Medium→Light；四处 rail 共用 WaveRail+本 token，
+     * 一处改四处同效。气泡字母同族，见 RailBubble） */
     val RailLabel = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Light,
         fontSize = 14.sp, // lint-ok：档位定义本身，非裸字号使用
         lineHeight = 20.sp,
         letterSpacing = 0.5.sp,
     )
-    /** rail 气泡字母：凝缩索引认字母主表面（28sp 无衬线 SemiBold，与段标签同族） */
+    /** rail 气泡字母：凝缩索引认字母主表面（28sp 无衬线 Medium，
+     * 与段标签同族同向减重，Bob 2026-12-27） */
     val RailBubble = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 28.sp,
         lineHeight = 34.sp,
         letterSpacing = 0.sp,
