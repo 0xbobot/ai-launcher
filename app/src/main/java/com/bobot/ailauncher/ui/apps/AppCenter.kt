@@ -1667,7 +1667,7 @@ private fun buildAppCenterStickySections(
     inactiveTargets: List<AppInfo>,
     hiddenHeaderIndex: Int,
 ): List<AppCenterStickySection> {
-    buildList {
+    return buildList {
         if (dockApps.isNotEmpty()) add(
             AppCenterStickySection(
                 badge = AppCenterStickyBadge.Dock,
