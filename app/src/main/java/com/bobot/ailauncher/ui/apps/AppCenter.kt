@@ -626,54 +626,11 @@ fun AppCenterContent(
         hiddenApps, hiddenUnlocked, inactiveTargets, hiddenHeaderIndex,
         dockSectionSize, unreadSectionSize
     ) {
-        buildList {
-            if (dockApps.isNotEmpty()) add(
-                AppCenterStickySection(
-                    badge = AppCenterStickyBadge.Dock,
-                    headerIndex = 0,
-                    appStartIndex = 1,
-                    apps = dockApps,
-                )
-            )
-            if (unreadVisible) add(
-                AppCenterStickySection(
-                    badge = AppCenterStickyBadge.Unread,
-                    headerIndex = unreadFirstIndex,
-                    appStartIndex = unreadFirstIndex,
-                    apps = unreadApps.take(
-                        unreadVisibleCount(unreadApps.size, unreadExpanded)
-                    ),
-                )
-            )
-            azGroups.forEach { (letter, apps) ->
-                val anchor = letterAnchors[letter] ?: return@forEach
-                add(
-                    AppCenterStickySection(
-                        badge = AppCenterStickyBadge.Letter,
-                        letter = letter,
-                        headerIndex = anchor,
-                        appStartIndex = anchor + 1,
-                        apps = apps,
-                    )
-                )
-            }
-            if (foldVisible) add(
-                AppCenterStickySection(
-                    badge = AppCenterStickyBadge.Fold,
-                    headerIndex = foldHeaderIndex,
-                    appStartIndex = foldHeaderIndex + 1,
-                    apps = if (foldExpandedState) foldMembers else emptyList(),
-                )
-            )
-            if (hiddenApps.isNotEmpty() || inactiveTargets.isNotEmpty()) add(
-                AppCenterStickySection(
-                    badge = AppCenterStickyBadge.Hidden,
-                    headerIndex = hiddenHeaderIndex,
-                    appStartIndex = hiddenHeaderIndex + 1,
-                    apps = if (hiddenUnlocked) hiddenApps else emptyList(),
-                )
-            )
-        }
+        buildAppCenterStickySections(
+            dockApps, unreadApps, unreadVisible, unreadFirstIndex, unreadExpanded,
+            azGroups, letterAnchors, foldVisible, foldExpandedState, foldMembers,
+            foldHeaderIndex, hiddenApps, hiddenUnlocked, inactiveTargets, hiddenHeaderIndex,
+        )
     }
     val stickyTrail = rememberAppCenterStickyTrail(
         listState = listState,
@@ -734,350 +691,42 @@ fun AppCenterContent(
         mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     }
 
-    // 应用中心升级：启动 in-flight 门——500ms 内重复点同一应用只启动一次
-    // （结果行 combinedClickable 本身无防抖，系统层合并不可靠）
+    // 686 崩溃修复：启动/反馈闭环函数组抽到 AppCenterLauncher（见类注释），
+    // 这里只接线。lastLaunch 状态仍在此持有，实例每次重组新建防捕获陈旧。
     var lastLaunch by remember { mutableStateOf<Pair<String, Long>?>(null) }
-    // v0.25.2：松手滚动——等列表恢复全量重组完成后再滚，避免打在旧内容上
-    // 反馈闭环：返回是否真的打开了（选择器点选后要凭它决定上报 outcome）。
-    // 其余调用点仍当 Unit 用（Kotlin 允许 Boolean 函数赋给 () -> Unit 的
-    // 形参，点按行为不变）。
-    fun launchApp(app: AppInfo): Boolean {
-        val now = System.currentTimeMillis()
-        val last = lastLaunch
-        if (last != null && last.first == app.packageName && now - last.second < 500L) return false
-        lastLaunch = app.packageName to now
-        focusManager.clearFocus()
-        keyboardController?.hide()
-        AppUsageTracker.recordLaunch(context, app.packageName)
-        inactiveTick++
-        // 432（Bob 2026-11-05：点搜索结果要把目的地带进地图）：整句含能力
-        // 关键字＋目的地、且被点应用是该能力的提供方时，走该家深链（深链→
-        // 定向 geo→打开应用）；建不出（没目的地/没模板/缺参）时返回 false，
-        // 退回下面直接打开，绝不打开残缺链接。横屏经 onLaunch 共用同一入口。
-        val query = queryField.text.trim()
-        val opened = if (query.isNotEmpty() &&
-            CapabilityRegistry.launchTappedApp(context, query, app.packageName)
-        ) {
-            true
-        } else {
-            try {
-                val intent = context.packageManager
-                    .getLaunchIntentForPackage(app.packageName)
-                    ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                if (intent != null) {
-                    context.startActivity(intent)
-                    true
-                } else false
-            } catch (_: Exception) {
-                IslandToasts.show("「${app.label}」现在打不开，稍后再试试吧")
-                false
-            }
-        }
-        // 智能滚动关键字：能力动作成功打开应用才记（点按深链/定向 geo/
-        // 直接打开任一成功都算；失败、或点的不是该能力提供方时不记）。
-        ActionUsageTracker.recordTapAction(context, query, app.packageName, opened)
-        // 角标粘性数（Bob 2026-11-08）：在我们桌面里点图标启动应用 = 去读消息了，
-        // 成功打开才清掉该包粘性数；打开失败不清（用户没读到）。
-        // 探针数同款清掉（Bob 2026-11-09 12:20 ①：启动=去读消息了，广播自报
-        // 的未读数已过期；不清的话取消通知后角标四路里探针那路还算着）。
-        if (opened) {
-            BadgeStickyStore.clearForPackage(context, app.packageName)
-            BadgeProbe.clearForPackage(context, app.packageName)
-        }
-        return opened
-    }
-
-    // 未读行点按的“打开”（Bob 2026-11-08 23:49：点未读行只打开应用主界面，
-    // 没有精准落到那条通知消息的目标地址）：优先发该应用最新一条在用通知
-    // 自己的 contentIntent（通知自带的 PendingIntent，点通知栏通知时系统
-    // 就是发它、直接进对应会话/消息——微信进“和和美美”会话、飞书进 Liz Li
-    // 那条消息）；没有 contentIntent、或发送失败（通知已被撤、
-    // PendingIntent 已取消）时，退回 launchApp 正常打开应用。
-    // 核实（见收据）：contentIntent 不用补存——SimpleNotification 早有
-    // contentIntent 字段（v0.60.0），监听服务从真实通知里带过来
-    // （LauncherNotificationService.kt:360），latestActiveByPackage 里
-    // 的就是行名用的同一条最新通知；发送写法照抄智能卡片线已验证的
-    // SmartCardActions.performAction（OpenNotification 分支：send() +
-    // try/catch 返回 Boolean）。
-    // 发送本身不会自动取消通知（系统点通知栏时是系统顺手取消），取消仍由
-    // 调用方（未读行点按的另一半）显式走 onClear，与这里无关、不要省。
-    // 短信行：短信没有通知跳转目标（不在 latestActiveByPackage 里），
-    // contentIntent 为 null，直接走 launchApp 只打开应用。
-    fun openUnreadApp(app: AppInfo): Boolean {
-        val now = System.currentTimeMillis()
-        val last = lastLaunch
-        if (last != null && last.first == app.packageName && now - last.second < 500L) return false
-        val tapUptimeMillis = SystemClock.uptimeMillis()
-        val contentIntent =
-            latestActiveByPackage[app.packageName]?.contentIntent
-        var sendError: String? = null
-        if (contentIntent != null) {
-            val sent = try {
-                contentIntent.send()
-                true
-            } catch (e: Exception) {
-                sendError = e.javaClass.simpleName
-                false
-            }
-            if (sent) {
-                // 成功打开后的记账与 launchApp 成功分支同款（去重标记、收焦点
-                // 藏键盘、记一次启动、粘性数清掉——不清粘性数的话，取消通知后
-                // 角标五路里粘性数那路还算着，行离不开未读组）。
-                // 智能滚动关键字不记：未读组里 query 为空，本来也记不到动作。
-                lastLaunch = app.packageName to now
-                focusManager.clearFocus()
-                keyboardController?.hide()
-                AppUsageTracker.recordLaunch(context, app.packageName)
-                inactiveTick++
-                BadgeStickyStore.clearForPackage(context, app.packageName)
-                BadgeProbe.clearForPackage(context, app.packageName)
-                // 前台核验回退（Bob 2026-11-11 09:53：Google 健康行点了没
-                // 打开——contentIntent.send() 不抛错也可能静默无动作；
-                // 2 秒内没见到目标到过前台就回退 launchApp 直接打开。
-                // 没权限时无法核验、不排回退；行靠取消那半的 UNKNOWN
-                // 不取消留着，用户可从字母组/Dock 打开。双框风险见收据。
-                val fallbackPath = if (hasUsageStatsPermission(context)) {
-                    ForegroundConfirm.scheduleFallbackIfNotForeground(
-                        context.applicationContext,
-                        app.packageName,
-                        tapWallMillis = now
-                    ) {
-                        launchApp(app)
-                    }
-                    "foreground"
-                } else {
-                    // 门闩回退（Bob 2026-11-11 10:52 同类第二例：微信
-                    // 「和和美美」行点了没打开、行也没了；Bob 10:33 定了
-                    // 先不申请权限，上面那件回退在他手机上休眠）：没权限
-                    // 时不查 UsageStats，改看我们自己有没有切到后台——
-                    // 跳成功了我们的 Activity 一定 onPause，静默丢了就
-                    // 还停在前台。点按后约 0.8 秒检查一次，窗内一次都没切
-                    // 后台就回退 launchApp 直接打开（只打开应用主界面，
-                    // 落不到那条通知的目标会话，那是 contentIntent 才有
-                    // 的精准落点）。一次点按只走一条回退路：有权限走上面
-                    // 那条，没权限走这条，不会双排。
-                    // 取消那半不动：回退只管打开，不管取消（没权限时取消
-                    // 本来就不执行；回退打开后行还留在未读组，用户可左滑
-                    // 清，应用自己撤通知后推数也会把行带走）。
-                    AppBackgroundLatch.scheduleFallbackIfNotBackgrounded(
-                        app.packageName,
-                        tapUptimeMillis,
-                        tapWallMillis = now,
-                        appContext = context.applicationContext
-                    ) {
-                        launchApp(app)
-                    }
-                    "latch"
-                }
-                UnreadJumpLog.recordTap(
-                    context.applicationContext,
-                    tapWallMillis = now,
-                    pkg = app.packageName,
-                    hasContentIntent = true,
-                    path = "content_intent",
-                    sendResult = "ok",
-                    launchOk = null,
-                    fallbackPath = fallbackPath,
-                )
-                return true
-            }
-        }
-        // contentIntent 为空或 send() 抛错：退回 launchApp 直接打开，
-        // 把结果也记下来（sendResult = no_intent / error:<异常类名>）。
-        val opened = launchApp(app)
-        UnreadJumpLog.recordTap(
-            context.applicationContext,
-            tapWallMillis = now,
-            pkg = app.packageName,
-            hasContentIntent = contentIntent != null,
-            path = "launch_app",
-            sendResult = if (contentIntent != null) "error:$sendError" else "no_intent",
-            launchOk = opened,
-            fallbackPath = "none",
-        )
-        return opened
-    }
-
-    // 未读行点按的“取消”那一半（Bob 2026-11-09 12:20 ②：点未读行有时只清
-    // 消息、不打开应用——contentIntent.send() / startActivity 返回成功不等于
-    // 应用真的到了前台，中兴跳转确认框里点取消时应用根本没打开、通知却已经
-    // 取消了）：先打开、确认应用真的到了前台再取消。ForegroundConfirm 在主
-    // 线程 Handler 上轮询（200ms 一次、最多 1 秒），窗内任一时刻见到目标
-    // 应用到过前台就取消（打开后 1 秒内又切走也算，打开过就是读到了）；1 秒
-    // 内没见到就不取消，通知留着、行留在未读组（用户可左滑清）；没拿到用量
-    // 统计权限（UNKNOWN）时也不取消——无法判定就别动通知（2026-11-11 改，
-    // Google 健康行点了没打开、消息却消失的教训）。
-    // 注意：不能绑组合作用域——用户点行打开应用后应用中心浮层就没了，作用域
-    // 取消会把延迟取消一起杀掉；ForegroundConfirm 用 applicationContext +
-    // 主线程 Handler，活过应用中心 dispose。
-    fun scheduleUnreadCancelAfterOpen(app: AppInfo) {
-        // 取消那半也被寄上日志：expectCancel 登记“等取消结果”，返回这次
-        // 点按的墙钟，传给调度器做 outcome 的配对键；判定逻辑本身不动。
-        val tapWallMillis = UnreadJumpLog.expectCancel(
-            context.applicationContext,
-            app.packageName,
-        )
-        ForegroundConfirm.scheduleCancelIfForeground(
-            context.applicationContext,
-            app.packageName,
-            tapWallMillis = tapWallMillis
-        ) {
-            onClearUnreadNotifications(app.packageName)
-        }
-    }
-
-    // ---------- 反馈闭环（Bob 2026-11-06） ----------
-
-    // 选应用：先收键盘、清焦点，sheet 才看得全；已装应用按与查询的相关程度排。
-    // 注意顺序：openChooser 定义在 onRetryClick 之前——Kotlin 本地函数不提升，
-    // onRetryClick 里调 openChooser，定义在后会报 Unresolved reference。
-    fun openChooser() {
-        val q = filterQuery.trim()
-        if (q.isEmpty()) return
-        focusManager.clearFocus()
-        keyboardController?.hide()
-        chooserApps = AppSearchIndex.rankChooserApps(context, q, searchIndex) { pkg ->
-            AppUsageTracker.usageScoreForSearch(context, pkg)
-        }
-        showChooser = true
-    }
-
-    // “有应用能打开，重试”：点一下，大模型再确认一次。直接调
-    // LlmRouter.route，同端点、同 Key、同能力白名单；重试留在应用中心
-    // 出结果，不离开应用中心。三支分流（MarketGuide.decideLlmRetry）：
-    // 认出意图且有已装提供方→列成结果；认出意图但一个都没装→应用市场
-    // 指引（443，不进选择器）；仍认不出（"none"/报错/没配 Key）→进选应用。
-    fun onRetryClick() {
-        if (retryLoading) return
-        val q = filterQuery.trim()
-        if (q.isEmpty()) return
-        retryLoading = true
-        scope.launch {
-            // 没配 Key 时大模型跑不了，直接进选应用（用户仍可手动选）。
-            if (!LlmConfig.hasKey(context)) {
-                retryLoading = false
-                openChooser()
-                return@launch
-            }
-            CapabilityRegistry.load(context)
-            val result = LlmRouter.route(
-                LlmConfig.getBaseUrl(context),
-                LlmConfig.getApiKey(context),
-                LlmConfig.getModel(context),
-                q,
-                CapabilityRegistry.validIds(),
-                // 意图整合：提示词能力清单由能力表生成，与白名单同源
-                IntentRegistry.llmCapabilityList(
-                    CapabilityRegistry.groups().flatMap { it.capabilities }
-                )
-            )
-            when (result) {
-                is LlmCallResult.Ok -> {
-                    val capId = result.route.capabilityId
-                    lastLlmCapabilityId = capId.takeIf { it != "none" }
-                    if (capId == "none") {
-                        retryLoading = false
-                        openChooser()
-                    } else {
-                        val cap = CapabilityRegistry.find(capId)
-                        val installedPkgs =
-                            searchIndex.map { it.app.packageName }.toSet()
-                        when (val outcome =
-                            MarketGuide.decideLlmRetry(cap, installedPkgs, q)) {
-                            is MarketGuide.LlmRetryOutcome.InstalledApps -> {
-                                val apps = outcome.packageNames.mapNotNull { pkg ->
-                                    searchIndex.firstOrNull { it.app.packageName == pkg }?.app
-                                }
-                                // 按使用频次排（同搜索排序口径：频次高的在前），
-                                // 声明序作稳定底。只列结果、不自动打开——
-                                // 用户再点一行，仍走 launchApp（深链照常带）。
-                                llmRetryResults = apps.sortedByDescending {
-                                    AppUsageTracker.usageScoreForSearch(context, it.packageName)
-                                }
-                                marketGuideTerm = null
-                                retryLoading = false
-                            }
-                            is MarketGuide.LlmRetryOutcome.MarketGuide -> {
-                                llmRetryResults = null
-                                marketGuideTerm = outcome.searchTerm
-                                retryLoading = false
-                            }
-                            MarketGuide.LlmRetryOutcome.ChooseApp -> {
-                                retryLoading = false
-                                openChooser()
-                            }
-                        }
-                    }
-                }
-                is LlmCallResult.Err -> {
-                    retryLoading = false
-                    openChooser()
-                }
-            }
-        }
-    }
-
-    // 443：点应用市场指引行——打开应用市场搜相关应用（先试本机商店的
-    // market://，没有再回退 Play 网页）；两条都打不开时 toast 一句。
-    fun onMarketGuideClick() {
-        val term = marketGuideTerm ?: return
-        if (!MarketGuide.openMarketSearch(context, term)) {
-            IslandToasts.show("应用市场打不开了，稍后再试试吧")
-        }
-    }
-
-    // 用户在选择器里点了一个应用：先存本机映射（以后同句能认出来），
-    // 再打开（launchApp 已有的深链/记频次逻辑照常走），最后 best-effort
-    // 上报给深链服务——上报在 IO 线程、失败不报错、不影响映射与打开。
-    fun onChooserPick(app: AppInfo) {
-        val q = filterQuery.trim()
-        showChooser = false
-        if (q.isEmpty()) return
-        val capId = lastLlmCapabilityId
-        UserIntentMapping.save(context, q, app.packageName)
-        // 校准统一回写：这句命中动词意图时，点名即归类——签与搜索
-        // 展开下次都认（同一覆盖层）。
-        IntentRegistry.verbsForQuery(
-            q.trim().lowercase().replace(" ", "")
-        ).singleOrNull()?.let { verb ->
-            VerbCategories.setOverride(context, app.packageName, verb)
-        }
-        val opened = launchApp(app)
-        scope.launch(Dispatchers.IO) {
-            DeepLinkServiceReport.reportUserMapping(q, app.packageName, capId, opened)
-        }
-    }
-
-    // 右滑隐藏（手势签名：右滑=少），HiddenApps.version +1 后列表自动重算
-    fun hideApp(app: AppInfo) {
-        HiddenApps.hide(context, app.packageName)
-        UiPrefs.flashRail("eye")
-        IslandToasts.show("「${app.label}」已经藏起来了")
-    }
-    // v0.41.18：从隐藏分组恢复显示
-    fun unhideApp(app: AppInfo) {
-        HiddenApps.unhide(context, app.packageName)
-        IslandToasts.show("「${app.label}」又能看到了")
-    }
-    // v0.41.18：解锁隐藏分组——触发面部/指纹，通过后展开
-    fun unlockHiddenApps() {
-        val activity = context as? FragmentActivity
-        if (activity == null) {
-            IslandToasts.show("验证打不开，稍后再试试吧")
-            return
-        }
-        if (!BiometricAuth.canAuthenticate(context)) {
-            IslandToasts.show("还没录指纹或面容，去系统设置里录一个再来吧")
-            return
-        }
-        BiometricAuth.authenticate(
-            activity = activity,
-            onSuccess = { hiddenUnlocked = true },
-            onFail = {
-                IslandToasts.show("没验证通过，再试一次吧")
-            }
-        )
-    }
+    val launcher = AppCenterLauncher(
+        context = context,
+        scope = scope,
+        focusManager = focusManager,
+        keyboardController = keyboardController,
+        queryText = { queryField.text },
+        filterQuery = { filterQuery },
+        searchIndex = { searchIndex },
+        latestActiveByPackage = { latestActiveByPackage },
+        onClearUnreadNotifications = onClearUnreadNotifications,
+        onLaunchRecorded = { inactiveTick++ },
+        retryLoading = { retryLoading },
+        setRetryLoading = { retryLoading = it },
+        setChooserApps = { chooserApps = it },
+        setShowChooser = { showChooser = it },
+        setLlmRetryResults = { llmRetryResults = it },
+        marketGuideTerm = { marketGuideTerm },
+        setMarketGuideTerm = { marketGuideTerm = it },
+        lastLlmCapabilityId = { lastLlmCapabilityId },
+        setLastLlmCapabilityId = { lastLlmCapabilityId = it },
+        setHiddenUnlocked = { hiddenUnlocked = it },
+        lastLaunch = lastLaunch,
+        setLastLaunch = { lastLaunch = it },
+    )
+    val launchApp: (AppInfo) -> Boolean = launcher::launchApp
+    val openUnreadApp: (AppInfo) -> Boolean = launcher::openUnreadApp
+    val scheduleUnreadCancelAfterOpen: (AppInfo) -> Unit = launcher::scheduleUnreadCancelAfterOpen
+    val onRetryClick: () -> Unit = launcher::onRetryClick
+    val onMarketGuideClick: () -> Unit = launcher::onMarketGuideClick
+    val onChooserPick: (AppInfo) -> Unit = launcher::onChooserPick
+    val hideApp: (AppInfo) -> Unit = launcher::hideApp
+    val unhideApp: (AppInfo) -> Unit = launcher::unhideApp
+    val unlockHiddenApps: () -> Unit = launcher::unlockHiddenApps
 
     // v0.16.1：A-Z 行左滑操作同时只展开一个——列表级单态，新展开自动收起上一个
     var expandedActionsPkg by remember { mutableStateOf<String?>(null) }
@@ -1155,10 +804,10 @@ fun AppCenterContent(
         onRevealedHideChange = { if (it != null) UiPrefs.setRowActionsUsed(context); revealedHidePkg = it },
         hapticView = hapticView,
         context = context,
-        onLaunchApp = ::launchApp,
-        onOpenUnreadApp = ::openUnreadApp,
-        onUnreadRowOpened = ::scheduleUnreadCancelAfterOpen,
-        onHideApp = ::hideApp,
+        onLaunchApp = launchApp,
+        onOpenUnreadApp = openUnreadApp,
+        onUnreadRowOpened = scheduleUnreadCancelAfterOpen,
+        onHideApp = hideApp,
         peekPkgs = peekPkgs,
         unreadHighlightPkgs = unreadHighlightPkgs
     )
@@ -1482,9 +1131,9 @@ fun AppCenterContent(
                     UiPrefs.setFoldExpanded(context, false)
                 },
                 onUnlockHiddenApps = { unlockHiddenApps() },
-                onLaunch = ::launchApp,
-                onOpenUnreadApp = ::openUnreadApp,
-                onUnreadRowOpened = ::scheduleUnreadCancelAfterOpen,
+                onLaunch = launchApp,
+                onOpenUnreadApp = openUnreadApp,
+                onUnreadRowOpened = scheduleUnreadCancelAfterOpen,
                 onLongPress = { popupApp = it },
                 onOpenSettings = onOpenSettings,
                 // v0.68.82（横屏专项第 1 项）：两套手势对齐竖屏（底部上滑已删）
@@ -1516,10 +1165,10 @@ fun AppCenterContent(
                 // 与竖屏同一状态、同一触发口径、同一行。
                 showRetryPrompt = showRetryPrompt,
                 retryLoading = retryLoading,
-                onRetryClick = ::onRetryClick,
+                onRetryClick = onRetryClick,
                 // 443：横屏空态市场指引——与竖屏同一状态、同一行。
                 marketGuideTerm = marketGuideTerm,
-                onMarketGuideClick = ::onMarketGuideClick,
+                onMarketGuideClick = onMarketGuideClick,
                 onSearchFocusChanged = { intentFocused = it },
                 // 425 齿轮 morph：横屏复用竖屏同一 intentFocused（只读传入，不另起状态）
                 searchFocused = intentFocused,
@@ -1596,10 +1245,10 @@ fun AppCenterContent(
                         filterQuery = filterQuery,
                         catalog = catalog,
                         marketGuideTerm = marketGuideTerm,
-                        onMarketGuideClick = ::onMarketGuideClick,
+                        onMarketGuideClick = onMarketGuideClick,
                         showRetryPrompt = showRetryPrompt,
                         retryLoading = retryLoading,
-                        onRetryClick = ::onRetryClick,
+                        onRetryClick = onRetryClick,
                         actions = rowActions
                     )
                 } else if (filterSnapshot && (aiSnapshot || verbSnapshot != null)) {
@@ -1682,8 +1331,8 @@ fun AppCenterContent(
                     hiddenUnlocked = hiddenUnlocked,
                     inactiveTargets = inactiveTargets,
                     azApps = azApps,
-                    onUnlockHiddenApps = ::unlockHiddenApps,
-                    onUnhideApp = ::unhideApp,
+                    onUnlockHiddenApps = unlockHiddenApps,
+                    onUnhideApp = unhideApp,
                     actions = rowActions
                 )
                 item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -1727,7 +1376,7 @@ fun AppCenterContent(
                 hapticView = hapticView,
                 hiddenUnlocked = hiddenUnlocked,
                 onHeaderSwipeRight = { onHeaderSwipeRightState.value() },
-                onUnlockHiddenApps = ::unlockHiddenApps,
+                onUnlockHiddenApps = unlockHiddenApps,
                 onRailFocusChange = { railFocusItem = it }
             )
         }
@@ -1873,7 +1522,7 @@ fun AppCenterContent(
     if (showChooser) {
         AppCenterChooserSheet(
             chooserApps = chooserApps,
-            onChooserPick = ::onChooserPick,
+            onChooserPick = onChooserPick,
             onDismiss = { showChooser = false }
         )
     }
@@ -2000,7 +1649,449 @@ private fun rememberPullDownConnection(
     }
 }
 
+/** 686 崩溃修复：吸顶轨段表构建抽出 AppCenterContent 降寄存器，口径不变。 */
+private fun buildAppCenterStickySections(
+    dockApps: List<AppInfo>,
+    unreadApps: List<AppInfo>,
+    unreadVisible: Boolean,
+    unreadFirstIndex: Int,
+    unreadExpanded: Boolean,
+    azGroups: List<Pair<Char, List<AppInfo>>>,
+    letterAnchors: Map<Char, Int>,
+    foldVisible: Boolean,
+    foldExpandedState: Boolean,
+    foldMembers: List<AppInfo>,
+    foldHeaderIndex: Int,
+    hiddenApps: List<AppInfo>,
+    hiddenUnlocked: Boolean,
+    inactiveTargets: List<AppInfo>,
+    hiddenHeaderIndex: Int,
+): List<AppCenterStickySection> {
+    buildList {
+        if (dockApps.isNotEmpty()) add(
+            AppCenterStickySection(
+                badge = AppCenterStickyBadge.Dock,
+                headerIndex = 0,
+                appStartIndex = 1,
+                apps = dockApps,
+            )
+        )
+        if (unreadVisible) add(
+            AppCenterStickySection(
+                badge = AppCenterStickyBadge.Unread,
+                headerIndex = unreadFirstIndex,
+                appStartIndex = unreadFirstIndex,
+                apps = unreadApps.take(
+                    unreadVisibleCount(unreadApps.size, unreadExpanded)
+                ),
+            )
+        )
+        azGroups.forEach { (letter, apps) ->
+            val anchor = letterAnchors[letter] ?: return@forEach
+            add(
+                AppCenterStickySection(
+                    badge = AppCenterStickyBadge.Letter,
+                    letter = letter,
+                    headerIndex = anchor,
+                    appStartIndex = anchor + 1,
+                    apps = apps,
+                )
+            )
+        }
+        if (foldVisible) add(
+            AppCenterStickySection(
+                badge = AppCenterStickyBadge.Fold,
+                headerIndex = foldHeaderIndex,
+                appStartIndex = foldHeaderIndex + 1,
+                apps = if (foldExpandedState) foldMembers else emptyList(),
+            )
+        )
+        if (hiddenApps.isNotEmpty() || inactiveTargets.isNotEmpty()) add(
+            AppCenterStickySection(
+                badge = AppCenterStickyBadge.Hidden,
+                headerIndex = hiddenHeaderIndex,
+                appStartIndex = hiddenHeaderIndex + 1,
+                apps = if (hiddenUnlocked) hiddenApps else emptyList(),
+            )
+        )
+    }
+}
 
+/**
+ * 686 崩溃修复：AppCenterContent 单函数过大，ART 校验器寄存器溢出
+ * （VerifyError copy-cat1 v257 Undefined，真机打开应用中心即崩）。
+ * 启动/未读打开/反馈闭环/隐藏解锁这组本地函数抽成独立类，寄存器
+ * 压力移出组合函数；状态仍由 AppCenterContent 持有，经 getter/setter
+ * lambda 读写，行为与抽出前逐字一致。每次重组新建实例（lambda 捕获
+ * 最新值防陈旧），lastLaunch 去重标记由调用方状态持有传入。
+ */
+private class AppCenterLauncher(
+    private val context: android.content.Context,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val focusManager: androidx.compose.ui.focus.FocusManager,
+    private val keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
+    private val queryText: () -> String,
+    private val filterQuery: () -> String,
+    private val searchIndex: () -> List<AppSearchIndex.Entry>,
+    private val latestActiveByPackage: () -> Map<String, com.bobot.ailauncher.data.SimpleNotification>,
+    private val onClearUnreadNotifications: (String) -> Unit,
+    private val onLaunchRecorded: () -> Unit,
+    private val retryLoading: () -> Boolean,
+    private val setRetryLoading: (Boolean) -> Unit,
+    private val setChooserApps: (List<AppInfo>) -> Unit,
+    private val setShowChooser: (Boolean) -> Unit,
+    private val setLlmRetryResults: (List<AppInfo>?) -> Unit,
+    private val marketGuideTerm: () -> String?,
+    private val setMarketGuideTerm: (String?) -> Unit,
+    private val lastLlmCapabilityId: () -> String?,
+    private val setLastLlmCapabilityId: (String?) -> Unit,
+    private val setHiddenUnlocked: (Boolean) -> Unit,
+    private var lastLaunch: Pair<String, Long>?,
+    private val setLastLaunch: (Pair<String, Long>?) -> Unit,
+) {
+    // 应用中心升级：启动 in-flight 门——500ms 内重复点同一应用只启动一次
+    // （结果行 combinedClickable 本身无防抖，系统层合并不可靠）
+    // v0.25.2：松手滚动——等列表恢复全量重组完成后再滚，避免打在旧内容上
+    // 反馈闭环：返回是否真的打开了（选择器点选后要凭它决定上报 outcome）。
+    // 其余调用点仍当 Unit 用（Kotlin 允许 Boolean 函数赋给 () -> Unit 的
+    // 形参，点按行为不变）。
+    fun launchApp(app: AppInfo): Boolean {
+        val now = System.currentTimeMillis()
+        val last = lastLaunch
+        if (last != null && last.first == app.packageName && now - last.second < 500L) return false
+        lastLaunch = app.packageName to now
+        setLastLaunch(lastLaunch)
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        AppUsageTracker.recordLaunch(context, app.packageName)
+        onLaunchRecorded()
+        // 432（Bob 2026-11-05：点搜索结果要把目的地带进地图）：整句含能力
+        // 关键字＋目的地、且被点应用是该能力的提供方时，走该家深链（深链→
+        // 定向 geo→打开应用）；建不出（没目的地/没模板/缺参）时返回 false，
+        // 退回下面直接打开，绝不打开残缺链接。横屏经 onLaunch 共用同一入口。
+        val query = queryText().trim()
+        val opened = if (query.isNotEmpty() &&
+            CapabilityRegistry.launchTappedApp(context, query, app.packageName)
+        ) {
+            true
+        } else {
+            try {
+                val intent = context.packageManager
+                    .getLaunchIntentForPackage(app.packageName)
+                    ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                if (intent != null) {
+                    context.startActivity(intent)
+                    true
+                } else false
+            } catch (_: Exception) {
+                IslandToasts.show("「${app.label}」现在打不开，稍后再试试吧")
+                false
+            }
+        }
+        // 智能滚动关键字：能力动作成功打开应用才记（点按深链/定向 geo/
+        // 直接打开任一成功都算；失败、或点的不是该能力提供方时不记）。
+        ActionUsageTracker.recordTapAction(context, query, app.packageName, opened)
+        // 角标粘性数（Bob 2026-11-08）：在我们桌面里点图标启动应用 = 去读消息了，
+        // 成功打开才清掉该包粘性数；打开失败不清（用户没读到）。
+        // 探针数同款清掉（Bob 2026-11-09 12:20 ①：启动=去读消息了，广播自报
+        // 的未读数已过期；不清的话取消通知后角标四路里探针那路还算着）。
+        if (opened) {
+            BadgeStickyStore.clearForPackage(context, app.packageName)
+            BadgeProbe.clearForPackage(context, app.packageName)
+        }
+        return opened
+    }
 
+    // 未读行点按的“打开”（Bob 2026-11-08 23:49：点未读行只打开应用主界面，
+    // 没有精准落到那条通知消息的目标地址）：优先发该应用最新一条在用通知
+    // 自己的 contentIntent（通知自带的 PendingIntent，点通知栏通知时系统
+    // 就是发它、直接进对应会话/消息——微信进“和和美美”会话、飞书进 Liz Li
+    // 那条消息）；没有 contentIntent、或发送失败（通知已被撤、
+    // PendingIntent 已取消）时，退回 launchApp 正常打开应用。
+    // 核实（见收据）：contentIntent 不用补存——SimpleNotification 早有
+    // contentIntent 字段（v0.60.0），监听服务从真实通知里带过来
+    // （LauncherNotificationService.kt:360），latestActiveByPackage 里
+    // 的就是行名用的同一条最新通知；发送写法照抄智能卡片线已验证的
+    // SmartCardActions.performAction（OpenNotification 分支：send() +
+    // try/catch 返回 Boolean）。
+    // 发送本身不会自动取消通知（系统点通知栏时是系统顺手取消），取消仍由
+    // 调用方（未读行点按的另一半）显式走 onClear，与这里无关、不要省。
+    // 短信行：短信没有通知跳转目标（不在 latestActiveByPackage 里），
+    // contentIntent 为 null，直接走 launchApp 只打开应用。
+    fun openUnreadApp(app: AppInfo): Boolean {
+        val now = System.currentTimeMillis()
+        val last = lastLaunch
+        if (last != null && last.first == app.packageName && now - last.second < 500L) return false
+        val tapUptimeMillis = SystemClock.uptimeMillis()
+        val contentIntent =
+            latestActiveByPackage()[app.packageName]?.contentIntent
+        var sendError: String? = null
+        if (contentIntent != null) {
+            val sent = try {
+                contentIntent.send()
+                true
+            } catch (e: Exception) {
+                sendError = e.javaClass.simpleName
+                false
+            }
+            if (sent) {
+                // 成功打开后的记账与 launchApp 成功分支同款（去重标记、收焦点
+                // 藏键盘、记一次启动、粘性数清掉——不清粘性数的话，取消通知后
+                // 角标五路里粘性数那路还算着，行离不开未读组）。
+                // 智能滚动关键字不记：未读组里 query 为空，本来也记不到动作。
+                lastLaunch = app.packageName to now
+        setLastLaunch(lastLaunch)
+                focusManager.clearFocus()
+                keyboardController?.hide()
+                AppUsageTracker.recordLaunch(context, app.packageName)
+                onLaunchRecorded()
+                BadgeStickyStore.clearForPackage(context, app.packageName)
+                BadgeProbe.clearForPackage(context, app.packageName)
+                // 前台核验回退（Bob 2026-11-11 09:53：Google 健康行点了没
+                // 打开——contentIntent.send() 不抛错也可能静默无动作；
+                // 2 秒内没见到目标到过前台就回退 launchApp 直接打开。
+                // 没权限时无法核验、不排回退；行靠取消那半的 UNKNOWN
+                // 不取消留着，用户可从字母组/Dock 打开。双框风险见收据。
+                val fallbackPath = if (hasUsageStatsPermission(context)) {
+                    ForegroundConfirm.scheduleFallbackIfNotForeground(
+                        context.applicationContext,
+                        app.packageName,
+                        tapWallMillis = now
+                    ) {
+                        launchApp(app)
+                    }
+                    "foreground"
+                } else {
+                    // 门闩回退（Bob 2026-11-11 10:52 同类第二例：微信
+                    // 「和和美美」行点了没打开、行也没了；Bob 10:33 定了
+                    // 先不申请权限，上面那件回退在他手机上休眠）：没权限
+                    // 时不查 UsageStats，改看我们自己有没有切到后台——
+                    // 跳成功了我们的 Activity 一定 onPause，静默丢了就
+                    // 还停在前台。点按后约 0.8 秒检查一次，窗内一次都没切
+                    // 后台就回退 launchApp 直接打开（只打开应用主界面，
+                    // 落不到那条通知的目标会话，那是 contentIntent 才有
+                    // 的精准落点）。一次点按只走一条回退路：有权限走上面
+                    // 那条，没权限走这条，不会双排。
+                    // 取消那半不动：回退只管打开，不管取消（没权限时取消
+                    // 本来就不执行；回退打开后行还留在未读组，用户可左滑
+                    // 清，应用自己撤通知后推数也会把行带走）。
+                    AppBackgroundLatch.scheduleFallbackIfNotBackgrounded(
+                        app.packageName,
+                        tapUptimeMillis,
+                        tapWallMillis = now,
+                        appContext = context.applicationContext
+                    ) {
+                        launchApp(app)
+                    }
+                    "latch"
+                }
+                UnreadJumpLog.recordTap(
+                    context.applicationContext,
+                    tapWallMillis = now,
+                    pkg = app.packageName,
+                    hasContentIntent = true,
+                    path = "content_intent",
+                    sendResult = "ok",
+                    launchOk = null,
+                    fallbackPath = fallbackPath,
+                )
+                return true
+            }
+        }
+        // contentIntent 为空或 send() 抛错：退回 launchApp 直接打开，
+        // 把结果也记下来（sendResult = no_intent / error:<异常类名>）。
+        val opened = launchApp(app)
+        UnreadJumpLog.recordTap(
+            context.applicationContext,
+            tapWallMillis = now,
+            pkg = app.packageName,
+            hasContentIntent = contentIntent != null,
+            path = "launch_app",
+            sendResult = if (contentIntent != null) "error:$sendError" else "no_intent",
+            launchOk = opened,
+            fallbackPath = "none",
+        )
+        return opened
+    }
 
+    // 未读行点按的“取消”那一半（Bob 2026-11-09 12:20 ②：点未读行有时只清
+    // 消息、不打开应用——contentIntent.send() / startActivity 返回成功不等于
+    // 应用真的到了前台，中兴跳转确认框里点取消时应用根本没打开、通知却已经
+    // 取消了）：先打开、确认应用真的到了前台再取消。ForegroundConfirm 在主
+    // 线程 Handler 上轮询（200ms 一次、最多 1 秒），窗内任一时刻见到目标
+    // 应用到过前台就取消（打开后 1 秒内又切走也算，打开过就是读到了）；1 秒
+    // 内没见到就不取消，通知留着、行留在未读组（用户可左滑清）；没拿到用量
+    // 统计权限（UNKNOWN）时也不取消——无法判定就别动通知（2026-11-11 改，
+    // Google 健康行点了没打开、消息却消失的教训）。
+    // 注意：不能绑组合作用域——用户点行打开应用后应用中心浮层就没了，作用域
+    // 取消会把延迟取消一起杀掉；ForegroundConfirm 用 applicationContext +
+    // 主线程 Handler，活过应用中心 dispose。
+    fun scheduleUnreadCancelAfterOpen(app: AppInfo) {
+        // 取消那半也被寄上日志：expectCancel 登记“等取消结果”，返回这次
+        // 点按的墙钟，传给调度器做 outcome 的配对键；判定逻辑本身不动。
+        val tapWallMillis = UnreadJumpLog.expectCancel(
+            context.applicationContext,
+            app.packageName,
+        )
+        ForegroundConfirm.scheduleCancelIfForeground(
+            context.applicationContext,
+            app.packageName,
+            tapWallMillis = tapWallMillis
+        ) {
+            onClearUnreadNotifications(app.packageName)
+        }
+    }
 
+    // ---------- 反馈闭环（Bob 2026-11-06） ----------
+
+    // 选应用：先收键盘、清焦点，sheet 才看得全；已装应用按与查询的相关程度排。
+    // 注意顺序：openChooser 定义在 onRetryClick 之前——Kotlin 本地函数不提升，
+    // onRetryClick 里调 openChooser，定义在后会报 Unresolved reference。
+    fun openChooser() {
+        val q = filterQuery().trim()
+        if (q.isEmpty()) return
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        setChooserApps(AppSearchIndex.rankChooserApps(context, q, searchIndex()) { pkg ->)
+            AppUsageTracker.usageScoreForSearch(context, pkg)
+        }
+        setShowChooser(true)
+    }
+
+    // “有应用能打开，重试”：点一下，大模型再确认一次。直接调
+    // LlmRouter.route，同端点、同 Key、同能力白名单；重试留在应用中心
+    // 出结果，不离开应用中心。三支分流（MarketGuide.decideLlmRetry）：
+    // 认出意图且有已装提供方→列成结果；认出意图但一个都没装→应用市场
+    // 指引（443，不进选择器）；仍认不出（"none"/报错/没配 Key）→进选应用。
+    fun onRetryClick() {
+        if (retryLoading()) return
+        val q = filterQuery().trim()
+        if (q.isEmpty()) return
+        setRetryLoading(true)
+        scope.launch {
+            // 没配 Key 时大模型跑不了，直接进选应用（用户仍可手动选）。
+            if (!LlmConfig.hasKey(context)) {
+                setRetryLoading(false)
+                openChooser()
+                return@launch
+            }
+            CapabilityRegistry.load(context)
+            val result = LlmRouter.route(
+                LlmConfig.getBaseUrl(context),
+                LlmConfig.getApiKey(context),
+                LlmConfig.getModel(context),
+                q,
+                CapabilityRegistry.validIds(),
+                // 意图整合：提示词能力清单由能力表生成，与白名单同源
+                IntentRegistry.llmCapabilityList(
+                    CapabilityRegistry.groups().flatMap { it.capabilities }
+                )
+            )
+            when (result) {
+                is LlmCallResult.Ok -> {
+                    val capId = result.route.capabilityId
+                    setLastLlmCapabilityId(capId.takeIf { it != "none" })
+                    if (capId == "none") {
+                        setRetryLoading(false)
+                        openChooser()
+                    } else {
+                        val cap = CapabilityRegistry.find(capId)
+                        val installedPkgs =
+                            searchIndex().map { it.app.packageName }.toSet()
+                        when (val outcome =
+                            MarketGuide.decideLlmRetry(cap, installedPkgs, q)) {
+                            is MarketGuide.LlmRetryOutcome.InstalledApps -> {
+                                val apps = outcome.packageNames.mapNotNull { pkg ->
+                                    searchIndex().firstOrNull { it.app.packageName == pkg }?.app
+                                }
+                                // 按使用频次排（同搜索排序口径：频次高的在前），
+                                // 声明序作稳定底。只列结果、不自动打开——
+                                // 用户再点一行，仍走 launchApp（深链照常带）。
+                                setLlmRetryResults(apps.sortedByDescending {)
+                                    AppUsageTracker.usageScoreForSearch(context, it.packageName)
+                                }
+                                setMarketGuideTerm(null)
+                                setRetryLoading(false)
+                            }
+                            is MarketGuide.LlmRetryOutcome.MarketGuide -> {
+                                setLlmRetryResults(null)
+                                setMarketGuideTerm(outcome.searchTerm)
+                                setRetryLoading(false)
+                            }
+                            MarketGuide.LlmRetryOutcome.ChooseApp -> {
+                                setRetryLoading(false)
+                                openChooser()
+                            }
+                        }
+                    }
+                }
+                is LlmCallResult.Err -> {
+                    setRetryLoading(false)
+                    openChooser()
+                }
+            }
+        }
+    }
+
+    // 443：点应用市场指引行——打开应用市场搜相关应用（先试本机商店的
+    // market://，没有再回退 Play 网页）；两条都打不开时 toast 一句。
+    fun onMarketGuideClick() {
+        val term = marketGuideTerm() ?: return
+        if (!MarketGuide.openMarketSearch(context, term)) {
+            IslandToasts.show("应用市场打不开了，稍后再试试吧")
+        }
+    }
+
+    // 用户在选择器里点了一个应用：先存本机映射（以后同句能认出来），
+    // 再打开（launchApp 已有的深链/记频次逻辑照常走），最后 best-effort
+    // 上报给深链服务——上报在 IO 线程、失败不报错、不影响映射与打开。
+    fun onChooserPick(app: AppInfo) {
+        val q = filterQuery().trim()
+        setShowChooser(false)
+        if (q.isEmpty()) return
+        val capId = lastLlmCapabilityId()
+        UserIntentMapping.save(context, q, app.packageName)
+        // 校准统一回写：这句命中动词意图时，点名即归类——签与搜索
+        // 展开下次都认（同一覆盖层）。
+        IntentRegistry.verbsForQuery(
+            q.trim().lowercase().replace(" ", "")
+        ).singleOrNull()?.let { verb ->
+            VerbCategories.setOverride(context, app.packageName, verb)
+        }
+        val opened = launchApp(app)
+        scope.launch(Dispatchers.IO) {
+            DeepLinkServiceReport.reportUserMapping(q, app.packageName, capId, opened)
+        }
+    }
+
+    // 右滑隐藏（手势签名：右滑=少），HiddenApps.version +1 后列表自动重算
+    fun hideApp(app: AppInfo) {
+        HiddenApps.hide(context, app.packageName)
+        UiPrefs.flashRail("eye")
+        IslandToasts.show("「${app.label}」已经藏起来了")
+    }
+    // v0.41.18：从隐藏分组恢复显示
+    fun unhideApp(app: AppInfo) {
+        HiddenApps.unhide(context, app.packageName)
+        IslandToasts.show("「${app.label}」又能看到了")
+    }
+    // v0.41.18：解锁隐藏分组——触发面部/指纹，通过后展开
+    fun unlockHiddenApps() {
+        val activity = context as? FragmentActivity
+        if (activity == null) {
+            IslandToasts.show("验证打不开，稍后再试试吧")
+            return
+        }
+        if (!BiometricAuth.canAuthenticate(context)) {
+            IslandToasts.show("还没录指纹或面容，去系统设置里录一个再来吧")
+            return
+        }
+        BiometricAuth.authenticate(
+            activity = activity,
+            onSuccess = { setHiddenUnlocked(true) },
+            onFail = {
+                IslandToasts.show("没验证通过，再试一次吧")
+            }
+        )
+    }
+}
