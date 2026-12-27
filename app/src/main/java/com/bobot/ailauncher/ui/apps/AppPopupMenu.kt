@@ -101,14 +101,14 @@ fun AppPopupMenu(
         // 头：应用图标 + 名称 + 应用信息图标（v0.39.1：应用信息收到标题行，用图标表示）
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
         ) {
             AppIconImage(
                 drawable = app.icon,
                 // 体检批D ⑨：装饰（同行已有应用名文字）标装饰语义
                 contentDescription = null,
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(28.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .semantics { invisibleToUser() }
             )
@@ -180,15 +180,13 @@ fun AppPopupMenu(
         // 底部一行（Bob 2026-12-16 提议）：「AI 应用」标记与
         // 「卸载」并排，左灯泡、右红色卸载，中间细分隔线，
         // 两半等宽可点；与应用中心内联菜单共用同一组件。
-        val inAiPage = rememberIsAiApp(app.packageName)
-        VerbAssignRow(app = app, onDismiss = onDismiss)
+        VerbAssignRow(app = app)
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 16.dp),
             color = AILauncherColors.current.Divider
         )
         AppMenuBottomActions(
             app = app,
-            inAiPage = inAiPage,
             onDismiss = onDismiss,
             // DropdownMenu 内容按固有宽测量，给定宽 216 保证两半
             // 等宽各 108，不被 weight 撑到菜单上限 300。
@@ -232,7 +230,7 @@ fun AppShortcutInline(
                         launchAppShortcut(context, app.packageName, s.id)
                         onDismiss()
                     }
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .padding(horizontal = 24.dp, vertical = 10.dp)
             ) {
                 if (icon != null) {
                     AppIconImage(
@@ -257,136 +255,149 @@ fun AppShortcutInline(
         }
         // 底部一行（Bob 2026-12-16 提议）：与程序坞长按菜单共用
         // 同一组件——「AI 应用」标记与「卸载」并排两半等宽。
-        val inAiPage = rememberIsAiApp(app.packageName)
-        VerbAssignRow(app = app, onDismiss = onDismiss)
+        VerbAssignRow(app = app)
         androidx.compose.material3.HorizontalDivider(
             modifier = Modifier.padding(horizontal = 24.dp),
             color = AILauncherColors.current.Divider
         )
         AppMenuBottomActions(
             app = app,
-            inAiPage = inAiPage,
             onDismiss = onDismiss
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
     }
 }
 
 
 /**
- * 动词归类修正（Bob 2026-12-26 A）：长按菜单原地选词，
- * 当前归类金底，选「只进全部」不再硬塞；改一次记住。
- * 横滑一排小圆签与应用中心圆签同形，左缘与菜单内容 16dp 对齐。
+ * 长按卡分类签排（Bob 2026-12-27 精简）：删「归到哪一类」
+ * 标题行，签本身说话；已选标签排最前（AI 与动词可多选并列
+ * 墨底），其余按词表序横滑。顺序在卡打开时冻结，点签切换
+ * 不关卡、签不跳位，选中态原地变色。签 36dp 与底部方签
+ * 同尺寸同圆角。快捷方式统一竖排在签排上方（长名不截）。
  */
+internal sealed interface VerbAssignItem {
+    data object Ai : VerbAssignItem
+    data class Verb(val verb: AppVerb) : VerbAssignItem
+    data object AllOnly : VerbAssignItem
+}
+
+/** 已选排前（纯函数）：AI/动词多选并列在前，未选随后；无动词归类时「只进全部」算已选。 */
+internal fun verbAssignOrder(inAi: Boolean, current: AppVerb?): List<VerbAssignItem> {
+    val all = listOf(VerbAssignItem.Ai) +
+        AppVerb.entries.map { VerbAssignItem.Verb(it) } +
+        VerbAssignItem.AllOnly
+    fun selected(item: VerbAssignItem): Boolean = when (item) {
+        VerbAssignItem.Ai -> inAi
+        is VerbAssignItem.Verb -> current == item.verb
+        VerbAssignItem.AllOnly -> current == null
+    }
+    return all.filter { selected(it) } + all.filter { !selected(it) }
+}
+
 @Composable
-internal fun VerbAssignRow(app: AppInfo, onDismiss: () -> Unit) {
+internal fun VerbAssignRow(app: AppInfo) {
     val context = LocalContext.current
     val tick by VerbCategories.tick.collectAsState()
     val current = remember(app.packageName, tick) {
         verbForApp(app.packageName, app.label.toString(), VerbCategories.getOverrides(context))
     }
-    Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
-        Text(
-            text = "归到哪一类？AI 也在这里标记",
-            fontSize = AILauncherType.Footnote.fontSize,
-            color = AILauncherColors.current.Hint,
-            maxLines = 1
-        )
-        Row(
-            modifier = Modifier
-                .padding(top = 8.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // AI 标记并入分类签排（Bob 2026-12-27）：首位金底方签，
-            // 与底部 AI 签同设计；点按切换标记，不再底部单独一行。
-            val inAi = rememberIsAiApp(app.packageName)
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(
-                        if (inAi) AILauncherColors.current.Title
-                        else AILauncherColors.current.Accent
-                    )
-                    .semantics { contentDescription = aiPageToggleDescription(inAi) }
-                    .clickable(
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        toggleAiApp(context, app, inAi)
-                        onDismiss()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "AI",
-                    fontSize = AILauncherType.Callout.fontSize,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (inAi) AILauncherColors.current.Accent else Color.White,
-                    maxLines = 1
-                )
-            }
-            AppVerb.entries.forEach { verb ->
-                val selected = current == verb
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(
-                            if (selected) AILauncherColors.current.Title
-                            else AILauncherColors.current.Card
-                        )
-                        .border(
-                            1.dp,
-                            if (selected) AILauncherColors.current.Title
-                            else AILauncherColors.current.Divider,
-                            RoundedCornerShape(11.dp)
-                        )
-                        .semantics { contentDescription = "归到「${verb.label}」" }
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            VerbCategories.setOverride(context, app.packageName, verb)
-                            IslandToasts.show("记住了，「${app.label}」归到「${verb.label}」")
-                            onDismiss()
-                        },
-                    contentAlignment = Alignment.Center
+    val inAi = rememberIsAiApp(app.packageName)
+    // 打开时冻结顺序：点签后已选集合变了也不重排，免签在手指下跳位
+    val order = remember(app.packageName) { verbAssignOrder(inAi, current) }
+    Row(
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        order.forEach { item ->
+            when (item) {
+                VerbAssignItem.Ai -> AssignChip(
+                    label = "AI",
+                    selected = inAi,
+                    gold = true,
+                    description = aiPageToggleDescription(inAi)
+                ) { toggleAiApp(context, app, inAi) }
+                is VerbAssignItem.Verb -> AssignChip(
+                    label = item.verb.label,
+                    selected = current == item.verb,
+                    description = "归到「${item.verb.label}」"
                 ) {
-                    Text(
-                        text = verb.label,
-                        fontSize = AILauncherType.Callout.fontSize,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) Color.White else AILauncherColors.current.Title,
-                        maxLines = 1
+                    val next = if (current == item.verb) null else item.verb
+                    VerbCategories.setOverride(context, app.packageName, next)
+                    IslandToasts.show(
+                        if (next == null) "记住了，「${app.label}」只进全部"
+                        else "记住了，「${app.label}」归到「${item.verb.label}」"
                     )
                 }
-            }
-            Box(
-                modifier = Modifier
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(AILauncherColors.current.Card)
-                    .border(1.dp, AILauncherColors.current.Divider, RoundedCornerShape(50))
-                    .semantics { contentDescription = "只进全部应用" }
-                    .clickable {
-                        VerbCategories.setOverride(context, app.packageName, null)
-                        IslandToasts.show("记住了，「${app.label}」只进全部")
-                        onDismiss()
-                    }
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "只进全部",
-                    fontSize = AILauncherType.Callout.fontSize,
-                    color = AILauncherColors.current.Title,
-                    maxLines = 1
-                )
+                VerbAssignItem.AllOnly -> AssignChip(
+                    label = "只进全部",
+                    selected = current == null,
+                    wide = true,
+                    description = "只进全部应用"
+                ) {
+                    VerbCategories.setOverride(context, app.packageName, null)
+                    IslandToasts.show("记住了，「${app.label}」只进全部")
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun AssignChip(
+    label: String,
+    selected: Boolean,
+    gold: Boolean = false,
+    wide: Boolean = false,
+    description: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .height(36.dp)
+            .then(if (wide) Modifier else Modifier.width(36.dp))
+            .clip(RoundedCornerShape(11.dp))
+            .background(
+                when {
+                    selected -> AILauncherColors.current.Title
+                    gold -> AILauncherColors.current.Accent
+                    else -> AILauncherColors.current.Card
+                }
+            )
+            .border(
+                1.dp,
+                when {
+                    selected -> AILauncherColors.current.Title
+                    gold -> AILauncherColors.current.Accent
+                    else -> AILauncherColors.current.Divider
+                },
+                RoundedCornerShape(11.dp)
+            )
+            .semantics { contentDescription = description }
+            .clickable(
+                interactionSource = remember {
+                    androidx.compose.foundation.interaction.MutableInteractionSource()
+                },
+                indication = null
+            ) { onClick() }
+            .padding(horizontal = if (wide) 12.dp else 0.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = AILauncherType.Callout.fontSize,
+            fontWeight = if (selected || gold) FontWeight.SemiBold else FontWeight.Normal,
+            color = when {
+                selected && gold -> AILauncherColors.current.Accent
+                selected -> Color.White
+                gold -> Color.White
+                else -> AILauncherColors.current.Title
+            },
+            maxLines = 1
+        )
     }
 }
 
@@ -405,7 +416,6 @@ internal fun VerbAssignRow(app: AppInfo, onDismiss: () -> Unit) {
 @Composable
 private fun AppMenuBottomActions(
     app: AppInfo,
-    inAiPage: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -415,7 +425,7 @@ private fun AppMenuBottomActions(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 48.dp)
             .clickable {
                 uninstallApp(context, app)
                 onDismiss()

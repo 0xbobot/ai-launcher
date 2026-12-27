@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.ripple
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -271,8 +272,9 @@ internal fun AppCenterGroupHeader(
  * 动词方签（Bob 2026-12-26 C 融合定版，12-27 分类即搜索缩小）：
  * 底部方签排与搜索同排，无「全」签，AI 签固定首位金底，
  * 36dp 方签圆角 11 与应用图标同族，48dp 触控框内左对齐
- * （视觉左缘＝图标左轴），选中墨底，未读砖红角标挂签右上
- * （只计主归类）。搜索圆 40dp 分主次：方的是分类，圆的是行动。
+ * （视觉左缘＝图标左轴），选中墨底；签上不显示未读数
+ * （Bob 2026-12-27，未读只在应用行右轴报）。搜索圆 40dp
+ * 分主次：方的是分类，圆的是行动。
  * 对齐：首签左缘与应用图标左缘同轴（52dp），签横滑。
  */
 internal const val VerbChipSizeDp = 36
@@ -301,14 +303,12 @@ internal fun verbOrderByHabit(
 @Composable
 internal fun AppCenterVerbChipsRow(
     presentVerbs: List<AppVerb>,
-    unreadCounts: Map<AppVerb, Int>,
     selected: AppVerb?,
     onSelect: (AppVerb?) -> Unit,
     // AI 签固定首位（Bob 2026-12-27）：金底同方签设计，长按
     // 「标记为 AI 应用」标记后进 AI 签结果；无 AI 应用不出签。
     aiPresent: Boolean = false,
     aiSelected: Boolean = false,
-    aiUnread: Int = 0,
     onSelectAi: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -323,7 +323,6 @@ internal fun AppCenterVerbChipsRow(
                 VerbChip(
                     label = "AI",
                     selected = aiSelected,
-                    unread = aiUnread,
                     gold = true,
                     onClick = onSelectAi
                 )
@@ -333,7 +332,6 @@ internal fun AppCenterVerbChipsRow(
             VerbChip(
                 label = verb.label,
                 selected = selected == verb,
-                unread = unreadCounts[verb] ?: 0,
                 onClick = { onSelect(if (selected == verb) null else verb) }
             )
         }
@@ -344,7 +342,6 @@ internal fun AppCenterVerbChipsRow(
 private fun VerbChip(
     label: String,
     selected: Boolean,
-    unread: Int,
     gold: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -400,48 +397,31 @@ private fun VerbChip(
                 maxLines = 1
             )
         }
-        if (unread > 0) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    // 签缩 36 后角标内收到签右上角，不探出签外漂移
-                    .offset(x = (-9).dp, y = 2.dp)
-                    .height(15.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(AILauncherColors.current.Alert)
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (unread > 99) "99+" else unread.toString(),
-                    fontSize = AILauncherType.Caption.fontSize,
-                    lineHeight = AILauncherType.Caption.lineHeight,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1
-                )
-            }
-        }
     }
 }
 
 /**
  * 筛选标题行文案（纯函数，Bob 2026-12-27）：一字签在标题写
- * 完整词「聊天 · 6 个应用 · 9 条未读」，不刻意加「搜」字，
- * 无未读不报未读。AI 签与关键字搜索同一套表达。
+ * 完整词「聊天 · 6 个应用」，不刻意加「搜」字，标题不报未读
+ * （未读只在应用行右轴）。AI 签与关键字搜索同一套表达。
  */
-internal fun verbFilterTitle(verb: AppVerb, appCount: Int, unread: Int): String =
-    filterTitleText(verb.fullLabel, appCount, unread)
+internal fun verbFilterTitle(verb: AppVerb, appCount: Int): String =
+    "${verb.fullLabel} · $appCount 个应用"
 
-internal fun aiFilterTitle(appCount: Int, unread: Int): String =
-    filterTitleText("AI 应用", appCount, unread)
+internal fun aiFilterTitle(appCount: Int): String =
+    "AI 应用 · $appCount 个应用"
 
 internal fun keywordFilterTitle(keyword: String, appCount: Int): String =
     "「${keyword.trim()}」· $appCount 个应用"
 
-private fun filterTitleText(name: String, appCount: Int, unread: Int): String =
-    if (unread > 0) "$name · $appCount 个应用 · $unread 条未读"
-    else "$name · $appCount 个应用"
+/**
+ * 键盘是否正在收起到零（纯函数，Bob 2026-12-27 搜索返回一步）：
+ * ime 动画下界为 0 且当前高度已从动画起点明显下降，才算收起；
+ * 键盘升起（高度上升）、换输入法/表情面板调高（下界不为 0）
+ * 都不算，避免误关搜索。
+ */
+internal fun imeClosingToZero(lowerBoundBottomPx: Int, startBottomPx: Int, currentBottomPx: Int): Boolean =
+    lowerBoundBottomPx == 0 && startBottomPx > 0 && currentBottomPx < startBottomPx - 4
 
 /**
  * 旧逐行入场级联已砍（A 分区托盘）：入场改整页滑入（调用点
@@ -1182,12 +1162,10 @@ internal fun AppCenterIntentBottomBar(
     // C 方签融合：动词方签排与搜索同排（签横滑、搜索固定右下）；
     // 筛选/有查询时搜索变 × 清空回初始；上滑签收起只留右钮。
     verbPresent: List<AppVerb> = emptyList(),
-    verbUnreadCounts: Map<AppVerb, Int> = emptyMap(),
     selectedVerb: AppVerb? = null,
     onSelectVerb: (AppVerb?) -> Unit = {},
     aiPresent: Boolean = false,
     aiSelected: Boolean = false,
-    aiUnread: Int = 0,
     onSelectAi: () -> Unit = {},
     verbChipsVisible: Boolean = true,
     onClearFilterAndQuery: () -> Unit = {},
@@ -1379,12 +1357,10 @@ internal fun AppCenterIntentBottomBar(
                     Box(modifier = Modifier.weight(1f)) {
                         AppCenterVerbChipsRow(
                             presentVerbs = verbPresent,
-                            unreadCounts = verbUnreadCounts,
                             selected = selectedVerb,
                             onSelect = onSelectVerb,
                             aiPresent = aiPresent,
                             aiSelected = aiSelected,
-                            aiUnread = aiUnread,
                             onSelectAi = onSelectAi,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1398,10 +1374,16 @@ internal fun AppCenterIntentBottomBar(
                 Box(
                     modifier = Modifier
                         .size(IntentBarCollapsedSizeDp.dp)
+                        // 选中后搜索/清除钮方形灰底（Bob 2026-12-27）：
+                        // 触控框先裁圆，按压涟漪贴钮形不再是方框。
+                        .clip(CircleShape)
                         .semantics {
                             contentDescription = if (filterActive) "清空筛选" else "搜索"
                         }
-                        .clickable {
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(bounded = true)
+                        ) {
                             if (filterActive) onClearFilterAndQuery()
                             else expandAndFocus()
                         }

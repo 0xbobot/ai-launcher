@@ -409,17 +409,6 @@ internal fun AppRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    // 审计全修：无预览时计数贴名字后，不在右端孤悬、右半不空
-                    if (badgeAsTextCount && preview == null && badgeCount > 0) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                            fontSize = AILauncherType.Body.fontSize,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            color = AILauncherColors.current.Alert.copy(alpha = contentAlpha),
-                            maxLines = 1
-                        )
-                    }
                     if (badgeAsTextCount && showPinnedMark && isPinned) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -442,7 +431,10 @@ internal fun AppRow(
                         )
                     }
                 }
-                if (badgeAsTextCount && preview != null && badgeCount > 0) {
+                // 未读计数永远右轴同列（Bob 2026-12-27）：有无预览一个样，
+                // 不再无预览贴名字后、有预览在右两套位置；预览在名字列
+                // 内截断让位，置顶标记留名字后。
+                if (badgeAsTextCount && badgeCount > 0) {
                     Text(
                         text = if (badgeCount > 99) "99+" else badgeCount.toString(),
                         fontSize = AILauncherType.Body.fontSize,

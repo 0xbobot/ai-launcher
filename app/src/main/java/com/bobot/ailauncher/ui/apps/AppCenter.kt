@@ -5,6 +5,7 @@
 
 package com.bobot.ailauncher.ui.apps
 
+import android.app.Activity
 import android.content.Intent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -344,9 +345,6 @@ fun AppCenterContent(
         val assistPackages = AiAssistPackages.get(context)
         azApps.filter { isAiApp(it.packageName, mapping, assistPackages) }
     }
-    val aiUnread = remember(aiApps, badgeCounts) {
-        aiApps.sumOf { badgeCounts[it.packageName] ?: 0 }
-    }
     val filterActive = selectedVerb != null || aiSelected
     val verbApps = remember(azApps, aiApps, verbByPackage, selectedVerb, aiSelected, badgeCounts) {
         val base = when {
@@ -358,9 +356,6 @@ fun AppCenterContent(
             compareByDescending<AppInfo> { badgeCounts[it.packageName] ?: 0 }
                 .thenBy { it.label.toString() }
         )
-    }
-    val filterUnread = remember(verbApps, badgeCounts) {
-        verbApps.sumOf { badgeCounts[it.packageName] ?: 0 }
     }
     // 选中词因改归类变空时自动回全部，不留空筛选；AI 同理。
     LaunchedEffect(presentVerbs, selectedVerb) {
@@ -1214,6 +1209,85 @@ fun AppCenterContent(
             focusManager.clearFocus()
         }
     }
+    // 搜索返回一步（Bob 2026-12-27 真机：双信号仍两步——第一次
+    // 返回只收键盘、顶栏落到底部，第二次才回按钮）。返回被输入法
+    // 吃掉应用收不到，改听键盘收起动画本身：动画一开始下降就同步
+    // 关搜索回按钮态，与顶栏「取消」同一动作，不等键盘收完、
+    // 无中间态。双信号保留兜底（无动画的输入法走 inset 落假）。
+    val cancelSearchNow by rememberUpdatedState {
+        if (intentSearchOpen || intentFocused) {
+            intentSearchOpen = false
+            intentFocused = false
+            focusManager.clearFocus()
+        }
+    }
+    val decorView = remember(context) {
+        var ctx: android.content.Context? = context
+        while (ctx is android.content.ContextWrapper && ctx !is Activity) {
+            ctx = ctx.baseContext
+        }
+        (ctx as? Activity)?.window?.decorView
+    }
+    DisposableEffect(decorView) {
+        val view = decorView
+        if (view == null) {
+            onDispose { }
+        } else {
+            var animLowerBound = -1
+            var animStartBottom = 0
+            val callback = object : androidx.core.view.WindowInsetsAnimationCompat.Callback(
+                DISPATCH_MODE_CONTINUE_ON_SUBTREE
+            ) {
+                override fun onPrepare(
+                    animation: androidx.core.view.WindowInsetsAnimationCompat
+                ) {
+                    if (animation.typeMask and
+                        androidx.core.view.WindowInsetsCompat.Type.ime() != 0
+                    ) {
+                        animLowerBound = -1
+                        animStartBottom = androidx.core.view.ViewCompat
+                            .getRootWindowInsets(view)
+                            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+                            ?.bottom ?: 0
+                    }
+                }
+
+                override fun onStart(
+                    animation: androidx.core.view.WindowInsetsAnimationCompat,
+                    bounds: androidx.core.view.WindowInsetsAnimationCompat.BoundsCompat
+                ): androidx.core.view.WindowInsetsAnimationCompat.BoundsCompat {
+                    if (animation.typeMask and
+                        androidx.core.view.WindowInsetsCompat.Type.ime() != 0
+                    ) {
+                        animLowerBound = bounds.lowerBound.bottom
+                        if (animStartBottom == 0) {
+                            animStartBottom = androidx.core.view.ViewCompat
+                                .getRootWindowInsets(view)
+                                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+                                ?.bottom ?: 0
+                        }
+                    }
+                    return bounds
+                }
+
+                override fun onProgress(
+                    insets: androidx.core.view.WindowInsetsCompat,
+                    runningAnimations: MutableList<androidx.core.view.WindowInsetsAnimationCompat>
+                ): androidx.core.view.WindowInsetsCompat {
+                    val imeBottom = insets
+                        .getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+                    if (imeClosingToZero(animLowerBound, animStartBottom, imeBottom)) {
+                        cancelSearchNow()
+                    }
+                    return insets
+                }
+            }
+            androidx.core.view.ViewCompat.setWindowInsetsAnimationCallback(view, callback)
+            onDispose {
+                androidx.core.view.ViewCompat.setWindowInsetsAnimationCallback(view, null)
+            }
+        }
+    }
     // 返回分层（Bob 2026-12-27）：搜索态返回回按钮态；分类/AI
     // 筛选态返回清空回初始；初始态不接，落 MainScreen 回首页。
     // 一层一退，不跳级。
@@ -1511,8 +1585,8 @@ fun AppCenterContent(
                     )
                 } else if (filterSnapshot && (aiSnapshot || verbSnapshot != null)) {
                 AppCenterVerbSection(
-                    title = if (aiSnapshot || verbSnapshot == null) aiFilterTitle(verbApps.size, filterUnread)
-                        else verbFilterTitle(verbSnapshot, verbApps.size, filterUnread),
+                    title = if (aiSnapshot || verbSnapshot == null) aiFilterTitle(verbApps.size)
+                        else verbFilterTitle(verbSnapshot, verbApps.size),
                     hint = if (aiSnapshot) "没搜对？长按应用可标记为 AI 应用"
                         else "没搜对？长按应用换个分类",
                     apps = verbApps,
@@ -1701,7 +1775,6 @@ fun AppCenterContent(
                 }
             },
             verbPresent = if (searching) emptyList() else presentVerbs,
-            verbUnreadCounts = verbUnread,
             selectedVerb = selectedVerb,
             onSelectVerb = {
                 selectedVerb = it
@@ -1709,7 +1782,6 @@ fun AppCenterContent(
             },
             aiPresent = !searching && aiApps.isNotEmpty(),
             aiSelected = aiSelected,
-            aiUnread = aiUnread,
             onSelectAi = {
                 aiSelected = !aiSelected
                 if (aiSelected) selectedVerb = null

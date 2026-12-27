@@ -501,10 +501,34 @@ class AppCenterMagTest {
     @Test
     fun filterTitle_fullWordNoSearchPrefix() {
         // 一字签标题写完整词，不刻意加「搜」字；AI/关键字同逻辑
-        assertEquals("聊天 · 6 个应用 · 9 条未读", verbFilterTitle(AppVerb.CHAT, 6, 9))
-        assertEquals("办公 · 3 个应用", verbFilterTitle(AppVerb.WORK, 3, 0))
-        assertEquals("AI 应用 · 5 个应用 · 2 条未读", aiFilterTitle(5, 2))
+        assertEquals("聊天 · 6 个应用", verbFilterTitle(AppVerb.CHAT, 6))
+        assertEquals("办公 · 3 个应用", verbFilterTitle(AppVerb.WORK, 3))
+        assertEquals("AI 应用 · 5 个应用", aiFilterTitle(5))
         assertEquals("「微」· 2 个应用", keywordFilterTitle("微", 2))
+    }
+
+    @Test
+    fun imeClosingToZero_onlyWhenDroppingToZero() {
+        // 键盘收起到零：下界 0 且高度明显下降
+        assertTrue(imeClosingToZero(0, 800, 700))
+        // 键盘升起：高度上升不算
+        assertTrue(!imeClosingToZero(0, 0, 300))
+        assertTrue(!imeClosingToZero(0, 800, 800))
+        // 表情面板调高/换输入法：下界不为 0 不算
+        assertTrue(!imeClosingToZero(400, 800, 600))
+    }
+
+    @Test
+    fun verbAssignOrder_selectedFirstMultiSelect() {
+        // AI＋动词多选并列排前，其余随后；无归类时只进全部算已选
+        val order = verbAssignOrder(inAi = true, current = AppVerb.WORK)
+        assertEquals(
+            listOf(VerbAssignItem.Ai, VerbAssignItem.Verb(AppVerb.WORK)),
+            order.take(2)
+        )
+        assertEquals(10, order.size)
+        val none = verbAssignOrder(inAi = false, current = null)
+        assertEquals(VerbAssignItem.AllOnly, none.first())
     }
 
     @Test
