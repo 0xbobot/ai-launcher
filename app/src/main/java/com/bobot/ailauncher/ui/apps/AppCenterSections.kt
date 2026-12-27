@@ -529,17 +529,12 @@ internal data class AppCenterStickyTrailState(
 /** 轨容量 9 格：可见窗口是最近 9 个，左→右最新→最旧。 */
 internal const val AppCenterStickyTrailCapacity = 9
 
-/** 流容量：信封占首槽，其余整行归轨（顶部未读总览已删，
- * Bob 2026-12-26：不需要这个概览）。 */
-internal fun stickyTrailStreamCapacity(envelopeOffset: Int): Int =
-    (AppCenterStickyTrailCapacity - envelopeOffset).coerceAtLeast(1)
-
-/** 流槽位是否可见：只有窗口内（信封槽之后）可见；待收候选在
- * envelopeOffset-1、挤出候选在容量外，都不可见。有信封时待收
- * 候选落在 0 号槽——此前按 0..容量判可见，候选图标盖住固定
- * 信封，滚动回退时信封才闪现一帧（Bob 2026-12-27 录屏）。 */
-internal fun stickyTrailSlotVisible(position: Int, envelopeOffset: Int): Boolean =
-    position in envelopeOffset until AppCenterStickyTrailCapacity
+/** 流槽位是否可见：只有窗口内可见；待收候选在 -1、挤出候选
+ * 在容量外，都不可见。信封是未读组徽章、流中普通一员
+ * （Bob 2026-12-27：不固定首槽，随新元素挤推、挤出丢弃、
+ * 回退随流回来），与字母徽章同一口径。 */
+internal fun stickyTrailSlotVisible(position: Int): Boolean =
+    position in 0 until AppCenterStickyTrailCapacity
 
 /** 可见窗口在流中的下标（左→右降序）：最近 9 个，超量右端丢弃。 */
 internal fun stickyTrailWindowIndices(
@@ -671,9 +666,6 @@ internal fun AppCenterStickyTrailRow(
     // rail scrub 聚焦项（聚焦窗，Bob 2026-12-24）：轨内对应徽章
     // 同步金色强调，松手 null 恢复；只动徽章配色，不动轨布局。
     railFocusItem: RailItem? = null,
-    // 信封进轨首槽（有未读时）；顶部未读总览已删（Bob 2026-12-26）。
-    unreadAppCount: Int = 0,
-    onJumpUnread: () -> Unit = {},
     onLaunchApp: (AppInfo) -> Unit,
     onJumpToSection: (AppCenterStickySection) -> Unit,
     // 设置齿轮（Bob 2026-12-26）：放原总览位靠右固定，随列表
@@ -682,10 +674,10 @@ internal fun AppCenterStickyTrailRow(
     settingsGearOffsetPx: Int = 0,
     onOpenSettings: () -> Unit = {},
 ) {
-    // 信封已固定首槽，流里的未读徽章不再重复渲染（应用照常入轨）。
-    val passed = trail.passedEntries.filter {
-        !(it.app == null && it.section.badge == AppCenterStickyBadge.Unread)
-    }
+    // 信封（未读组徽章）是流中普通一员：未读组滚过才入轨，
+    // 被新元素逐格挤右、挤出窗口丢弃，回退时随流回来
+    // （Bob 2026-12-27：信封固定在那怎么不一起往前推）。
+    val passed = trail.passedEntries
     // 批量跳过或快速 fling 逐帧单步（变化间隔过短）都贴合不逐个演，
     // 否则 360ms 动画积压、轨元素半路错位（见 stickyTrailAnimDurationMs）。
     var prevPassedCount by remember { mutableIntStateOf(passed.size) }
@@ -738,26 +730,18 @@ internal fun AppCenterStickyTrailRow(
             )
             return@Box
         }
-        // 信封固定首槽（有未读时），连续流整体右移一槽、
-        // 窗口容量少一格；整行归轨，无右侧总览区。
-        val envelopeOffset = if (unreadAppCount > 0) 1 else 0
-        val streamCapacity = stickyTrailStreamCapacity(envelopeOffset)
-        // 连续流渲染：可见窗口最近 N 个（最新最左），另带上下各
+        // 连续流渲染：可见窗口最近 9 个（最新最左），另带上下各
         // 一个候选槽（透明不可点），进出只动位移与透明度，其余
-        // 元素平移补位；槽宽恒定，宽度永不变化。
-        val window = stickyTrailWindowIndices(passed.size, streamCapacity)
+        // 元素平移补位；槽宽恒定，宽度永不变化。信封在流中
+        // 同样被挤推/丢弃/回退，不占固定槽。
+        val window = stickyTrailWindowIndices(passed.size)
         val render: List<Pair<Int, Int>> = buildList {
-            // 待收候选若是未读徽章不渲染：固定信封已代表它，
-            // 再渲染一份会与信封同槽重叠（无障碍也重复）。
-            val next = trail.nextEntry
-            if (next != null &&
-                !(next.app == null && next.section.badge == AppCenterStickyBadge.Unread)
-            ) add(passed.size to envelopeOffset - 1)
+            if (trail.nextEntry != null) add(passed.size to -1)
             window.forEachIndexed { position, index ->
-                add(index to position + envelopeOffset)
+                add(index to position)
             }
-            val overflow = passed.size - streamCapacity - 1
-            if (overflow >= 0) add(overflow to envelopeOffset + streamCapacity)
+            val overflow = passed.size - AppCenterStickyTrailCapacity - 1
+            if (overflow >= 0) add(overflow to AppCenterStickyTrailCapacity)
         }
         for ((index, position) in render) {
             val entry = if (index == passed.size) trail.nextEntry!! else passed[index]
@@ -765,7 +749,7 @@ internal fun AppCenterStickyTrailRow(
             key(entry.id) {
                 StickyTrailSlot(
                     position = position,
-                    visible = stickyTrailSlotVisible(position, envelopeOffset),
+                    visible = stickyTrailSlotVisible(position),
                     durationMs = durationMs,
                     clickLabel = if (app != null) "打开${app.label}"
                         else "跳到${stickyBadgeLabel(entry.section)}",
@@ -780,30 +764,6 @@ internal fun AppCenterStickyTrailRow(
                         reduceMotion = reduceMotion
                     )
                 }
-            }
-        }
-        // 信封最后渲染压在流之上：回退时待收候选滑回 0 号槽
-        // 淡出，须从信封底下过，不盖住信封闪现。
-        if (envelopeOffset == 1) {
-            StickyTrailSlot(
-                position = 0,
-                visible = true,
-                durationMs = 0,
-                clickLabel = "跳到未读",
-                onClick = onJumpUnread
-            ) {
-                StickyTrailEntryContent(
-                    AppCenterStickyTrailEntry(
-                        AppCenterStickySection(
-                            badge = AppCenterStickyBadge.Unread,
-                            headerIndex = 0,
-                            appStartIndex = 0,
-                            apps = emptyList()
-                        )
-                    ),
-                    emphasized = railFocusItem == RailItem.Unread,
-                    reduceMotion = reduceMotion
-                )
             }
         }
     }

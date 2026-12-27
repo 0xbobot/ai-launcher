@@ -1429,10 +1429,6 @@ fun AppCenterContent(
                 searchCount = displayResults?.size ?: 0,
                 reduceMotion = reduceMotion,
                 railFocusItem = railFocusItem,
-                unreadAppCount = unreadApps.size,
-                onJumpUnread = {
-                    scope.launch { listState.animateScrollToItem(unreadFirstIndex) }
-                },
                 onLaunchApp = { launchApp(it) },
                 onJumpToSection = { section ->
                     scope.launch { listState.animateScrollToItem(section.headerIndex) }

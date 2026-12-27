@@ -85,24 +85,14 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun stickyTrailStreamCapacity_envelopeOnly() {
-        // 顶部总览已删：整行归轨，只让信封首槽
-        assertEquals(9, stickyTrailStreamCapacity(0))
-        assertEquals(8, stickyTrailStreamCapacity(1))
-    }
-
-    @Test
-    fun stickyTrailSlotVisible_candidateNeverCoversEnvelope() {
-        // 有信封：待收候选在 0 号槽不可见（此前盖住信封、
-        // 回退滚动时信封闪现），窗口 1..8 可见，挤出 9 不可见
-        assertEquals(false, stickyTrailSlotVisible(0, envelopeOffset = 1))
-        assertEquals(true, stickyTrailSlotVisible(1, envelopeOffset = 1))
-        assertEquals(true, stickyTrailSlotVisible(8, envelopeOffset = 1))
-        assertEquals(false, stickyTrailSlotVisible(9, envelopeOffset = 1))
-        // 无信封：待收候选在 -1 不可见，窗口 0..8 可见
-        assertEquals(false, stickyTrailSlotVisible(-1, envelopeOffset = 0))
-        assertEquals(true, stickyTrailSlotVisible(0, envelopeOffset = 0))
-        assertEquals(false, stickyTrailSlotVisible(9, envelopeOffset = 0))
+    fun stickyTrailSlotVisible_envelopeFlowsWithStream() {
+        // 信封是流中普通一员（Bob 2026-12-27 不固定首槽）：
+        // 待收候选在 -1 不可见，窗口 0..8 可见，挤出 9 不可见；
+        // 信封被挤到 8 仍可见、挤到 9 即丢弃，回退随流回来。
+        assertEquals(false, stickyTrailSlotVisible(-1))
+        assertEquals(true, stickyTrailSlotVisible(0))
+        assertEquals(true, stickyTrailSlotVisible(8))
+        assertEquals(false, stickyTrailSlotVisible(9))
     }
 
     @Test
