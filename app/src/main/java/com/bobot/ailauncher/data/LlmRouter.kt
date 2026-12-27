@@ -456,18 +456,14 @@ object LlmRouter {
         null
     }
 
-    private val SYSTEM_PROMPT = """
+    /**
+     * 意图整合：能力清单由能力表生成（IntentRegistry.llmCapabilityList），
+     * 与白名单同源，不再手写 id（此前 calendar/mail 与能力表漂移）。
+     */
+    private fun systemPrompt(capabilityList: String): String = """
         你是一个手机桌面助手的意图路由模块。用户说一句话，你判断它对应哪个能力。
         能力 id 列表：
-        ditie(地铁), dache(打车), hangban(航班), zuche(租车), huoche(火车), jiudian(酒店),
-        daohang(导航),
-        doubao(豆包), deepseek(DeepSeek), kimi(Kimi), yuanbao(元宝),
-        zhifubao(支付宝),
-        wechat(微信), qq(QQ), weibo(微博), xiaohongshu(小红书), douyin(抖音),
-        feishu(飞书), calendar(日历), mail(邮箱),
-        meituan(美团), eleme(饿了么), dianping(大众点评),
-        jd(京东), taobao(淘宝), pdd(拼多多),
-        yinyue(音乐), shipin(视频), liaotian(聊天)。
+        $capabilityList。
         无法对应任何能力时，capability_id 填 "none"。
         只返回 JSON，不要任何其他文字，格式如下：
         {"capability_id":"dache","params":{"from":"","to":""},"reply":"一句话回复"}
@@ -484,14 +480,15 @@ object LlmRouter {
         apiKey: String,
         model: String,
         input: String,
-        validIds: Set<String>
+        validIds: Set<String>,
+        capabilityList: String = ""
     ): LlmCallResult = withContext(Dispatchers.IO) {
         try {
             val url = "${LlmConfig.normalizeBaseUrl(baseUrl)}/chat/completions"
             val body = JSONObject()
                 .put("model", model)
                 .put("messages", JSONArray().apply {
-                    put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+                    put(JSONObject().put("role", "system").put("content", systemPrompt(capabilityList)))
                     put(JSONObject().put("role", "user").put("content", input))
                 })
                 .put("temperature", 0.1)

@@ -113,6 +113,7 @@ import com.bobot.ailauncher.data.verbForApp
 import com.bobot.ailauncher.data.verbUnreadCounts
 import com.bobot.ailauncher.data.AppSearchIndex
 import com.bobot.ailauncher.data.CapabilityRegistry
+import com.bobot.ailauncher.data.IntentRegistry
 import com.bobot.ailauncher.ui.home.clearIntentFocusOnOutsideTap
 import com.bobot.ailauncher.data.AppUsageTracker
 import com.bobot.ailauncher.data.HiddenApps
@@ -964,7 +965,11 @@ fun AppCenterContent(
                 LlmConfig.getApiKey(context),
                 LlmConfig.getModel(context),
                 q,
-                CapabilityRegistry.validIds()
+                CapabilityRegistry.validIds(),
+                // 意图整合：提示词能力清单由能力表生成，与白名单同源
+                IntentRegistry.llmCapabilityList(
+                    CapabilityRegistry.groups().flatMap { it.capabilities }
+                )
             )
             when (result) {
                 is LlmCallResult.Ok -> {
@@ -1030,6 +1035,13 @@ fun AppCenterContent(
         if (q.isEmpty()) return
         val capId = lastLlmCapabilityId
         UserIntentMapping.save(context, q, app.packageName)
+        // 校准统一回写：这句命中动词意图时，点名即归类——签与搜索
+        // 展开下次都认（同一覆盖层）。
+        IntentRegistry.verbsForQuery(
+            q.trim().lowercase().replace(" ", "")
+        ).singleOrNull()?.let { verb ->
+            VerbCategories.setOverride(context, app.packageName, verb)
+        }
         val opened = launchApp(app)
         scope.launch(Dispatchers.IO) {
             DeepLinkServiceReport.reportUserMapping(q, app.packageName, capId, opened)

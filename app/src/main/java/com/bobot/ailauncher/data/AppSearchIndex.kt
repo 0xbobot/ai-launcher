@@ -27,83 +27,9 @@ object AppSearchIndex {
         return if (first in 'a'..'z') first.uppercaseChar() else '#'
     }
 
-    /** 自然语言 → 包名片段（命中任一片段即相关） */
-    private val keywordPackages: Map<String, List<String>> = mapOf(
-        "打车" to listOf("didi", "t3go", "caocao", "autonavi", "baidumap"),
-        "叫车" to listOf("didi", "t3go", "caocao"),
-        "导航" to listOf("autonavi", "baidumap", "tencent.map", "navi"),
-        "地图" to listOf("autonavi", "baidumap", "tencent.map"),
-        // 429（Bob 2026-11-05：应用中心搜“查去机场的地铁”应出地图应用）：
-        // 能力池关键字补进映射——地铁走地图（高德/百度/腾讯地图，另含
-        // 专用地铁应用的 metro 片段）。
-        "地铁" to listOf("autonavi", "baidumap", "tencent.map", "metro"),
-        "外卖" to listOf("meituan", "ele.me", "eleme"),
-        "点餐" to listOf("meituan", "ele.me", "eleme"),
-        "购物" to listOf("taobao", "jingdong", "pinduoduo", "vipshop", "suning"),
-        "网购" to listOf("taobao", "jingdong", "pinduoduo"),
-        "买东西" to listOf("taobao", "jingdong", "pinduoduo"),
-        "支付" to listOf("alipay", "unionpay", "tencent.mm"),
-        "付款" to listOf("alipay", "unionpay"),
-        "银行" to listOf("icbc", "ccb.start", "cmbchina", "bank"),
-        // 能力问题批（Bob 2026-10-25）：英文音乐应用包名里都有 music，
-        // 不补这一片段时「听歌」永远搜不到 Spotify/Apple Music/
-        // YouTube Music；「听歌」再补 kuwo 与「音乐」对齐。
-        "音乐" to listOf("cloudmusic", "qqmusic", "kugou", "kuwo", "music"),
-        "听歌" to listOf("cloudmusic", "qqmusic", "kugou", "kuwo", "music"),
-        // 搜索同义词批（Bob 2026-11-05：搜“我想听周杰伦的歌”得 0 款，
-        // 改成“音乐”才出 5 款——“歌”没进映射；与内容抽取 parseContent
-        // “听X的歌”口径对齐）。“歌曲”由“歌”子串覆盖，单独立项便于查。
-        "歌" to listOf("cloudmusic", "qqmusic", "kugou", "kuwo", "music"),
-        "歌曲" to listOf("cloudmusic", "qqmusic", "kugou", "kuwo", "music"),
-        "视频" to listOf("qiyi.video", "qqlive", "youku", "mgtv.tv", "bili", "youtube"),
-        "看剧" to listOf("qiyi.video", "qqlive", "youku", "mgtv.tv"),
-        // 搜索同义词批（Bob 2026-11-05）：同类缺口——“追剧/看电影/订机票”
-        // 等常见说法里的能力词不在映射里，整句搜不到。
-        // “剧”走“看剧”同款（剧集应用）；“电影”走“视频”同款。
-        "剧" to listOf("qiyi.video", "qqlive", "youku", "mgtv.tv"),
-        "电影" to listOf("qiyi.video", "qqlive", "youku", "mgtv.tv", "bili", "youtube"),
-        "拍照" to listOf("mtxx", "lemon", "camera"),
-        "修图" to listOf("mtxx", "lemon"),
-        "浏览器" to listOf("quark", "ucmobile", "chrome", "browser"),
-        "上网" to listOf("quark", "ucmobile", "chrome", "browser"),
-        "邮件" to listOf("mobimail", "qqmail", "mail", "email"),
-        "邮箱" to listOf("mobimail", "qqmail", "mail", "email"),
-        "日历" to listOf("calendar"),
-        // 429：能力池关键字——日程走日历（与“日历”同口径）。
-        "日程" to listOf("calendar"),
-        "备忘" to listOf("note", "notion", "weread"),
-        "记东西" to listOf("note", "notion", "memo"),
-        "笔记" to listOf("note", "notion", "youdao"),
-        "记事" to listOf("note", "memo"),
-        "办公" to listOf("rimet", "lark", "wps", "dingtalk"),
-        "开会" to listOf("rimet", "lark", "tencentmeeting", "zoom"),
-        "聊天" to listOf("tencent.mm", "mobileqq", "lark"),
-        "社交" to listOf("tencent.mm", "xiaohongshu", "weibo", "douyin", "zhihu"),
-        "刷视频" to listOf("aweme", "gifmaker", "bili", "youtube"),
-        "短视频" to listOf("aweme", "gifmaker"),
-        "看书" to listOf("weread", "dragon.read", "qidian", "zhihu"),
-        "阅读" to listOf("weread", "dragon.read", "kindle"),
-        "小说" to listOf("dragon.read", "qidian"),
-        "旅游" to listOf("ctrip", "qunar", "taobao.trip"),
-        "订票" to listOf("ctrip", "mobileticket", "qunar"),
-        "火车票" to listOf("mobileticket", "ctrip"),
-        // 搜索同义词批：常见说法“高铁”不含“火车票”，整句搜不到。
-        "高铁" to listOf("mobileticket", "ctrip"),
-        // 429：能力池关键字——航班走航旅应用（携程/去哪儿/飞猪/航旅纵横/飞常准，
-        // 另含 flight 通用片段）。
-        "航班" to listOf("ctrip", "qunar", "taobao.trip", "flight", "umetrip", "variflight"),
-        // 搜索同义词批：常见说法“订机票”不含“航班/订票”，整句搜不到。
-        "机票" to listOf("ctrip", "qunar", "taobao.trip", "flight", "umetrip", "variflight"),
-        "酒店" to listOf("ctrip", "qunar", "meituan"),
-        "运动" to listOf("keep", "codoon", "gps"),
-        // 搜索同义词批：常见说法“健身”不含“运动/跑步”，整句搜不到。
-        "健身" to listOf("keep", "codoon", "gps"),
-        "跑步" to listOf("keep", "codoon"),
-        "输入法" to listOf("inputmethod", "sogou", "iflytek"),
-        "天气" to listOf("weather"),
-        "新闻" to listOf("news", "toutiao", "tencent.news"),
-        "资讯" to listOf("news", "toutiao"),
-    )
+    /** 自然语言别名 → 包名片段：唯一事实源在 IntentRegistry（意图整合三期）。 */
+    private val keywordPackages: Map<String, List<String>> =
+        IntentRegistry.aliasFragments
 
     /** 拼音字典（assets/pinyin_dict.json，20924 字，懒加载一次） */
     @Volatile
@@ -174,7 +100,11 @@ object AppSearchIndex {
         if (q.isBlank()) return index.map { it.app }
         ensureKeywordsLoaded(context)
         val keywordPkgs = keywordPackagesFor(q, keywordPinyin)
-        val ranked = rank(index, q, keywordPkgs) { pkg ->
+        // 意图整合：打字命中动词完整词/别名（聊天/观看/出行…）展开该类
+        // 全部应用，与点签同一组；AI 同理。归类读同一覆盖层（长按改
+        // 归类/AI 标记），校准一次签与搜索全生效。
+        val intentPkgs = intentPackagesFor(context, q, index)
+        val ranked = rank(index, q, keywordPkgs, intentPkgs) { pkg ->
             AppUsageTracker.usageScoreForSearch(context, pkg)
         }
         // 反馈闭环（Bob 2026-11-06）：这句以前被用户在选择器里点名过，
@@ -205,6 +135,30 @@ object AppSearchIndex {
                 }
             }
         }
+    }
+
+    /**
+     * 意图展开的包名集（生产入口）：动词别名命中展开该类（归类含用户
+     * 覆盖），AI 意图展开 AI 应用（标记/名单/助手意图同口径）。
+     */
+    private fun intentPackagesFor(
+        context: Context,
+        q: String,
+        index: List<Entry>
+    ): Set<String> {
+        val verbs = IntentRegistry.verbsForQuery(q)
+        val ai = IntentRegistry.isAiQuery(q)
+        if (verbs.isEmpty() && !ai) return emptySet()
+        val overrides = VerbCategories.getOverrides(context)
+        val mapping = if (ai) CustomCategories.getMapping(context) else emptyMap()
+        val assist = if (ai) AiAssistPackages.get(context) else emptySet()
+        return index.map { it.app }
+            .filter { app ->
+                verbForApp(app.packageName, app.label.toString(), overrides) in verbs ||
+                    (ai && isAiApp(app.packageName, mapping, assist))
+            }
+            .map { it.packageName }
+            .toSet()
     }
 
     // ---------- 反馈闭环（Bob 2026-11-06：识别不到时，让用户重试/选应用） ----------
@@ -311,6 +265,7 @@ object AppSearchIndex {
         index: List<Entry>,
         q: String,
         keywordPkgs: Set<String>,
+        intentPkgs: Set<String> = emptySet(),
         usageOf: (String) -> Double
     ): List<AppInfo> {
         if (q.isBlank()) return index.map { it.app }
@@ -319,7 +274,9 @@ object AppSearchIndex {
         for (e in index) {
             val name = e.app.label.toString().lowercase().replace(" ", "")
             val pkg = e.app.packageName.lowercase()
-            val score = scoreFor(q, name, pkg, e.pinyinFull, e.pinyinInitials, keywordPkgs)
+            val base = scoreFor(q, name, pkg, e.pinyinFull, e.pinyinInitials, keywordPkgs)
+            // 意图展开组与关键词同档 80，名称精确命中仍在前
+            val score = if (e.app.packageName in intentPkgs) maxOf(base, 80) else base
             if (score > 0) hits += Hit(e.app, score, usageOf(e.app.packageName))
         }
         // 意图改进一批：同档分内按使用频次破同分（只破同分——排序键档分在前，
