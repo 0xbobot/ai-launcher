@@ -272,25 +272,23 @@ fun AppShortcutInline(
 /**
  * 长按卡分类签排（Bob 2026-12-27 精简）：删「归到哪一类」
  * 标题行，签本身说话；已选标签排最前（AI 与动词可多选并列
- * 墨底），其余按词表序横滑。顺序在卡打开时冻结，点签切换
- * 不关卡、签不跳位，选中态原地变色。签 36dp 与底部方签
- * 同尺寸同圆角。快捷方式统一竖排在签排上方（长名不截）。
+ * 其余按词表序横滑。顺序在卡打开时冻结，点签切换不关卡、
+ * 签不跳位，选中态原地变色。Bob 2026-12-27：标签太重，
+ * 弱化为 30dp 小签、无边框、选中只用浅底，不加「全部」选项
+ * （再点已选动词即取消归类）。快捷方式统一竖排在签排上方。
  */
 internal sealed interface VerbAssignItem {
     data object Ai : VerbAssignItem
     data class Verb(val verb: AppVerb) : VerbAssignItem
-    data object AllOnly : VerbAssignItem
 }
 
-/** 已选排前（纯函数）：AI/动词多选并列在前，未选随后；无动词归类时「只进全部」算已选。 */
+/** 已选排前（纯函数）：AI/动词多选并列在前，未选随后；不设「全部」选项。 */
 internal fun verbAssignOrder(inAi: Boolean, current: AppVerb?): List<VerbAssignItem> {
     val all = listOf(VerbAssignItem.Ai) +
-        AppVerb.entries.map { VerbAssignItem.Verb(it) } +
-        VerbAssignItem.AllOnly
+        AppVerb.entries.map { VerbAssignItem.Verb(it) }
     fun selected(item: VerbAssignItem): Boolean = when (item) {
         VerbAssignItem.Ai -> inAi
         is VerbAssignItem.Verb -> current == item.verb
-        VerbAssignItem.AllOnly -> current == null
     }
     return all.filter { selected(it) } + all.filter { !selected(it) }
 }
@@ -332,15 +330,6 @@ internal fun VerbAssignRow(app: AppInfo) {
                         else "记住了，「${app.label}」归到「${item.verb.label}」"
                     )
                 }
-                VerbAssignItem.AllOnly -> AssignChip(
-                    label = "只进全部",
-                    selected = current == null,
-                    wide = true,
-                    description = "只进全部应用"
-                ) {
-                    VerbCategories.setOverride(context, app.packageName, null)
-                    IslandToasts.show("记住了，「${app.label}」只进全部")
-                }
             }
         }
     }
@@ -351,30 +340,19 @@ private fun AssignChip(
     label: String,
     selected: Boolean,
     gold: Boolean = false,
-    wide: Boolean = false,
     description: String,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .height(36.dp)
-            .then(if (wide) Modifier else Modifier.width(36.dp))
-            .clip(RoundedCornerShape(11.dp))
+            .height(30.dp)
+            .width(32.dp)
+            .clip(RoundedCornerShape(9.dp))
             .background(
                 when {
-                    selected -> AILauncherColors.current.Title
-                    gold -> AILauncherColors.current.Accent
-                    else -> AILauncherColors.current.Card
+                    selected -> AILauncherColors.current.AccentSoft
+                    else -> Color.Transparent
                 }
-            )
-            .border(
-                1.dp,
-                when {
-                    selected -> AILauncherColors.current.Title
-                    gold -> AILauncherColors.current.Accent
-                    else -> AILauncherColors.current.Divider
-                },
-                RoundedCornerShape(11.dp)
             )
             .semantics { contentDescription = description }
             .clickable(
@@ -383,18 +361,18 @@ private fun AssignChip(
                 },
                 indication = null
             ) { onClick() }
-            .padding(horizontal = if (wide) 12.dp else 0.dp),
+
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            fontSize = AILauncherType.Callout.fontSize,
-            fontWeight = if (selected || gold) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = AILauncherType.Footnote.fontSize,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = when {
                 selected && gold -> AILauncherColors.current.Accent
-                selected -> Color.White
-                gold -> Color.White
-                else -> AILauncherColors.current.Title
+                selected -> AILauncherColors.current.Title
+                gold -> AILauncherColors.current.Accent
+                else -> AILauncherColors.current.Hint
             },
             maxLines = 1
         )

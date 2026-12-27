@@ -520,15 +520,15 @@ class AppCenterMagTest {
 
     @Test
     fun verbAssignOrder_selectedFirstMultiSelect() {
-        // AI＋动词多选并列排前，其余随后；无归类时只进全部算已选
+        // AI＋动词多选并列排前，其余随后；不设「全部」选项
         val order = verbAssignOrder(inAi = true, current = AppVerb.WORK)
         assertEquals(
             listOf(VerbAssignItem.Ai, VerbAssignItem.Verb(AppVerb.WORK)),
             order.take(2)
         )
-        assertEquals(10, order.size)
+        assertEquals(9, order.size)
         val none = verbAssignOrder(inAi = false, current = null)
-        assertEquals(VerbAssignItem.AllOnly, none.first())
+        assertEquals(VerbAssignItem.Ai, none.first())
     }
 
     @Test
