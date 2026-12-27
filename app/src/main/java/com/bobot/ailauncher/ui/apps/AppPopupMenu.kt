@@ -181,10 +181,13 @@ fun AppPopupMenu(
         // 「卸载」并排，左灯泡、右红色卸载，中间细分隔线，
         // 两半等宽可点；与应用中心内联菜单共用同一组件。
         VerbAssignRow(app = app)
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            color = AILauncherColors.current.Divider
-        )
+        // 无快捷方式时不留分隔线，卡片只剩头+签+小卸载，不占大卡
+        if (shortcuts.isNotEmpty()) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = AILauncherColors.current.Divider
+            )
+        }
         AppMenuBottomActions(
             app = app,
             onDismiss = onDismiss,
@@ -256,10 +259,12 @@ fun AppShortcutInline(
         // 底部一行（Bob 2026-12-16 提议）：与程序坞长按菜单共用
         // 同一组件——「AI 应用」标记与「卸载」并排两半等宽。
         VerbAssignRow(app = app)
-        androidx.compose.material3.HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 24.dp),
-            color = AILauncherColors.current.Divider
-        )
+        if (shortcuts.isNotEmpty()) {
+            androidx.compose.material3.HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = AILauncherColors.current.Divider
+            )
+        }
         AppMenuBottomActions(
             app = app,
             onDismiss = onDismiss
@@ -403,13 +408,13 @@ private fun AppMenuBottomActions(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 40.dp)
             .clickable {
                 uninstallApp(context, app)
                 onDismiss()
             }
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.Center,
+            .padding(start = 8.dp, end = 16.dp),
+        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -417,13 +422,13 @@ private fun AppMenuBottomActions(
             contentDescription = null,
             tint = MaterialTheme.colorScheme.error,
             modifier = Modifier
-                .size(22.dp)
+                .size(17.dp)
                 .semantics { invisibleToUser() }
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = "卸载",
-            fontSize = AILauncherType.Callout.fontSize,
+            fontSize = AILauncherType.Footnote.fontSize,
             color = MaterialTheme.colorScheme.error,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
