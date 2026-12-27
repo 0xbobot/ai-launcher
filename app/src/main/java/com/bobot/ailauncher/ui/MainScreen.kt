@@ -131,6 +131,10 @@ fun MainScreen() {
     // v0.68.51（Bob）：只在 home 路由启用——设置页用系统默认返回（popBackStack）
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
     androidx.activity.compose.BackHandler(enabled = currentRoute == "home") {
+        // 应用中心分类/搜索态先消费返回（清空/回按钮），不退 D3
+        if (dockState == DockState.D3 &&
+            com.bobot.ailauncher.ui.apps.AppCenterBackState.consume?.invoke() == true
+        ) return@BackHandler
         if (dockState == DockState.D3) {
             // 应用中心返回主页
             val target = rememberedDockState()

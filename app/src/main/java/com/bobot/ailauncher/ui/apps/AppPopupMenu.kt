@@ -12,9 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -290,7 +287,7 @@ internal fun VerbAssignRow(app: AppInfo, onDismiss: () -> Unit) {
     }
     Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
         Text(
-            text = "归到哪一类？",
+            text = "归到哪一类？AI 也在这里标记",
             fontSize = AILauncherType.Footnote.fontSize,
             color = AILauncherColors.current.Hint,
             maxLines = 1
@@ -302,24 +299,56 @@ internal fun VerbAssignRow(app: AppInfo, onDismiss: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // AI 标记并入分类签排（Bob 2026-12-27）：首位金底方签，
+            // 与底部 AI 签同设计；点按切换标记，不再底部单独一行。
+            val inAi = rememberIsAiApp(app.packageName)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(
+                        if (inAi) AILauncherColors.current.Title
+                        else AILauncherColors.current.Accent
+                    )
+                    .semantics { contentDescription = aiPageToggleDescription(inAi) }
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        toggleAiApp(context, app, inAi)
+                        onDismiss()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "AI",
+                    fontSize = AILauncherType.Callout.fontSize,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (inAi) AILauncherColors.current.Accent else Color.White,
+                    maxLines = 1
+                )
+            }
             AppVerb.entries.forEach { verb ->
                 val selected = current == verb
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(11.dp))
                         .background(
-                            if (selected) AILauncherColors.current.Accent
+                            if (selected) AILauncherColors.current.Title
                             else AILauncherColors.current.Card
                         )
                         .border(
                             1.dp,
-                            if (selected) AILauncherColors.current.Accent
+                            if (selected) AILauncherColors.current.Title
                             else AILauncherColors.current.Divider,
-                            CircleShape
+                            RoundedCornerShape(11.dp)
                         )
                         .semantics { contentDescription = "归到「${verb.label}」" }
-                        .clickable {
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) {
                             VerbCategories.setOverride(context, app.packageName, verb)
                             IslandToasts.show("记住了，「${app.label}」归到「${verb.label}」")
                             onDismiss()
@@ -380,70 +409,37 @@ private fun AppMenuBottomActions(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // AI 标记已并入上方分类签排首位（Bob 2026-12-27），
+    // 底部只剩卸载一行，不再两半。
     val context = LocalContext.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp),
+            .heightIn(min = 52.dp)
+            .clickable {
+                uninstallApp(context, app)
+                onDismiss()
+            }
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Icon(
+            imageVector = Icons.Outlined.Delete,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
             modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .semantics { contentDescription = aiPageToggleDescription(inAiPage) }
-                .clickable {
-                    toggleAiApp(context, app, inAiPage)
-                    onDismiss()
-                }
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AiPageToggleIcon(inAiPage)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = aiPageToggleText(inAiPage),
-                fontSize = AILauncherType.Callout.fontSize,
-                color = AILauncherColors.current.Title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        VerticalDivider(
-            modifier = Modifier.height(24.dp),
-            color = AILauncherColors.current.Divider
+                .size(22.dp)
+                .semantics { invisibleToUser() }
         )
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clickable {
-                    uninstallApp(context, app)
-                    onDismiss()
-                }
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Delete,
-                // 体检批D ⑨：装饰（同行文字「卸载」已表达）标装饰语义
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier
-                    .size(22.dp)
-                    .semantics { invisibleToUser() }
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "卸载",
-                fontSize = AILauncherType.Callout.fontSize,
-                color = MaterialTheme.colorScheme.error,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "卸载",
+            fontSize = AILauncherType.Callout.fontSize,
+            color = MaterialTheme.colorScheme.error,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

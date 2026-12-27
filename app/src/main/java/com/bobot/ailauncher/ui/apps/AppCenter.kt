@@ -169,6 +169,11 @@ import com.bobot.ailauncher.util.ensureListenerBound
 // 反馈闭环（Bob 2026-11-06）：选择器用 ModalBottomSheet（实验 API），
 // 与 PullUpDock 同款——这里补 ExperimentalMaterial3Api。
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+/** 应用中心返回消费口：MainScreen 返回先问这里（见登记处）。 */
+object AppCenterBackState {
+    var consume: (() -> Boolean)? = null
+}
+
 @Composable
 fun AppCenterContent(
     onOpenSettings: () -> Unit,
@@ -1212,18 +1217,34 @@ fun AppCenterContent(
     // 返回分层（Bob 2026-12-27）：搜索态返回回按钮态；分类/AI
     // 筛选态返回清空回初始；初始态不接，落 MainScreen 回首页。
     // 一层一退，不跳级。
-    androidx.activity.compose.BackHandler(
-        enabled = intentSearchOpen || intentFocused || filterActive
-    ) {
-        if (intentSearchOpen || intentFocused) {
-            intentSearchOpen = false
-            intentFocused = false
-            focusManager.clearFocus()
-            keyboardController?.hide()
-        } else {
-            selectedVerb = null
-            aiSelected = false
+    // 681 返回修复：子级 BackHandler 真机没抢过 MainScreen 的
+    // D3 返回（分类态返回直接退首页）。改登记到共享消费口，
+    // MainScreen 返回先问这里：分类先清空、搜索回按钮，
+    // 都没有才退 D3。一层一退。
+    val backConsume = {
+        when {
+            filterActive -> {
+                selectedVerb = null
+                aiSelected = false
+                intentSearchOpen = false
+                intentFocused = false
+                focusManager.clearFocus()
+                keyboardController?.hide()
+                true
+            }
+            intentSearchOpen || intentFocused -> {
+                intentSearchOpen = false
+                intentFocused = false
+                focusManager.clearFocus()
+                keyboardController?.hide()
+                true
+            }
+            else -> false
         }
+    }
+    androidx.compose.runtime.SideEffect { AppCenterBackState.consume = backConsume }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { AppCenterBackState.consume = null }
     }
     // 应用上滑签收起（Bob 定版）：上滑累计超 48dp 方签收起只留
     // 搜索钮，下滑超阈值/回顶恢复；筛选态签保持露出（要能换词）。
@@ -1468,6 +1489,14 @@ fun AppCenterContent(
                 )
             ) {
                 val results = displayResults
+                // 681 崩溃修复：LazyList interval 在 derivedState 里重算，
+                // lambda 捕获的 filterActive 是旧组合值，而 aiSelected/
+                // selectedVerb 是状态现读——重复点 AI 取消时旧 true +
+                // 新 false/null 拼出 selectedVerb!! NPE。进列表前把
+                // 筛选三元组快照成普通值，标题只用快照且不强制解包。
+                val filterSnapshot = filterActive
+                val aiSnapshot = aiSelected
+                val verbSnapshot = selectedVerb
                 if (results != null) {
                     AppCenterSearchResultsSection(
                         results = results,
@@ -1480,11 +1509,11 @@ fun AppCenterContent(
                         onRetryClick = ::onRetryClick,
                         actions = rowActions
                     )
-                } else if (filterActive) {
+                } else if (filterSnapshot && (aiSnapshot || verbSnapshot != null)) {
                 AppCenterVerbSection(
-                    title = if (aiSelected) aiFilterTitle(verbApps.size, filterUnread)
-                        else verbFilterTitle(selectedVerb!!, verbApps.size, filterUnread),
-                    hint = if (aiSelected) "没搜对？长按应用可标记为 AI 应用"
+                    title = if (aiSnapshot || verbSnapshot == null) aiFilterTitle(verbApps.size, filterUnread)
+                        else verbFilterTitle(verbSnapshot, verbApps.size, filterUnread),
+                    hint = if (aiSnapshot) "没搜对？长按应用可标记为 AI 应用"
                         else "没搜对？长按应用换个分类",
                     apps = verbApps,
                     unreadPreviews = unreadPreviews,

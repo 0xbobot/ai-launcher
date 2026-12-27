@@ -352,7 +352,12 @@ private fun VerbChip(
         modifier = Modifier
             .size(VerbChipTouchDp.dp)
             .semantics { contentDescription = "只看「$label」" }
-            .clickable { onClick() },
+            // 681：外层 48dp 触控框默认涟漪是方形灰框（Bob 真机），
+            // 关掉 indication，选中态墨底本身就是反馈。
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() },
         // 审计全修：视觉左缘对齐图标左轴，不在触控框内居中漂移
         contentAlignment = Alignment.CenterStart
     ) {
