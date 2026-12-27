@@ -730,10 +730,10 @@ PYEOF
     else
       ng "appcenter-landscape-no-ask-row"
     fi
-    # ✕ 清空：定位同竖屏（content-desc「清空」优先，testTag intent_clear 覆写），
+    # ✕ 清空：定位同竖屏（返回一步回按钮态，content-desc「清空筛选」），
     # 点法同竖屏（150ms 长按式点按防竞态）；判据同竖屏 appcenter-cleared
     KX=""; KY=""
-    CLNODE=$(grep -o '<node[^>]*content-desc="清空"[^>]*>' "$OUT/ac_dump2.xml" 2>/dev/null | head -1)
+    CLNODE=$(grep -o '<node[^>]*content-desc="清空筛选"[^>]*>' "$OUT/ac_dump2.xml" 2>/dev/null | head -1)
     if [ -n "$CLNODE" ]; then
       KNUMS=$(echo "$CLNODE" | grep -o 'bounds="\[[0-9,]*\]\[[0-9,]*\]"' | grep -o '[0-9]\+')
       KX1=$(echo "$KNUMS" | sed -n 1p); KY1=$(echo "$KNUMS" | sed -n 2p)
@@ -758,7 +758,7 @@ PYEOF
         adb shell uiautomator dump /sdcard/ac_dump3.xml > /dev/null 2>&1 || true
         adb pull /sdcard/ac_dump3.xml "$OUT/ac_dump3.xml" > /dev/null 2>&1 || true
       fi
-      if [ -f "$OUT/ac_dump3.xml" ] && grep -q 'text="想做什么？"' "$OUT/ac_dump3.xml"; then
+      if [ -f "$OUT/ac_dump3.xml" ] && grep -q 'content-desc="搜索"' "$OUT/ac_dump3.xml" && ! grep -q 'content-desc="清空筛选"' "$OUT/ac_dump3.xml"; then
         ok "appcenter-landscape-clear"
       else
         ng "appcenter-landscape-clear"
@@ -817,11 +817,12 @@ if [ -f "$OUT/ac_dump2.xml" ]; then
     ng "appcenter-filter"
   fi
 fi
-# ✕ 一键清空（10-21 追加，应用中心变体专属）：ac_dump2 里应有 content-desc="清空" 节点；
-# press 点它后文本清空——占位"想做什么？"回来（网格恢复由截图人工验）。
+# ✕ 一键清空（Bob 2026-12-27 返回一步）：打字后按返回＝取消，直接回按钮态
+# （无顶栏中间态），查询保留、底部钮变 × content-desc="清空筛选"；
+# 点它回初始（搜索钮回来、清空筛选消失）。
 KX=""; KY=""
 if [ -f "$OUT/ac_dump2.xml" ]; then
-  KNODE=$(grep -o '<node[^>]*content-desc="清空"[^>]*>' "$OUT/ac_dump2.xml" | head -1)
+  KNODE=$(grep -o '<node[^>]*content-desc="清空筛选"[^>]*>' "$OUT/ac_dump2.xml" | head -1)
   if [ -n "$KNODE" ]; then
     ok "appcenter-clear-btn"
     KNUMS=$(echo "$KNODE" | grep -o 'bounds="\[[0-9,]*\]\[[0-9,]*\]"' | grep -o '[0-9]\+')
@@ -854,7 +855,7 @@ if [ -n "$KX" ]; then
     adb shell uiautomator dump /sdcard/ac_dump3.xml > /dev/null 2>&1 || true
     adb pull /sdcard/ac_dump3.xml "$OUT/ac_dump3.xml" > /dev/null 2>&1 || true
   fi
-  if [ -f "$OUT/ac_dump3.xml" ] && grep -q 'text="想做什么？"' "$OUT/ac_dump3.xml"; then
+  if [ -f "$OUT/ac_dump3.xml" ] && grep -q 'content-desc="搜索"' "$OUT/ac_dump3.xml" && ! grep -q 'content-desc="清空筛选"' "$OUT/ac_dump3.xml"; then
     ok "appcenter-cleared"
   else
     ng "appcenter-cleared"

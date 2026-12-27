@@ -5,7 +5,7 @@
 输出行前缀 A11Y OK / A11Y FAIL / A11Y INFO / A11Y FAN-*，smoke.sh 以 FAIL 行判定断言。
 
 硬断言（>=48dp，量可点祖先节点的 bounds）：
-- 清空按钮：ac_dump2.xml 中 content-desc="清空"（smoke.sh 第 10 段应用中心搜索面）
+- 清空按钮：ac_dump2.xml 中 content-desc="清空筛选"（smoke.sh 第 10 段应用中心搜索面）
 - 过滤结果项：ac_dump2.xml 中 text="Clock" 的可点祖先（探针选 Clock：API 29 镜像无相机）
 横屏（landscape=1）时 ac_dump2 来自横屏 AC 流程：F2 销账（线 C）后横屏已
 并入统一胶囊契约，清空控件在场并照常测量；缺失记 INFO 的兜底保留
@@ -97,7 +97,7 @@ def main():
     root = parse(os.path.join(out, "ac_dump2.xml"))
     if root is not None:
         pm = parent_map(root)
-        report("clear-btn", find_first(root, lambda n: n.get("content-desc") == "清空"), density, pm, missing_ok=landscape)
+        report("clear-btn", find_first(root, lambda n: n.get("content-desc") == "清空筛选"), density, pm, missing_ok=landscape)
         item = find_first(root, lambda n: n.get("text") == "Clock")
         if item is None:
             # 标签 TextView 偶发未进语义树（R4 实测）：退到图标 View 的 content-desc 节点，
