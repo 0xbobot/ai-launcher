@@ -23,6 +23,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ripple
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -87,12 +89,14 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -100,6 +104,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -300,6 +305,23 @@ internal fun verbOrderByHabit(
     }.thenBy { it.ordinal }
 )
 
+/**
+ * 签排可滑感知（纯函数，Bob 2026-12-27 初始态感觉不到签可
+ * 左右滑）：签多于容器时，容器宽度收口到「下一签视觉半露」
+ * 处——整签之后正好露出半颗签截在边缘，一眼知道还能滑；
+ * 全部装得下时用满可用宽，不收口。签触控框 48dp、视觉 36dp
+ * 左对齐、间距 6dp，步距 54dp，半露＝下一签起点 +18dp。
+ */
+internal fun verbChipsPeekWidthDp(availableDp: Int, chipCount: Int): Int {
+    if (chipCount <= 0 || availableDp <= 0) return availableDp
+    val pitch = VerbChipTouchDp + VerbChipGapDp
+    val total = chipCount * pitch - VerbChipGapDp
+    if (total <= availableDp) return availableDp
+    val fullChips = (availableDp - VerbChipSizeDp / 2) / pitch
+    if (fullChips < 1) return availableDp
+    return fullChips * pitch + VerbChipSizeDp / 2
+}
+
 @Composable
 internal fun AppCenterVerbChipsRow(
     presentVerbs: List<AppVerb>,
@@ -310,14 +332,75 @@ internal fun AppCenterVerbChipsRow(
     aiPresent: Boolean = false,
     aiSelected: Boolean = false,
     onSelectAi: () -> Unit = {},
+    reduceMotion: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (presentVerbs.isEmpty() && !aiPresent) return
-    LazyRow(
-        contentPadding = PaddingValues(end = VerbChipGapDp.dp),
-        horizontalArrangement = Arrangement.spacedBy(VerbChipGapDp.dp),
-        modifier = modifier.testTag("appcenter_verb_chips")
-    ) {
+    val chipCount = presentVerbs.size + if (aiPresent) 1 else 0
+    val listState = rememberLazyListState()
+    val canScrollForward by remember {
+        derivedStateOf { listState.canScrollForward }
+    }
+    val canScrollBackward by remember {
+        derivedStateOf { listState.canScrollBackward }
+    }
+    // 入场轻滑一次（Bob 2026-12-27 可滑感知）：还有签藏在右边
+    // 时，签排自己往左挪一小步再回来，克制不抢焦点；减动效
+    // 或用户已在滑时不演。只在挂载时一次，收起再展开会重挂
+    // 载——那时同样是「刚看见签排」，轻滑一次仍成立。
+    val density = LocalDensity.current
+    LaunchedEffect(Unit) {
+        if (reduceMotion) return@LaunchedEffect
+        kotlinx.coroutines.delay(650)
+        if (!listState.canScrollForward || listState.isScrollInProgress) {
+            return@LaunchedEffect
+        }
+        val nudgePx = with(density) { 22.dp.toPx() }
+        listState.animateScrollBy(nudgePx, tween(360, easing = FastOutSlowInEasing))
+        kotlinx.coroutines.delay(160)
+        if (!listState.isScrollInProgress) {
+            listState.animateScrollBy(-nudgePx, tween(360, easing = FastOutSlowInEasing))
+        }
+    }
+    BoxWithConstraints(modifier = modifier) {
+        val rowWidthDp = verbChipsPeekWidthDp(maxWidth.value.toInt(), chipCount)
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(end = VerbChipGapDp.dp),
+            horizontalArrangement = Arrangement.spacedBy(VerbChipGapDp.dp),
+            modifier = Modifier
+                .width(rowWidthDp.dp)
+                // 边缘渐隐：用内容 alpha 蒙版（DstIn）淡掉靠边
+                // 的签，不铺色块罩——壁纸什么色都成立（旧渐隐罩
+                // 与壁纸对不上成色块，冒烟证伪过）。还能往右滑
+                // 时右缘渐隐，滑回来左缘同理；到头即恢复实边。
+                .graphicsLayer(alpha = 0.99f)
+                .drawWithContent {
+                    drawContent()
+                    val fadePx = 28.dp.toPx()
+                    if (canScrollForward) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Black, Color.Transparent),
+                                startX = size.width - fadePx,
+                                endX = size.width
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                    if (canScrollBackward) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, Color.Black),
+                                startX = 0f,
+                                endX = fadePx
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                }
+                .testTag("appcenter_verb_chips")
+        ) {
         if (aiPresent) {
             item(key = "verb:ai") {
                 VerbChip(
@@ -334,6 +417,7 @@ internal fun AppCenterVerbChipsRow(
                 selected = selected == verb,
                 onClick = { onSelect(if (selected == verb) null else verb) }
             )
+        }
         }
     }
 }
@@ -1346,9 +1430,9 @@ internal fun AppCenterIntentBottomBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (verbChipsVisible && (verbPresent.isNotEmpty() || aiPresent)) {
-                    // 审计全修：签排容器在搜索钮前 8dp 收口，半露签
-                    // 截在容器边缘作可滑提示，不被搜索钮压住（渐隐罩
-                    // 与壁纸底色对不上会成色块，冒烟截图证伪后撤掉）。
+                    // 签排容器在搜索钮前 8dp 收口；可滑感知（Bob
+                    // 2026-12-27）：容器再收口到下一签半露处＋边缘
+                    // 内容渐隐＋入场轻滑一次，见 AppCenterVerbChipsRow。
                     Box(modifier = Modifier.weight(1f)) {
                         AppCenterVerbChipsRow(
                             presentVerbs = verbPresent,
@@ -1357,6 +1441,7 @@ internal fun AppCenterIntentBottomBar(
                             aiPresent = aiPresent,
                             aiSelected = aiSelected,
                             onSelectAi = onSelectAi,
+                            reduceMotion = reduceMotion,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }

@@ -503,6 +503,22 @@ class AppCenterMagTest {
     }
 
     @Test
+    fun verbChipsPeek_halfChipExposedWhenOverflow() {
+        // 步距 54、视觉 36：容器 247dp 装 9 签，收口到
+        // 4 整签 + 下一签半露 18dp = 234dp
+        assertEquals(234, verbChipsPeekWidthDp(247, 9))
+        // 容器 196dp：3 整签 + 半露 = 180dp
+        assertEquals(180, verbChipsPeekWidthDp(196, 9))
+        // 全部装得下不收口：4 签总宽 210dp <= 247dp
+        assertEquals(247, verbChipsPeekWidthDp(247, 4))
+        // 恰好装满不收口
+        assertEquals(210, verbChipsPeekWidthDp(210, 4))
+        // 无签/异常宽原样返回
+        assertEquals(247, verbChipsPeekWidthDp(247, 0))
+        assertEquals(0, verbChipsPeekWidthDp(0, 9))
+    }
+
+    @Test
     fun filterTitle_fullWordNoSearchPrefix() {
         // 一字签标题写完整词，不刻意加「搜」字；AI/关键字同逻辑
         assertEquals("聊天 · 6 个应用", verbFilterTitle(AppVerb.CHAT, 6))
