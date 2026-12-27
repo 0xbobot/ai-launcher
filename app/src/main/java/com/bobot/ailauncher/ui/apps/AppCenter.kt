@@ -1297,32 +1297,46 @@ fun AppCenterContent(
             }
         }
     }
-    // 返回分层（Bob 2026-12-27）：搜索态返回回按钮态；分类/AI
-    // 筛选态返回清空回初始；初始态不接，落 MainScreen 回首页。
-    // 一层一退，不跳级。
+    // 返回分层（Bob 2026-12-27 录屏定版）：键盘/搜索态返回落
+    // 结果页（查询保留、底部钮变 ×）；结果页再返回清空回应用
+    // 中心初始态；初始态再返回才落 MainScreen 回首页。分类/AI
+    // 筛选态返回清空回初始。一层一退，不跳级——此前结果页的
+    // 查询没进消费口，第二下返回直接跳主页。
     // 681 返回修复：子级 BackHandler 真机没抢过 MainScreen 的
     // D3 返回（分类态返回直接退首页）。改登记到共享消费口，
-    // MainScreen 返回先问这里：分类先清空、搜索回按钮，
-    // 都没有才退 D3。一层一退。
+    // MainScreen 返回先问这里，都没有才退 D3。
     val backConsume = {
-        when {
-            filterActive -> {
+        when (appCenterBackLayer(
+            filterActive,
+            intentSearchOpen || intentFocused,
+            query
+        )) {
+            AppCenterBackLayer.ClearFilter -> {
                 selectedVerb = null
                 aiSelected = false
+                onQueryFieldChange(TextFieldValue(""))
                 intentSearchOpen = false
                 intentFocused = false
                 focusManager.clearFocus()
                 keyboardController?.hide()
                 true
             }
-            intentSearchOpen || intentFocused -> {
+            AppCenterBackLayer.CloseSearch -> {
                 intentSearchOpen = false
                 intentFocused = false
                 focusManager.clearFocus()
                 keyboardController?.hide()
                 true
             }
-            else -> false
+            AppCenterBackLayer.ClearQuery -> {
+                onQueryFieldChange(TextFieldValue(""))
+                intentSearchOpen = false
+                intentFocused = false
+                focusManager.clearFocus()
+                keyboardController?.hide()
+                true
+            }
+            AppCenterBackLayer.PassThrough -> false
         }
     }
     androidx.compose.runtime.SideEffect { AppCenterBackState.consume = backConsume }
@@ -1805,6 +1819,11 @@ fun AppCenterContent(
                 keyboardController?.hide()
             },
             onCancelSearch = {
+                // 「取消」一步回初始（Bob 2026-12-27）：不经结果页，
+                // 查询与筛选一并清空。
+                selectedVerb = null
+                aiSelected = false
+                onQueryFieldChange(TextFieldValue(""))
                 intentSearchOpen = false
                 intentFocused = false
                 focusManager.clearFocus()

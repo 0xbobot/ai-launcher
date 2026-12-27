@@ -423,6 +423,25 @@ internal fun keywordFilterTitle(keyword: String, appCount: Int): String =
 internal fun imeClosingToZero(lowerBoundBottomPx: Int, prevBottomPx: Int, currentBottomPx: Int): Boolean =
     lowerBoundBottomPx == 0 && prevBottomPx > 0 && currentBottomPx < prevBottomPx - 4
 
+/** 应用中心返回分层（Bob 2026-12-27 录屏：搜微信返回到结果页，
+ * 再返回直接跳主页、跳过应用中心初始态，不合理）。一层一退：
+ * 分类筛选态清空回初始；键盘/搜索态关搜索落结果页（查询保留）；
+ * 结果页（有查询、搜索已关）清空回初始；初始态不接、落主页。 */
+internal enum class AppCenterBackLayer {
+    ClearFilter, CloseSearch, ClearQuery, PassThrough
+}
+
+internal fun appCenterBackLayer(
+    filterActive: Boolean,
+    searchOpen: Boolean,
+    query: String
+): AppCenterBackLayer = when {
+    filterActive -> AppCenterBackLayer.ClearFilter
+    searchOpen -> AppCenterBackLayer.CloseSearch
+    query.isNotEmpty() -> AppCenterBackLayer.ClearQuery
+    else -> AppCenterBackLayer.PassThrough
+}
+
 /**
  * 旧逐行入场级联已砍（A 分区托盘）：入场改整页滑入（调用点
  * 根 Box 位移），行本身不再错峰淡入。保留修饰符签名免各段

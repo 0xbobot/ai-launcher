@@ -817,9 +817,10 @@ if [ -f "$OUT/ac_dump2.xml" ]; then
     ng "appcenter-filter"
   fi
 fi
-# ✕ 一键清空（Bob 2026-12-27 返回一步）：打字后按返回＝取消，直接回按钮态
+# 返回分层（Bob 2026-12-27 录屏）：打字后第一下返回落结果页
 # （无顶栏中间态），查询保留、底部钮变 × content-desc="清空筛选"；
-# 点它回初始（搜索钮回来、清空筛选消失）。
+# 结果页第二下返回清空回应用中心初始态（搜索钮回来、清空筛选
+# 消失），不跳主页；初始态第三下才回主页（MainScreen 既有）。
 KX=""; KY=""
 if [ -f "$OUT/ac_dump2.xml" ]; then
   KNODE=$(grep -o '<node[^>]*content-desc="清空筛选"[^>]*>' "$OUT/ac_dump2.xml" | head -1)
@@ -842,7 +843,8 @@ if [ -f "$OUT/ac_dump2.xml" ]; then
   if [ -n "$CTR" ]; then KX=$(echo "$CTR" | cut -d' ' -f1); KY=$(echo "$CTR" | cut -d' ' -f2); log "appcenter clear by tag at ($KX,$KY)"; fi
 fi
 if [ -n "$KX" ]; then
-  adb shell input swipe "$KX" "$KY" "$KX" "$KY" 150 || true
+  # 结果页第二下返回回初始（分层修复断言；× 点按清空横屏段另有覆盖）
+  adb shell input keyevent KEYCODE_BACK || true
   sleep 2
   shot "appcenter-cleared"
   adb shell uiautomator dump /sdcard/ac_dump3.xml > /dev/null 2>&1 || true

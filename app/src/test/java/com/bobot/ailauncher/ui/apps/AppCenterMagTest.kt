@@ -519,6 +519,30 @@ class AppCenterMagTest {
     }
 
     @Test
+    fun appCenterBackLayer_oneLayerAtATime() {
+        // 分类筛选态：清空回初始
+        assertEquals(
+            AppCenterBackLayer.ClearFilter,
+            appCenterBackLayer(filterActive = true, searchOpen = false, query = "")
+        )
+        // 键盘/搜索态（有查询）：关搜索落结果页，查询保留
+        assertEquals(
+            AppCenterBackLayer.CloseSearch,
+            appCenterBackLayer(filterActive = false, searchOpen = true, query = "微信")
+        )
+        // 结果页（有查询、搜索已关）：清空回初始，不跳主页
+        assertEquals(
+            AppCenterBackLayer.ClearQuery,
+            appCenterBackLayer(filterActive = false, searchOpen = false, query = "微信")
+        )
+        // 初始态：不接，落主页
+        assertEquals(
+            AppCenterBackLayer.PassThrough,
+            appCenterBackLayer(filterActive = false, searchOpen = false, query = "")
+        )
+    }
+
+    @Test
     fun verbAssignOrder_selectedFirstMultiSelect() {
         // AI＋动词多选并列排前，其余随后；不设「全部」选项
         val order = verbAssignOrder(inAi = true, current = AppVerb.WORK)
