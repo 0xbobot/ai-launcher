@@ -52,13 +52,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -386,7 +386,9 @@ private fun VerbChip(
                 text = label,
                 fontSize = AILauncherType.Body.fontSize,
                 lineHeight = AILauncherType.Body.lineHeight,
-                fontWeight = if (selected || gold) FontWeight.SemiBold else FontWeight.Normal,
+                // 字重降一档（Bob 2026-12-27，同字母导航减重）：选中/
+                // AI 签 Medium、未选 Light，不抢列表焦点。
+                fontWeight = if (selected || gold) FontWeight.Medium else FontWeight.Light,
                 color = when {
                     // AI 签选中墨底金字，与未选中金底白字互换分状态
                     selected && gold -> AILauncherColors.current.Accent
@@ -1397,14 +1399,17 @@ internal fun AppCenterIntentBottomBar(
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = null,
-                            tint = AILauncherColors.current.Title.copy(alpha = 0.72f),
+                            // 搜索钮降字重（Bob 2026-12-27）：× 同步弱化
+                            tint = AILauncherColors.current.Title.copy(alpha = 0.6f),
                             modifier = Modifier.size(20.dp)
                         )
                     } else {
                         Icon(
-                            Icons.Filled.Search,
+                            // 细描边放大镜（Bob 2026-12-27 降字重），
+                            // 不用 Filled 粗笔画抢焦点
+                            Icons.Outlined.Search,
                             contentDescription = null,
-                            tint = AILauncherColors.current.Title,
+                            tint = AILauncherColors.current.Title.copy(alpha = 0.85f),
                             // 放大镜光学居中：圆心偏左上，整图右下移 1.5dp
                             modifier = Modifier.size(20.dp).offset(x = 1.5.dp, y = 1.5.dp)
                         )
