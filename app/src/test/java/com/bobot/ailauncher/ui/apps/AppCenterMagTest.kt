@@ -620,4 +620,24 @@ class AppCenterMagTest {
         assertEquals("OpenAI 的圣诞更新", unreadPreviewShortSentence("OpenAI 的圣诞更新"))
         assertEquals("第一行", unreadPreviewShortSentence("第一行\n第二行"))
     }
+
+    @Test
+    fun pullDown_overscrollAccumulatesAndFires() {
+        // Bob 2026-12-27：停在星标首行往下最多到那、轨里只剩星。
+        // overscroll 余量累计越阈值触发，不认精确到顶。
+        var r = pullDownAccumAfterOverscroll(0f, 120f, 270f)
+        assertEquals(120f, r.first, 0.01f)
+        assertFalse(r.second)
+        // 手指抖动上滑余量按量抵扣不清零
+        r = pullDownAccumAfterOverscroll(r.first, -20f, 270f)
+        assertEquals(100f, r.first, 0.01f)
+        assertFalse(r.second)
+        r = pullDownAccumAfterOverscroll(r.first, 200f, 270f)
+        assertEquals(0f, r.first, 0.01f)
+        assertTrue(r.second)
+        // 负累计钳零，不欠账
+        r = pullDownAccumAfterOverscroll(0f, -50f, 270f)
+        assertEquals(0f, r.first, 0.01f)
+        assertFalse(r.second)
+    }
 }

@@ -100,6 +100,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.bobot.ailauncher.data.ActionUsageTracker
 import com.bobot.ailauncher.data.AppCatalog
@@ -1615,35 +1616,65 @@ internal fun CatalogRetryRow(
     CenteredActionRow(text = "重试", onClick = onClick)
 }
 
-/** 列表到顶继续下滑 → D2 的嵌套滚动连接 */
+/**
+ * 下拉累计（纯函数）：只累计列表吃不下的下滑余量（overscroll），
+ * 上滑余量按量抵扣不直接清零（手指抖动不该把已拉的量全抹掉）。
+ * 返回累计值 to 是否越过阈值触发。
+ */
+internal fun pullDownAccumAfterOverscroll(
+    accumPx: Float,
+    overscrollYPx: Float,
+    threshPx: Float,
+): Pair<Float, Boolean> {
+    val next = (accumPx + overscrollYPx).coerceAtLeast(0f)
+    return if (next > threshPx) 0f to true else next to false
+}
+
+/**
+ * 列表到顶继续下滑 → D2 的嵌套滚动连接。
+ *
+ * Bob 2026-12-27 真机：往下最多只能到星标首行、轨里只剩一个
+ * 星图标，再拉不动。旧实现只在 onPreScroll 里认「精确到顶」
+ * （index 0 且 offset 0）才累计——列表停在星标组头已滚过、
+ * 首行贴顶的状态时，下滑余量没人接，拉多少都不动。
+ * 改走 overscroll 余量：列表能吃的先吃（组头照常露出来），
+ * 吃不下的余量在 onPostScroll 累计，越 90dp 回 D2；不依赖
+ * 精确到顶判定，停在哪一格都能继续拉出去。
+ */
 @Composable
-private fun rememberPullDownConnection(
-    listState: LazyListState,
+internal fun rememberPullDownConnection(
+    scrollStateKey: Any,
     onPullDown: () -> Unit
 ): NestedScrollConnection {
     val density = LocalDensity.current
     val onPullDownState = rememberUpdatedState(onPullDown)
     val threshPx = with(density) { 90.dp.toPx() }
-    return remember(listState) {
+    return remember(scrollStateKey) {
         var accum = 0f
         object : NestedScrollConnection {
-            override fun onPreScroll(
+            override fun onPostScroll(
+                consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
-                val atTop = listState.firstVisibleItemIndex == 0 &&
-                    listState.firstVisibleItemScrollOffset == 0
-                if (available.y > 0f && atTop) {
-                    accum += available.y
-                    if (accum > threshPx) {
-                        accum = 0f
-                        onPullDownState.value()
-                    }
-                    return Offset(0f, available.y)
-                }
+                // available.y>0 是列表到顶后吃不下的下滑余量；
+                // <0 是到底后的上滑余量，按量抵扣累计。
+                if (available.y == 0f) return Offset.Zero
+                val (next, fired) = pullDownAccumAfterOverscroll(
+                    accum, available.y, threshPx
+                )
+                accum = next
+                if (fired) onPullDownState.value()
+                return Offset(0f, available.y)
+            }
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity
+            ): Velocity {
                 accum = 0f
-                return Offset.Zero
+                return Velocity.Zero
             }
         }
     }

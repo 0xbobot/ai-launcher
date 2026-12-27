@@ -203,6 +203,11 @@ fun AppCenterLandscape(
     val onPullDownToD2State = rememberUpdatedState(onPullDownToD2)
     val onHeaderSwipeRightState = rememberUpdatedState(onHeaderSwipeRight)
     val gridState = rememberLazyGridState()
+    // 下拉回 D2 与竖屏同口径（overscroll 余量累计，Bob 2026-12-27）：
+    // 此前横屏只有已退场的顶栏下滑，网格到顶再拉不动。
+    val pullDownConnection = rememberPullDownConnection(gridState) {
+        onPullDownToD2State.value()
+    }
     // 横屏挖孔留白（Bob 2026-10-24）：横屏下左侧是竖屏状态栏位置
     // （摄像头/刘海），此前内容顶到左边缘、第一列会被挖孔遮挡。
     // 取系统 displayCutout inset，不写死数值；无挖孔的设备/模拟器上
@@ -448,6 +453,7 @@ fun AppCenterLandscape(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .nestedScroll(pullDownConnection)
                         .nestedScroll(remember {
                             object : NestedScrollConnection {
                                 override fun onPreScroll(
