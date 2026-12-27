@@ -534,6 +534,13 @@ internal const val AppCenterStickyTrailCapacity = 9
 internal fun stickyTrailStreamCapacity(envelopeOffset: Int): Int =
     (AppCenterStickyTrailCapacity - envelopeOffset).coerceAtLeast(1)
 
+/** 流槽位是否可见：只有窗口内（信封槽之后）可见；待收候选在
+ * envelopeOffset-1、挤出候选在容量外，都不可见。有信封时待收
+ * 候选落在 0 号槽——此前按 0..容量判可见，候选图标盖住固定
+ * 信封，滚动回退时信封才闪现一帧（Bob 2026-12-27 录屏）。 */
+internal fun stickyTrailSlotVisible(position: Int, envelopeOffset: Int): Boolean =
+    position in envelopeOffset until AppCenterStickyTrailCapacity
+
 /** 可见窗口在流中的下标（左→右降序）：最近 9 个，超量右端丢弃。 */
 internal fun stickyTrailWindowIndices(
     passedCount: Int,
@@ -735,6 +742,48 @@ internal fun AppCenterStickyTrailRow(
         // 窗口容量少一格；整行归轨，无右侧总览区。
         val envelopeOffset = if (unreadAppCount > 0) 1 else 0
         val streamCapacity = stickyTrailStreamCapacity(envelopeOffset)
+        // 连续流渲染：可见窗口最近 N 个（最新最左），另带上下各
+        // 一个候选槽（透明不可点），进出只动位移与透明度，其余
+        // 元素平移补位；槽宽恒定，宽度永不变化。
+        val window = stickyTrailWindowIndices(passed.size, streamCapacity)
+        val render: List<Pair<Int, Int>> = buildList {
+            // 待收候选若是未读徽章不渲染：固定信封已代表它，
+            // 再渲染一份会与信封同槽重叠（无障碍也重复）。
+            val next = trail.nextEntry
+            if (next != null &&
+                !(next.app == null && next.section.badge == AppCenterStickyBadge.Unread)
+            ) add(passed.size to envelopeOffset - 1)
+            window.forEachIndexed { position, index ->
+                add(index to position + envelopeOffset)
+            }
+            val overflow = passed.size - streamCapacity - 1
+            if (overflow >= 0) add(overflow to envelopeOffset + streamCapacity)
+        }
+        for ((index, position) in render) {
+            val entry = if (index == passed.size) trail.nextEntry!! else passed[index]
+            val app = entry.app
+            key(entry.id) {
+                StickyTrailSlot(
+                    position = position,
+                    visible = stickyTrailSlotVisible(position, envelopeOffset),
+                    durationMs = durationMs,
+                    clickLabel = if (app != null) "打开${app.label}"
+                        else "跳到${stickyBadgeLabel(entry.section)}",
+                    onClick = {
+                        if (app != null) onLaunchApp(app)
+                        else onJumpToSection(entry.section)
+                    }
+                ) {
+                    StickyTrailEntryContent(
+                        entry,
+                        emphasized = stickyBadgeMatchesRailFocus(entry, railFocusItem),
+                        reduceMotion = reduceMotion
+                    )
+                }
+            }
+        }
+        // 信封最后渲染压在流之上：回退时待收候选滑回 0 号槽
+        // 淡出，须从信封底下过，不盖住信封闪现。
         if (envelopeOffset == 1) {
             StickyTrailSlot(
                 position = 0,
@@ -755,41 +804,6 @@ internal fun AppCenterStickyTrailRow(
                     emphasized = railFocusItem == RailItem.Unread,
                     reduceMotion = reduceMotion
                 )
-            }
-        }
-        // 连续流渲染：可见窗口最近 N 个（最新最左），另带上下各
-        // 一个候选槽（透明不可点），进出只动位移与透明度，其余
-        // 元素平移补位；槽宽恒定，宽度永不变化。
-        val window = stickyTrailWindowIndices(passed.size, streamCapacity)
-        val render: List<Pair<Int, Int>> = buildList {
-            if (trail.nextEntry != null) add(passed.size to envelopeOffset - 1)
-            window.forEachIndexed { position, index ->
-                add(index to position + envelopeOffset)
-            }
-            val overflow = passed.size - streamCapacity - 1
-            if (overflow >= 0) add(overflow to envelopeOffset + streamCapacity)
-        }
-        for ((index, position) in render) {
-            val entry = if (index == passed.size) trail.nextEntry!! else passed[index]
-            val app = entry.app
-            key(entry.id) {
-                StickyTrailSlot(
-                    position = position,
-                    visible = position in 0 until AppCenterStickyTrailCapacity,
-                    durationMs = durationMs,
-                    clickLabel = if (app != null) "打开${app.label}"
-                        else "跳到${stickyBadgeLabel(entry.section)}",
-                    onClick = {
-                        if (app != null) onLaunchApp(app)
-                        else onJumpToSection(entry.section)
-                    }
-                ) {
-                    StickyTrailEntryContent(
-                        entry,
-                        emphasized = stickyBadgeMatchesRailFocus(entry, railFocusItem),
-                        reduceMotion = reduceMotion
-                    )
-                }
             }
         }
     }

@@ -92,6 +92,20 @@ class AppCenterMagTest {
     }
 
     @Test
+    fun stickyTrailSlotVisible_candidateNeverCoversEnvelope() {
+        // 有信封：待收候选在 0 号槽不可见（此前盖住信封、
+        // 回退滚动时信封闪现），窗口 1..8 可见，挤出 9 不可见
+        assertEquals(false, stickyTrailSlotVisible(0, envelopeOffset = 1))
+        assertEquals(true, stickyTrailSlotVisible(1, envelopeOffset = 1))
+        assertEquals(true, stickyTrailSlotVisible(8, envelopeOffset = 1))
+        assertEquals(false, stickyTrailSlotVisible(9, envelopeOffset = 1))
+        // 无信封：待收候选在 -1 不可见，窗口 0..8 可见
+        assertEquals(false, stickyTrailSlotVisible(-1, envelopeOffset = 0))
+        assertEquals(true, stickyTrailSlotVisible(0, envelopeOffset = 0))
+        assertEquals(false, stickyTrailSlotVisible(9, envelopeOffset = 0))
+    }
+
+    @Test
     fun railFractions_ergonomic() {
         // 竖屏不凝缩：占比 0.78、底距 120（审计全修止于签排上方）
         assertEquals(0.78f, RAIL_FRACTION_PORTRAIT)
