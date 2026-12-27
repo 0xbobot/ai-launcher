@@ -416,12 +416,12 @@ internal fun keywordFilterTitle(keyword: String, appCount: Int): String =
 
 /**
  * 键盘是否正在收起到零（纯函数，Bob 2026-12-27 搜索返回一步）：
- * ime 动画下界为 0 且当前高度已从动画起点明显下降，才算收起；
+ * ime 动画下界为 0 且当前高度比上一进度帧明显下降，才算收起；
  * 键盘升起（高度上升）、换输入法/表情面板调高（下界不为 0）
  * 都不算，避免误关搜索。
  */
-internal fun imeClosingToZero(lowerBoundBottomPx: Int, startBottomPx: Int, currentBottomPx: Int): Boolean =
-    lowerBoundBottomPx == 0 && startBottomPx > 0 && currentBottomPx < startBottomPx - 4
+internal fun imeClosingToZero(lowerBoundBottomPx: Int, prevBottomPx: Int, currentBottomPx: Int): Boolean =
+    lowerBoundBottomPx == 0 && prevBottomPx > 0 && currentBottomPx < prevBottomPx - 4
 
 /**
  * 旧逐行入场级联已砍（A 分区托盘）：入场改整页滑入（调用点

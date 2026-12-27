@@ -1234,7 +1234,7 @@ fun AppCenterContent(
             onDispose { }
         } else {
             var animLowerBound = -1
-            var animStartBottom = 0
+            var animPrevBottom = -1
             val callback = object : androidx.core.view.WindowInsetsAnimationCompat.Callback(
                 DISPATCH_MODE_CONTINUE_ON_SUBTREE
             ) {
@@ -1245,10 +1245,7 @@ fun AppCenterContent(
                         androidx.core.view.WindowInsetsCompat.Type.ime() != 0
                     ) {
                         animLowerBound = -1
-                        animStartBottom = androidx.core.view.ViewCompat
-                            .getRootWindowInsets(view)
-                            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
-                            ?.bottom ?: 0
+                        animPrevBottom = -1
                     }
                 }
 
@@ -1260,12 +1257,6 @@ fun AppCenterContent(
                         androidx.core.view.WindowInsetsCompat.Type.ime() != 0
                     ) {
                         animLowerBound = bounds.lowerBound.bottom
-                        if (animStartBottom == 0) {
-                            animStartBottom = androidx.core.view.ViewCompat
-                                .getRootWindowInsets(view)
-                                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
-                                ?.bottom ?: 0
-                        }
                     }
                     return bounds
                 }
@@ -1276,9 +1267,15 @@ fun AppCenterContent(
                 ): androidx.core.view.WindowInsetsCompat {
                     val imeBottom = insets
                         .getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
-                    if (imeClosingToZero(animLowerBound, animStartBottom, imeBottom)) {
+                    // 只认进度帧之间的下降：升起时高度单调上升永不触发；
+                    // 拿动画前 inset 当起点会误判（旧键盘高度残留，
+                    // 冒烟实证搜索一开就被关）。
+                    if (animPrevBottom >= 0 &&
+                        imeClosingToZero(animLowerBound, animPrevBottom, imeBottom)
+                    ) {
                         cancelSearchNow()
                     }
+                    animPrevBottom = imeBottom
                     return insets
                 }
             }
