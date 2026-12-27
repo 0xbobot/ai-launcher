@@ -16,17 +16,17 @@ import org.junit.Test
  * 真机反馈宋体西文字形宽窄不一、不精致，段标签与气泡换无衬线
  * （AILauncherType.RailLabel / RailBubble token），行高常量删除。
  *
- * 本文件锁 token 本身：无衬线、字重做轻（标签 Medium、气泡
- * SemiBold）、行高够自然行高（无衬线约 1.17em，20sp 行高对 14sp
+ * 本文件锁 token 本身：无衬线、字重做轻（标签 Light、气泡
+ * Medium，Bob 2026-12-27 轻一点细一点不抢焦点）、行高够自然行高（无衬线约 1.17em，20sp 行高对 14sp
  * 字有余量；字号 1.3 时段落 26dp 仍小于凝缩槽高下限 32dp）。
  */
 class RailLetterLineHeightTest {
 
     @Test
-    fun `rail label token is sans serif medium 14sp`() {
+    fun `rail label token is sans serif light 14sp`() {
         val style = AILauncherType.RailLabel
         assertEquals(FontFamily.SansSerif, style.fontFamily)
-        assertEquals(FontWeight.Medium, style.fontWeight)
+        assertEquals(FontWeight.Light, style.fontWeight)
         assertEquals(14.sp, style.fontSize)
         assertEquals(20.sp, style.lineHeight)
     }
@@ -35,7 +35,7 @@ class RailLetterLineHeightTest {
     fun `rail bubble token matches label family`() {
         val style = AILauncherType.RailBubble
         assertEquals(AILauncherType.RailLabel.fontFamily, style.fontFamily)
-        assertEquals(FontWeight.SemiBold, style.fontWeight)
+        assertEquals(FontWeight.Medium, style.fontWeight)
         assertEquals(28.sp, style.fontSize)
     }
 
