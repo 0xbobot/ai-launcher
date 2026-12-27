@@ -365,8 +365,7 @@ private fun AssignChip(
                     androidx.compose.foundation.interaction.MutableInteractionSource()
                 },
                 indication = null
-            ) { onClick() }
-
+            ) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
