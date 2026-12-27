@@ -1952,9 +1952,9 @@ private class AppCenterLauncher(
         if (q.isEmpty()) return
         focusManager.clearFocus()
         keyboardController?.hide()
-        setChooserApps(AppSearchIndex.rankChooserApps(context, q, searchIndex()) { pkg ->)
+        setChooserApps(AppSearchIndex.rankChooserApps(context, q, searchIndex()) { pkg ->
             AppUsageTracker.usageScoreForSearch(context, pkg)
-        }
+        })
         setShowChooser(true)
     }
 
@@ -2007,9 +2007,9 @@ private class AppCenterLauncher(
                                 // 按使用频次排（同搜索排序口径：频次高的在前），
                                 // 声明序作稳定底。只列结果、不自动打开——
                                 // 用户再点一行，仍走 launchApp（深链照常带）。
-                                setLlmRetryResults(apps.sortedByDescending {)
+                                setLlmRetryResults(apps.sortedByDescending {
                                     AppUsageTracker.usageScoreForSearch(context, it.packageName)
-                                }
+                                })
                                 setMarketGuideTerm(null)
                                 setRetryLoading(false)
                             }
