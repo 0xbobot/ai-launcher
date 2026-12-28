@@ -26,14 +26,36 @@ class AppCenterLandscapeGridTest {
     }
 
     @Test
-    fun `grid icon is 50dp as approved in the draft`() {
-        assertEquals(50.dp, LandscapeGridIconSize)
+    fun `grid icon is 46dp as approved in the hands draft`() {
+        assertEquals(46.dp, LandscapeGridIconSize)
     }
 
     @Test
-    fun `apps per row is seven`() {
-        assertEquals(7, LandscapeGridAppsPerRow)
-        assertEquals(LandscapeGridColumns - 1, LandscapeGridAppsPerRow)
+    fun `apps per row is eight label takes no column`() {
+        assertEquals(8, LandscapeGridAppsPerRow)
+        assertEquals(LandscapeGridColumns, LandscapeGridAppsPerRow)
+    }
+
+    @Test
+    fun `search and filter use five columns initial eight`() {
+        assertEquals(8, landscapeGridColumnsFor(false))
+        assertEquals(5, landscapeGridColumnsFor(true))
+        assertEquals(5, LandscapeSearchGridColumns)
+    }
+
+    @Test
+    fun `verb chips stay in left thumb arc`() {
+        // 911dp 横屏手机：约三分之一；宽屏封顶 360 不横贯死区。
+        assertEquals(309, landscapeVerbChipsWidthDp(911))
+        assertEquals(360, landscapeVerbChipsWidthDp(1400))
+        assertEquals(180, landscapeVerbChipsWidthDp(400))
+    }
+
+    @Test
+    fun `search input column caps at 408 right side`() {
+        assertEquals(408, landscapeSearchInputWidthDp(911))
+        assertEquals(408, landscapeSearchInputWidthDp(1400))
+        assertEquals(315, landscapeSearchInputWidthDp(700))
     }
 
     @Test
@@ -52,22 +74,19 @@ class AppCenterLandscapeGridTest {
             hiddenApps = emptyList(),
             hiddenUnlocked = false
         )
-        // 每组一行 8 格：标签 1 格＋应用＋空占位格垫满，下一组另起一行。
-        // 收藏行：标签＋2 应用＋5 空；未读行：标签＋1 未读＋6 空；
-        // A 行：标签＋2 应用＋5 空；B 行：标签＋1 应用＋6 空。
-        val e = LandscapeGridItem.EmptyCell
+        // 组标整行、应用随后 8 列自然换行，不垫空占位格。
         assertEquals(
             listOf(
                 LandscapeGridItem.GroupLabel("收藏"),
                 LandscapeGridItem.App(wechat),
-                LandscapeGridItem.App(chatgpt), e, e, e, e, e,
+                LandscapeGridItem.App(chatgpt),
                 LandscapeGridItem.GroupLabel("未读"),
-                LandscapeGridItem.App(douyin, isUnread = true), e, e, e, e, e, e,
+                LandscapeGridItem.App(douyin, isUnread = true),
                 LandscapeGridItem.GroupLabel("A"),
                 LandscapeGridItem.App(douyin),
-                LandscapeGridItem.App(bobot), e, e, e, e, e,
+                LandscapeGridItem.App(bobot),
                 LandscapeGridItem.GroupLabel("B"),
-                LandscapeGridItem.App(bilibili), e, e, e, e, e, e
+                LandscapeGridItem.App(bilibili)
             ),
             items
         )
@@ -93,7 +112,7 @@ class AppCenterLandscapeGridTest {
     }
 
     @Test
-    fun `group with eight apps wraps the eighth under the app column`() {
+    fun `group with eight apps fills one row of eight`() {
         val apps = (1..8).map { app("com.example.g$it", "G 应用 $it") }
         val items = buildLandscapeGridItems(
             favApps = emptyList(),
@@ -104,13 +123,10 @@ class AppCenterLandscapeGridTest {
             hiddenApps = emptyList(),
             hiddenUnlocked = false
         )
-        // 第 1 行：标签＋7 个应用（8 格满）；第 2 行：空占位格＋第 8 个应用＋6 个垫格。
-        assertEquals(16, items.size)
+        // 标签整行＋8 个应用一排满，无空占位格。
+        assertEquals(9, items.size)
         assertEquals(LandscapeGridItem.GroupLabel("G"), items[0])
-        (1..7).forEach { i -> assertEquals(LandscapeGridItem.App(apps[i - 1]), items[i]) }
-        assertEquals(LandscapeGridItem.EmptyCell, items[8])
-        assertEquals(LandscapeGridItem.App(apps[7]), items[9])
-        (10..15).forEach { i -> assertEquals(LandscapeGridItem.EmptyCell, items[i]) }
+        (1..8).forEach { i -> assertEquals(LandscapeGridItem.App(apps[i - 1]), items[i]) }
     }
 
     @Test
@@ -159,11 +175,10 @@ class AppCenterLandscapeGridTest {
             hiddenApps = emptyList(),
             hiddenUnlocked = false
         )
-        val e = LandscapeGridItem.EmptyCell
         assertEquals(
             listOf(
                 LandscapeGridItem.GroupLabel("A"),
-                LandscapeGridItem.App(a), e, e, e, e, e, e,
+                LandscapeGridItem.App(a),
                 LandscapeGridItem.FoldHeader(2, true),
                 LandscapeGridItem.App(a),
                 LandscapeGridItem.App(b),
@@ -174,7 +189,7 @@ class AppCenterLandscapeGridTest {
     }
 
     @Test
-    fun `hidden locked shows inline label and unlock cell`() {
+    fun `hidden locked shows label row and unlock cell`() {
         val h = app("com.example.hidden", "隐藏应用")
         val items = buildLandscapeGridItems(
             favApps = emptyList(),
@@ -185,19 +200,17 @@ class AppCenterLandscapeGridTest {
             hiddenApps = listOf(h),
             hiddenUnlocked = false
         )
-        // 锁定态也和收藏一样内联标签：一行 8 格——标签＋解锁格＋6 个空占位格。
-        val e = LandscapeGridItem.EmptyCell
         assertEquals(
             listOf(
                 LandscapeGridItem.GroupLabel("已隐藏"),
-                LandscapeGridItem.UnlockHidden, e, e, e, e, e, e
+                LandscapeGridItem.UnlockHidden
             ),
             items
         )
     }
 
     @Test
-    fun `hidden unlocked shows inline label and apps`() {
+    fun `hidden unlocked shows label row and apps`() {
         val h = app("com.example.hidden", "隐藏应用")
         val items = buildLandscapeGridItems(
             favApps = emptyList(),
@@ -208,12 +221,10 @@ class AppCenterLandscapeGridTest {
             hiddenApps = listOf(h),
             hiddenUnlocked = true
         )
-        // 解锁态：标签＋1 个应用＋6 个空占位格（和收藏/未读同款垫满口径）。
-        val e = LandscapeGridItem.EmptyCell
         assertEquals(
             listOf(
                 LandscapeGridItem.GroupLabel("已隐藏"),
-                LandscapeGridItem.App(h), e, e, e, e, e, e
+                LandscapeGridItem.App(h)
             ),
             items
         )
@@ -249,15 +260,15 @@ class AppCenterLandscapeGridTest {
             hiddenApps = listOf(hidden),
             hiddenUnlocked = false
         )
-        // 0:收藏标签 1:微信 2-7:空占位 8:未读标签 9:抖音(未读) 10-15:空占位
-        // 16:A 标签 17:抖音 18:bobot 19-23:空占位 24:不常用头 25:隐藏标签 26:解锁格 27-32:空占位
+        // 0:收藏标签 1:微信 2:未读标签 3:抖音(未读) 4:A 标签
+        // 5:抖音 6:bobot 7:不常用头 8:隐藏标签 9:解锁格
         val anchors = landscapeGridAnchors(items)
         assertEquals(0, anchors.fav)
-        assertEquals(9, anchors.unread)
-        assertEquals(8, anchors.unreadHeader)
-        assertEquals(mapOf('A' to 16), anchors.letters)
-        assertEquals(24, anchors.fold)
-        assertEquals(25, anchors.hidden)
+        assertEquals(3, anchors.unread)
+        assertEquals(2, anchors.unreadHeader)
+        assertEquals(mapOf('A' to 4), anchors.letters)
+        assertEquals(7, anchors.fold)
+        assertEquals(8, anchors.hidden)
     }
 
     @Test
@@ -320,6 +331,37 @@ class AppCenterLandscapeGridTest {
         assertEquals(mapOf('A' to 0), anchors.letters)
         assertNull(anchors.fold)
         assertNull(anchors.hidden)
+    }
+
+    @Test
+    fun `landscape sticky sections derive from grid items`() {
+        val wechat = app("com.tencent.mm", "微信")
+        val douyin = app("com.ss.android.ugc.aweme", "抖音")
+        val items = buildLandscapeGridItems(
+            favApps = listOf(wechat),
+            unreadApps = listOf(douyin),
+            azGroups = listOf('A' to listOf(douyin)),
+            foldApps = emptyList(),
+            foldExpanded = false,
+            hiddenApps = emptyList(),
+            hiddenUnlocked = false
+        )
+        val sections = landscapeStickySections(items)
+        assertEquals(
+            listOf(
+                AppCenterStickyBadge.Dock,
+                AppCenterStickyBadge.Unread,
+                AppCenterStickyBadge.Letter
+            ),
+            sections.map { it.badge }
+        )
+        assertEquals(listOf(0, 2, 4), sections.map { it.headerIndex })
+        assertEquals(listOf(1, 3, 5), sections.map { it.appStartIndex })
+        assertEquals('A', sections[2].letter)
+        // 回退到顶：星为待收元素，保留首槽（同竖屏纯函数）。
+        val starEntry = AppCenterStickyTrailEntry(sections[0])
+        assertTrue(stickyTrailRetainsStarAtTop(0, starEntry))
+        assertEquals(listOf(0 to 0), stickyTrailRenderSlots(0, starEntry))
     }
 
     // ---- 横屏 glide 字母锚点解析（2026-12-03，问题 1）----

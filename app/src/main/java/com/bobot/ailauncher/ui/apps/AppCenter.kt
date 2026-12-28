@@ -1090,6 +1090,15 @@ fun AppCenterContent(
                         groupKey(app.label) { c -> pinyinInitialWithDict(context, c) }
                     },
                 filterActive = filterActive,
+                filterTitle = when {
+                    displayResults != null ->
+                        keywordFilterTitle(filterQuery, displayResults.size)
+                    aiSelected -> aiFilterTitle(verbApps.size)
+                    selectedVerb != null ->
+                        verbFilterTitle(selectedVerb, verbApps.size)
+                    else -> null
+                },
+                reduceMotion = reduceMotion,
                 onListScrollDelta = { deltaPx, atTop ->
                     onVerbChipsScroll(deltaPx, atTop)
                 },

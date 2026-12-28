@@ -194,6 +194,11 @@ fun AppCenterLandscape(
     // 网格滚动上报给调用点做上滑收签。分类/AI 筛选态隐藏
     // 字母导航（与竖屏同口径，Bob 2026-12-27）。
     filterActive: Boolean = false,
+    // 横屏双手分工（Bob 2026-12-28 批准设计稿）：筛选/搜索态顶部
+    // 标题完整词（同竖屏 verbFilterTitle 口径，调用点算好传入），
+    // 与吸顶轨同高互斥，切换不跳高；null 为初始态出轨。
+    filterTitle: String? = null,
+    reduceMotion: Boolean = false,
     onListScrollDelta: (Float, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
@@ -446,6 +451,48 @@ fun AppCenterLandscape(
                         }
                 )
                 }
+                // 横屏双手分工（Bob 2026-12-28）：顶部轨与竖屏同构——
+                // 星首槽、齿轮右端对称只看，滚动后星后随流推送、下滑
+                // 回顶星保留首槽（星保留同竖屏纯函数）；筛选/搜索态
+                // 轨让位标题完整词，同高互斥不跳。齿轮随滚动推走
+                // （位移同竖屏 settingsGearPushOffsetPx）。
+                if (filterTitle != null) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .height(AppCenterStickyTrailHeightDp.dp)
+                            .padding(start = 24.dp, end = 16.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(
+                            text = filterTitle,
+                            fontSize = AILauncherType.BodyLarge.fontSize,
+                            lineHeight = AILauncherType.BodyLarge.lineHeight,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AILauncherColors.current.Title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    val trailSections = remember(gridItems) {
+                        landscapeStickySections(gridItems)
+                    }
+                    val trail = rememberLandscapeStickyTrail(gridState, trailSections)
+                    AppCenterStickyTrailRow(
+                        trail = trail,
+                        searching = false,
+                        searchCount = 0,
+                        reduceMotion = reduceMotion,
+                        onLaunchApp = { onLaunch(it) },
+                        onJumpToSection = { section ->
+                            scope.launch { gridState.scrollToItem(section.headerIndex) }
+                        },
+                        settingsGearOffsetPx = settingsGearOffsetPx,
+                        onOpenSettings = onOpenSettings,
+                        startDp = 24,
+                        endDp = 8
+                    )
+                }
                 // C 方签融合：顶部动词行退场，签在底部与搜索同排。
                 // 网格区（浮层搜索的宿主）：结果网格与普通网格同处一个 Box，
                 // 浮层搜索栏叠在两者上方（后画＝在上），网格本身不动。
@@ -476,14 +523,18 @@ fun AppCenterLandscape(
                 if (results != null) {
                     // 横屏图标网格（Bob 2026-11-22 定稿）：搜索态用同一网格
                     // （只过滤显示的应用），不再是单列结果列表。
+                    // 搜索态右手输入、左手浏览（双手分工稿）：结果
+                    // 占左+中 5 列，右列让给输入框/键盘，左拇指边
+                    // 打字边滚动点开。
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(LandscapeGridColumns),
+                        columns = GridCells.Fixed(LandscapeSearchGridColumns),
                         modifier = Modifier
                             // 冒烟断言锚点（同竖屏 appcenter_list）：横屏网格
                             // 高度必须占屏高大头，防 weight 分到 0 高整列空白。
                             .testTag("appcenter_list")
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp)
+                            .fillMaxHeight()
+                            .fillMaxWidth(LandscapeSearchGridWidthFraction)
+                            .padding(start = 24.dp, end = 16.dp)
                             // 应用中心升级：composing 期间结果区降透明度至 0.6
                             // （Bob 定稿③；守卫与 120ms 防抖本身不动）
                             .graphicsLayer {
@@ -562,14 +613,19 @@ fun AppCenterLandscape(
                         .fillMaxSize()
                 ) {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(LandscapeGridColumns),
+                    // 筛选态同搜索态 5 列左区（标题完整词在上、右列
+                    // 让输入/清空钮）；初始态 8 列铺满给眼睛扫读。
+                    columns = GridCells.Fixed(landscapeGridColumnsFor(filterActive)),
                     state = gridState,
                     modifier = Modifier
                         // 冒烟断言锚点（同竖屏 appcenter_list）：横屏网格
                         // 高度必须占屏高大头，防 weight 分到 0 高整列空白。
                         .testTag("appcenter_list")
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
+                        .fillMaxHeight()
+                        .fillMaxWidth(
+                            if (filterActive) LandscapeSearchGridWidthFraction else 1f
+                        )
+                        .padding(start = 24.dp, end = 16.dp),
                     contentPadding = PaddingValues(bottom = bottomContentPaddingDp.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -577,25 +633,19 @@ fun AppCenterLandscape(
                     gridItems.forEachIndexed { index, gridItem ->
                         when (gridItem) {
                             is LandscapeGridItem.GroupLabel -> {
-                                // 内联分组标签（Bob 2026-11-23）：占一格，与该组第一行
-                                // 应用同行；标签在左列、应用在右。字母用刊头宋体
-                                // （Display），词组（收藏/未读）用区块标题（Title）。
-                                // 顶部留 12dp，与首行图标中心对齐。
-                                item(key = "label:${gridItem.title}") {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        contentAlignment = Alignment.TopCenter
-                                    ) {
-                                        val isLetter = gridItem.title.length == 1 &&
-                                            gridItem.title[0] in 'A'..'Z'
-                                        Text(
-                                            text = gridItem.title,
-                                            style = if (isLetter) AILauncherType.Display
-                                                else AILauncherType.Title,
-                                            color = AILauncherColors.current.Title,
-                                            modifier = Modifier.padding(top = 12.dp)
-                                        )
-                                    }
+                                // 组标回行上方整行小字（双手分工稿）：不再
+                                // 占一整列，左轴与轨首槽/签首签同为 24dp，
+                                // 应用 8 列铺满右半屏不再空白。
+                                item(
+                                    key = "label:${gridItem.title}",
+                                    span = { GridItemSpan(maxLineSpan) }
+                                ) {
+                                    Text(
+                                        text = gridItem.title,
+                                        style = AILauncherType.Title,
+                                        color = AILauncherColors.current.Title,
+                                        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
+                                    )
                                 }
                             }
                             is LandscapeGridItem.EmptyCell -> {
@@ -703,26 +753,7 @@ fun AppCenterLandscape(
                         }
                     }
                 }
-                // 设置齿轮靠右固定（Bob 2026-12-26，同竖屏原总览位）：
-                // 随网格滚动上移推走不吸顶，右端让 rail。
-                if (settingsGearOffsetPx < 48 * 4) {
-                    IconButton(
-                        onClick = { onOpenSettings() },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 4.dp, end = 64.dp)
-                            .offset { IntOffset(0, -settingsGearOffsetPx) }
-                            .size(48.dp)
-                            .testTag("appcenter_settings")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = "设置",
-                            tint = AILauncherColors.current.Hint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                // 设置齿轮已入顶部轨右端（双手分工稿），网格内不再叠。
                 // 悬浮按钮（搜索滚动收起后）：搜索在左、齿轮在右（贴 rail）。
                 // Bob 2026-11-26：与 569 的顺序对调，只换左右，按钮本身不动。
                 // 浮层搜索打开时悬浮钮那一行隐藏（浮层里已有齿轮）。
@@ -854,10 +885,12 @@ fun AppCenterLandscape(
             }
             // 右侧挖孔：rail 整块左让 cutoutRight（无右侧挖孔时为 0，
             // 布局不变）；不要只修左不修右。
+            // 字母导航底端止于搜索钮上方（双手分工稿）：右拇指沿弧
+            // scrub 不与右下搜索钮抢位；底部留 72dp（钮 48＋底距）。
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .padding(end = cutoutRight)
+                    .padding(end = cutoutRight, bottom = 72.dp)
             ) {
             AppRail(
                 // 字母导航完全统一（Bob 2026-10-25 追问）：项目表走三处共用的
@@ -1098,15 +1131,19 @@ internal fun searchCancelScrollTarget(
 }
 
 
-// 横屏图标网格（Bob 2026-11-22 定稿，设计稿
-// appcenter-landscape-grid-draft）：列表行（60dp 行：48dp 图标＋名字＋
-// 预览小字）改成图标网格。竖屏仍是列表，不动。
-// 列数 8、图标 50dp（稿子 100px ≈ 50dp，Bob 批的就是这个尺寸，
-// 不是 56dp——56dp 一屏只能放约 16 个，到不了 20+）。
+// 横屏图标网格：Bob 2026-12-28 双手分工稿——组标回行上方整行
+// 小字不再占一列，应用 8 列铺满可用宽，图标 46dp、名 Caption。
+// 搜索/筛选态结果占左+中 5 列，右列让输入（右手输入左手浏览）。
 internal val LandscapeGridColumns = 8
-internal val LandscapeGridIconSize = 50.dp
-/** 内联分组标签占 1 格，应用每行 7 格（标签列＋应用列＝8 列）。 */
-internal val LandscapeGridAppsPerRow = 7
+internal val LandscapeSearchGridColumns = 5
+internal const val LandscapeSearchGridWidthFraction = 0.58f
+internal val LandscapeGridIconSize = 46.dp
+/** 应用每行格数＝列数（组标整行，不再占列）。 */
+internal val LandscapeGridAppsPerRow = LandscapeGridColumns
+
+/** 网格列数（纯函数）：初始 8 列铺满，筛选/搜索 5 列左区。 */
+internal fun landscapeGridColumnsFor(filterOrSearch: Boolean): Int =
+    if (filterOrSearch) LandscapeSearchGridColumns else LandscapeGridColumns
 
 /**
  * 横屏图标网格的扁平项模型（纯数据，LazyVerticalGrid 直接渲染）。
@@ -1156,26 +1193,13 @@ internal fun buildLandscapeGridItems(
     hiddenUnlocked: Boolean
 ): List<LandscapeGridItem> {
     val items = mutableListOf<LandscapeGridItem>()
-    // 一组（标签＋应用）：标签占首行首格，应用每行 7 格；续行行首补空
-    // 占位格（应用对齐在应用列下），末行垫满（下一组另起一行）。
+    // 一组（标签＋应用）：标签整行（渲染 span 满行），应用随后
+    // 8 列自然换行，不垫空占位格。
     fun emitLabeledGroup(label: String, apps: List<AppInfo>, isUnread: Boolean = false) {
         if (apps.isEmpty()) return
         items.add(LandscapeGridItem.GroupLabel(label))
-        apps.chunked(LandscapeGridAppsPerRow).forEachIndexed { chunkIndex, chunk ->
-            if (chunkIndex > 0) items.add(LandscapeGridItem.EmptyCell)
-            chunk.forEach { app ->
-                items.add(
-                    LandscapeGridItem.App(
-                        app,
-                        isUnread = isUnread
-                    )
-                )
-            }
-        }
-        val remainder = apps.size % LandscapeGridAppsPerRow
-        val lastRowApps = if (remainder == 0) LandscapeGridAppsPerRow else remainder
-        repeat(LandscapeGridColumns - 1 - lastRowApps) {
-            items.add(LandscapeGridItem.EmptyCell)
+        apps.forEach { app ->
+            items.add(LandscapeGridItem.App(app, isUnread = isUnread))
         }
     }
     emitLabeledGroup("收藏", favApps)
@@ -1190,13 +1214,11 @@ internal fun buildLandscapeGridItems(
             items.add(LandscapeGridItem.FoldFooter)
         }
     }
-    // 隐藏组（Bob 2026-11-26）：和收藏一样用内联标签，未解锁也一样——
-    // 第一格是「解锁查看」（按应用格样式），其余格按空占位格垫满一行。
+    // 隐藏组：组标整行，未解锁第一格是「解锁查看」。
     if (hiddenApps.isNotEmpty()) {
         if (!hiddenUnlocked) {
             items.add(LandscapeGridItem.GroupLabel("已隐藏"))
             items.add(LandscapeGridItem.UnlockHidden)
-            repeat(LandscapeGridAppsPerRow - 1) { items.add(LandscapeGridItem.EmptyCell) }
         } else {
             emitLabeledGroup("已隐藏", hiddenApps)
         }
@@ -1286,6 +1308,112 @@ internal fun resolveHomeTargetAnchor(
         UiPrefs.HomeRailTarget.HIDDEN -> hidden
         null -> null
     }
+}
+
+/**
+ * 横屏轨段表（纯函数，双手分工稿）：从网格项表派生与竖屏同构的
+ * 轨段——组标为段头、其后连续应用格为段应用（下标即网格项下标，
+ * 连续无空占位）；折叠头为 Fold 段。星保留/信封随流/挤出丢弃
+ * 全部复用竖屏纯函数，不另起一套。
+ */
+internal fun landscapeStickySections(
+    items: List<LandscapeGridItem>
+): List<AppCenterStickySection> {
+    val sections = mutableListOf<AppCenterStickySection>()
+    var i = 0
+    while (i < items.size) {
+        when (val item = items[i]) {
+            is LandscapeGridItem.GroupLabel -> {
+                val apps = mutableListOf<AppInfo>()
+                var j = i + 1
+                while (j < items.size && items[j] is LandscapeGridItem.App) {
+                    apps.add((items[j] as LandscapeGridItem.App).app)
+                    j++
+                }
+                val badge = when {
+                    item.title == "收藏" -> AppCenterStickyBadge.Dock
+                    item.title == "未读" -> AppCenterStickyBadge.Unread
+                    item.title == "已隐藏" -> AppCenterStickyBadge.Hidden
+                    else -> AppCenterStickyBadge.Letter
+                }
+                sections.add(
+                    AppCenterStickySection(
+                        badge = badge,
+                        letter = item.title.singleOrNull()
+                            ?.takeIf { badge == AppCenterStickyBadge.Letter },
+                        headerIndex = i,
+                        appStartIndex = i + 1,
+                        apps = apps
+                    )
+                )
+                i = j
+            }
+            is LandscapeGridItem.FoldHeader -> {
+                val apps = mutableListOf<AppInfo>()
+                var j = i + 1
+                while (j < items.size && items[j] is LandscapeGridItem.App) {
+                    apps.add((items[j] as LandscapeGridItem.App).app)
+                    j++
+                }
+                sections.add(
+                    AppCenterStickySection(
+                        badge = AppCenterStickyBadge.Fold,
+                        headerIndex = i,
+                        appStartIndex = i + 1,
+                        apps = apps
+                    )
+                )
+                i = j
+            }
+            else -> i++
+        }
+    }
+    return sections
+}
+
+/**
+ * 横屏轨状态：流元素表与竖屏 rememberAppCenterStickyTrail 同构，
+ * 已滚过判定按网格首个可见项（行粒度：一行 8 格整行滚过才入轨，
+ * 与竖屏逐行同理只是粒度为行）。回退到顶 passed=0、星为待收
+ * 元素，星保留首槽（stickyTrailRetainsStarAtTop）。
+ */
+@Composable
+internal fun rememberLandscapeStickyTrail(
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    sections: List<AppCenterStickySection>
+): AppCenterStickyTrailState {
+    val stream = remember(sections) {
+        buildList {
+            sections.forEach { section ->
+                add(section.headerIndex to AppCenterStickyTrailEntry(section))
+                section.apps.forEachIndexed { idx, app ->
+                    add(
+                        (section.appStartIndex + idx) to
+                            AppCenterStickyTrailEntry(section, app)
+                    )
+                }
+            }
+        }
+    }
+    val density = LocalDensity.current
+    val cellHeightPx = with(density) { 76.dp.toPx() }
+    val state by remember(stream, cellHeightPx) {
+        derivedStateOf {
+            val firstIdx = gridState.firstVisibleItemIndex
+            val offset = gridState.firstVisibleItemScrollOffset
+            var passedEnd = 0
+            for ((itemIndex, _) in stream) {
+                // 网格行高约 76dp（46 图标＋名＋间距），半行越过即收。
+                if (stickyEntryPassed(itemIndex, cellHeightPx, firstIdx, offset)) passedEnd++
+                else break
+            }
+            AppCenterStickyTrailState(
+                passedEntries = stream.take(passedEnd).map { it.second },
+                nextEntry = stream.getOrNull(passedEnd)?.second
+            )
+        }
+    }
+    return state
 }
 
 /** 收起态右上角悬浮钮的种类（顺序见 landscapeFabOrder）。 */
