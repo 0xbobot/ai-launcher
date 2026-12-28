@@ -1263,12 +1263,14 @@ internal fun keyboardTopBarInnerMarginDp(containerDp: Int): Int =
 internal const val KeyboardTopBarHeightDp = 58
 
 /**
- * 横屏签排宽（纯函数，双手分工稿）：签在左拇指弧内横滑，不再
- * 横贯全宽——约屏宽三分之一、封顶 360，中下死区留空；半露
- * 收口仍由 verbChipsPeekWidthDp 在此宽内算。
+ * 横屏签排宽（纯函数，Bob 2026-12-28 选 A 底部留带）：签排用满
+ * 到搜索钮——扣左轴 24、右 rail 预留 56、搜索钮 48 与间距 8，
+ * 9 个签全露不用滑；列表底部留签带高（见 ColumnSection 的
+ * spacer），末行永不被签挡。上滑照常隐藏签排。
  */
 internal fun landscapeVerbChipsWidthDp(containerDp: Int): Int =
-    (containerDp * 0.34f).toInt().coerceIn(180, 360)
+    (containerDp - 24 - AppCenterRowEndDp - IntentBarCollapsedSizeDp - 8)
+        .coerceAtLeast(180)
 
 /**
  * 横屏输入列宽（纯函数，双手分工稿）：搜索钮/输入框/取消/键盘
@@ -1342,17 +1344,17 @@ internal fun AppCenterIntentBottomBar(
         ).dp
         if (!collapsed) {
             if (isLandscape) {
-                // 横屏搜索态（双手分工稿）：输入列固定右下与搜索钮
-                // 同轴，框在键盘上方升起；取消贴框内右、有字弱 ✕
-                // 与取消并存（稿面）。浮动键盘位置系统不给，框仍在
-                // 右手弧内不脱节；结果在左 5 列不被压。
+                // 横屏搜索态（Bob 2026-12-28）：浮动键盘不报 inset，
+                // 兜底抬升真机仍被挡——输入框固定右上，键盘停哪
+                // 都不挡；取消贴框内右、有字弱 ✕ 与取消并存。
+                // 结果在左 5 列不被压。宿主已把整栏挂到顶部。
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 24.dp, bottom = 10.dp)
+                        .align(Alignment.TopEnd)
+                        .padding(end = AppCenterRowEndDp.dp, top = 8.dp)
                         .width(landscapeSearchInputWidthDp(containerWidthDp).dp)
                         .graphicsLayer {
-                            translationY = progress * 24.dp.toPx()
+                            translationY = -progress * 24.dp.toPx()
                             alpha = 1f - progress
                         }
                 ) {
@@ -1584,8 +1586,7 @@ internal fun AppCenterIntentBottomBar(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    if (isLandscape) Spacer(modifier = Modifier.weight(1f))
-                    else Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }

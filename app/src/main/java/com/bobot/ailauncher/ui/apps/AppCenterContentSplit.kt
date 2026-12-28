@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -924,6 +925,22 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                     .fillMaxWidth()
                     .weight(1f)
             )
+            // A 底部留带（Bob 2026-12-28）：签可见时网格视口底部
+            // 留出签带高（签行 48＋底距 12，高置信签再加 44），
+            // 应用永不被签挡；上滑签照常隐藏，留带动画收回，
+            // 网格多露一行、已有行不跳。搜索态输入框在右上，
+            // 不留带。
+            val landscapeChipsBandDp by animateIntAsState(
+                targetValue = if (verbChipsVisible && !searching &&
+                    (presentVerbs.isNotEmpty() || aiApps.isNotEmpty())
+                ) 60 + if (intentChip != null) 44 else 0 else 0,
+                animationSpec = tween(
+                    if (reduceMotion) 0 else 240,
+                    easing = FastOutSlowInEasing
+                ),
+                label = "landscapeChipsBand"
+            )
+            Spacer(modifier = Modifier.height(landscapeChipsBandDp.dp))
         } else {
         // ---- 单列表：分类区在上，A-Z 列表直接在下 ----
         // v0.41.8：clipToBounds——悬停字母被顶走时不画出列表区域，不会跑到搜索栏上面（Bob）
@@ -1155,35 +1172,10 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
     var intentSearchOpen by p.intentSearchOpenState
     var showChooser by p.showChooserState
     with(p) {
-    // 横屏浮动键盘兜底抬升（2026-12-28 Bob 真机：浮动键盘停右下，
-    // ime inset 报 0，imePadding 不抬升，输入框被盖住只露「取消」）。
-    // 纯函数算 imePadding＋导航栏之外还要补的量（停靠键盘补 0，
-    // 不双抬）；搜索关闭/失焦/取消后目标回 0，动画回落不悬空。
-    // 口径与量测见 LandscapeSearchImeLift.kt。
-    val landscapeSearchExtraLiftTargetDp = landscapeSearchExtraLiftDp(
-        isLandscape = isLandscapeAc,
-        searchActive = intentSearchOpen || intentFocused,
-        imeBottomDp = with(p.density) {
-            WindowInsets.ime.getBottom(p.density).toDp().value.toInt()
-        },
-        imeTargetBottomDp = with(p.density) {
-            WindowInsets.imeAnimationTarget.getBottom(p.density)
-                .toDp().value.toInt()
-        },
-        navBottomDp = if (imeVisible) 0 else with(p.density) {
-            WindowInsets.navigationBars.getBottom(p.density)
-                .toDp().value.toInt()
-        },
-        screenHeightDp = LocalConfiguration.current.screenHeightDp
-    )
-    val landscapeSearchExtraLiftAnimatedDp by animateIntAsState(
-        targetValue = landscapeSearchExtraLiftTargetDp,
-        animationSpec = tween(
-            if (reduceMotion) 0 else 240,
-            easing = FastOutSlowInEasing
-        ),
-        label = "landscapeSearchExtraLift"
-    )
+    // 横屏搜索框固定右上（Bob 2026-12-28）：浮动键盘不报 inset，
+    // 兜底抬升真机仍被挡，改整栏挂顶部、框贴右上，键盘停哪
+    // 都不挡；其余状态底部栏口径不变。
+    val landscapeSearchTop = isLandscapeAc && !intentBarCollapsedEffective
     AppCenterIntentBottomBar(
             chip = intentChip,
             onChipClick = { chip ->
@@ -1273,22 +1265,26 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
             focusManager = focusManager,
             onOpenSettings = onOpenSettings,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(
+                    if (landscapeSearchTop) Alignment.TopCenter
+                    else Alignment.BottomCenter
+                )
                 .fillMaxWidth()
-                .imePadding()
+                .then(
+                    if (landscapeSearchTop) Modifier.statusBarsPadding()
+                    else Modifier.imePadding()
+                )
                 // 输入态 B：展开顶栏底边贴 IME 上沿零间隙，不加导航栏
                 // 与底距（ime inset 已含导航区）；键盘收起时顶栏（有字
                 // 保留）与收起图标都让开手势条，图标另留 12dp 底距。
                 .then(
-                    if (imeVisible) Modifier
+                    if (landscapeSearchTop || imeVisible) Modifier
                     else Modifier.navigationBarsPadding()
                         .padding(
                             bottom = if (intentBarCollapsedEffective) 12.dp
                             else 0.dp
                         )
                 )
-                // 浮动键盘兜底补抬（横屏搜索态才非 0，见上方纯函数）。
-                .padding(bottom = landscapeSearchExtraLiftAnimatedDp.dp)
     )
     }
 }

@@ -44,11 +44,11 @@ class AppCenterLandscapeGridTest {
     }
 
     @Test
-    fun `verb chips stay in left thumb arc`() {
-        // 911dp 横屏手机：约三分之一；宽屏封顶 360 不横贯死区。
-        assertEquals(309, landscapeVerbChipsWidthDp(911))
-        assertEquals(360, landscapeVerbChipsWidthDp(1400))
-        assertEquals(180, landscapeVerbChipsWidthDp(400))
+    fun `verb chips fill bottom band to search button`() {
+        // A 底部留带：911-24-56-48-8=775，9 个签全露不用滑。
+        assertEquals(775, landscapeVerbChipsWidthDp(911))
+        assertEquals(1264, landscapeVerbChipsWidthDp(1400))
+        assertEquals(264, landscapeVerbChipsWidthDp(400))
     }
 
     @Test
