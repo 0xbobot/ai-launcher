@@ -23,11 +23,10 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses || true
 
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon
-
-      - name: Run unit tests
-        run: gradle :app:testDebugUnitTest --no-daemon
+      # 一次调用跑构建＋单测（2026-12-28 每日循环，测试提速）：此前两次
+      # --no-daemon 调用各付一遍 JVM 启动＋配置，任务图本可共享；检查项不变。
+      - name: Build debug APK and run unit tests
+        run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon
 
       - name: Verify APK signature and manifest
         run: |
