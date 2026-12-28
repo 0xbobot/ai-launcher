@@ -37,10 +37,24 @@ class AppCenterLandscapeGridTest {
     }
 
     @Test
-    fun `search and filter use five columns initial eight`() {
+    fun `search uses five columns initial and flat filter eight`() {
         assertEquals(8, landscapeGridColumnsFor(false))
         assertEquals(5, landscapeGridColumnsFor(true))
         assertEquals(5, LandscapeSearchGridColumns)
+    }
+
+    @Test
+    fun `trail capacity widens with row width`() {
+        // 竖屏 411dp 原口径 9 格；横屏 911dp 铺满约 28 格封顶。
+        assertEquals(9, stickyTrailCapacityForWidthDp(411, 52, 56))
+        assertEquals(28, stickyTrailCapacityForWidthDp(911, 24, 8))
+        assertEquals(28, stickyTrailCapacityForWidthDp(1400, 24, 8))
+        assertEquals(9, stickyTrailCapacityForWidthDp(320, 52, 56))
+        // 大容量下窗口/可见口径同走容量参数。
+        assertEquals(true, stickyTrailSlotVisible(27, 28))
+        assertEquals(false, stickyTrailSlotVisible(28, 28))
+        assertEquals(27, stickyTrailRenderSlots(28, null, 28).single { it.first == 0 }.second)
+        assertEquals(28, stickyTrailRenderSlots(29, null, 28).single { it.first == 0 }.second)
     }
 
     @Test

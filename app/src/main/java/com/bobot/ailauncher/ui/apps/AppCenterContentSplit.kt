@@ -828,10 +828,11 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
         // v0.68.62（Bob）：横屏双栏——左索引右网格，竖屏用原单列
         if (isLandscapeAc) {
             AppCenterLandscape(
-                azGroups = if (!filterActive) azGroups else
-                    groupAppsByLetter(verbApps) { app ->
-                        groupKey(app.label) { c -> pinyinInitialWithDict(context, c) }
-                    },
+                azGroups = azGroups,
+                // 筛选扁平（Bob 2026-12-29）：过滤后应用少，再按
+                // 字母分割一屏只剩一两个；筛选态直接平铺 verbApps
+                // （已按未读降序），不分组标、8 列铺满。
+                flatApps = if (filterActive) verbApps else null,
                 filterActive = filterActive,
                 filterTitle = when {
                     displayResults != null ->
@@ -1271,7 +1272,17 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
                 )
                 .fillMaxWidth()
                 .then(
-                    if (landscapeSearchTop) Modifier.statusBarsPadding()
+                    // 横屏搜索框留状态栏位（Bob 2026-12-29 真机重叠）：
+                    // 不能用 statusBarsPadding——根 Box 里先组合的
+                    // Column 已用 windowInsetsPadding 消费掉 statusBars
+                    // inset，后组合的本栏再读只剩 0，框贴到屏顶压住
+                    // 状态栏图标。改直读原始 inset 值加 padding，
+                    // 不走消费链。
+                    if (landscapeSearchTop) Modifier.padding(
+                        top = with(density) {
+                            WindowInsets.statusBars.getTop(density).toDp()
+                        }
+                    )
                     else Modifier.imePadding()
                 )
                 // 输入态 B：展开顶栏底边贴 IME 上沿零间隙，不加导航栏

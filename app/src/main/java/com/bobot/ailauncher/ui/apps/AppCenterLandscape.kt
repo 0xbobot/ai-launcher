@@ -105,6 +105,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun AppCenterLandscape(
     azGroups: List<Pair<Char, List<AppInfo>>>,
+    // 筛选扁平应用（非 null 即筛选态）：平铺不按字母分割，
+    // 8 列铺满；null 为初始分组网格。
+    flatApps: List<AppInfo>? = null,
     letters: List<Char>,
     totalCount: Int,
     favApps: List<AppInfo> = emptyList(),
@@ -272,8 +275,13 @@ fun AppCenterLandscape(
         // appcenter-landscape-grid-draft）：项表扁平化——分组标签占一格、
         // 与该组第一行应用同行，应用一格一个，纵向滚；列流（LazyRow + FlowItem）已删。
         // 顺序不变：收藏 → 未读（独立分栏，带“未读”标签）→ A–Z → 不常用 → 已隐藏。
-        val gridItems = remember(azGroups, favApps, hiddenApps, hiddenUnlocked, foldApps, foldExpanded, unreadApps) {
-            buildLandscapeGridItems(
+        val gridItems = remember(azGroups, flatApps, favApps, hiddenApps, hiddenUnlocked, foldApps, foldExpanded, unreadApps) {
+            if (flatApps != null) {
+                val unreadPkgs = unreadApps.mapTo(mutableSetOf()) { it.packageName }
+                flatApps.map { app ->
+                    LandscapeGridItem.App(app, isUnread = app.packageName in unreadPkgs)
+                }
+            } else buildLandscapeGridItems(
                 favApps = favApps,
                 unreadApps = unreadApps,
                 azGroups = azGroups,
@@ -613,9 +621,11 @@ fun AppCenterLandscape(
                         .fillMaxSize()
                 ) {
                 LazyVerticalGrid(
-                    // 筛选态同搜索态 5 列左区（标题完整词在上、右列
-                    // 让输入/清空钮）；初始态 8 列铺满给眼睛扫读。
-                    columns = GridCells.Fixed(landscapeGridColumnsFor(filterActive)),
+                    // 筛选扁平 8 列铺满（无键盘、无字母分割）；
+                    // 初始态同为 8 列。
+                    columns = GridCells.Fixed(
+                        landscapeGridColumnsFor(filterActive && flatApps == null)
+                    ),
                     state = gridState,
                     modifier = Modifier
                         // 冒烟断言锚点（同竖屏 appcenter_list）：横屏网格
@@ -623,7 +633,8 @@ fun AppCenterLandscape(
                         .testTag("appcenter_list")
                         .fillMaxHeight()
                         .fillMaxWidth(
-                            if (filterActive) LandscapeSearchGridWidthFraction else 1f
+                            if (filterActive && flatApps == null)
+                                LandscapeSearchGridWidthFraction else 1f
                         )
                         .padding(start = 24.dp, end = 16.dp),
                     contentPadding = PaddingValues(bottom = bottomContentPaddingDp.dp),
@@ -1141,7 +1152,7 @@ internal val LandscapeGridIconSize = 46.dp
 /** 应用每行格数＝列数（组标整行，不再占列）。 */
 internal val LandscapeGridAppsPerRow = LandscapeGridColumns
 
-/** 网格列数（纯函数）：初始 8 列铺满，筛选/搜索 5 列左区。 */
+/** 网格列数（纯函数）：初始/筛选扁平 8 列铺满，搜索结果 5 列左区让键盘。 */
 internal fun landscapeGridColumnsFor(filterOrSearch: Boolean): Int =
     if (filterOrSearch) LandscapeSearchGridColumns else LandscapeGridColumns
 

@@ -618,8 +618,23 @@ internal const val AppCenterStickyTrailCapacity = 9
  * 在容量外，都不可见。信封是未读组徽章、流中普通一员
  * （Bob 2026-12-27：不固定首槽，随新元素挤推、挤出丢弃、
  * 回退随流回来），与字母徽章同一口径。 */
-internal fun stickyTrailSlotVisible(position: Int): Boolean =
-    position in 0 until AppCenterStickyTrailCapacity
+internal fun stickyTrailSlotVisible(
+    position: Int,
+    capacity: Int = AppCenterStickyTrailCapacity,
+): Boolean = position in 0 until capacity
+
+/**
+ * 轨容量按行宽算（Bob 2026-12-29：横屏顶部滚动区域可以更宽）：
+ * 扣首槽左轴、右缘与齿轮位 44dp 后按 28dp 槽宽铺满，竖屏
+ * 411dp 算出 9 格与原口径一致；横屏 911dp 约 28 格，轨不再
+ * 只占左四分之一。保底原容量 9、封顶 28 防超宽屏无限长。
+ */
+internal fun stickyTrailCapacityForWidthDp(
+    widthDp: Int,
+    startDp: Int,
+    endDp: Int,
+): Int = ((widthDp - startDp - endDp - 44) / AppCenterStickyTrailSlotDp)
+    .coerceIn(AppCenterStickyTrailCapacity, 28)
 
 /** 可见窗口在流中的下标（左→右降序）：最近 9 个，超量右端丢弃。 */
 internal fun stickyTrailWindowIndices(
@@ -657,15 +672,16 @@ internal fun stickyTrailRetainsStarAtTop(
 internal fun stickyTrailRenderSlots(
     passedCount: Int,
     nextEntry: AppCenterStickyTrailEntry?,
+    capacity: Int = AppCenterStickyTrailCapacity,
 ): List<Pair<Int, Int>> = buildList {
     if (nextEntry != null) {
         add(passedCount to if (stickyTrailRetainsStarAtTop(passedCount, nextEntry)) 0 else -1)
     }
-    stickyTrailWindowIndices(passedCount).forEachIndexed { position, index ->
+    stickyTrailWindowIndices(passedCount, capacity).forEachIndexed { position, index ->
         add(index to position)
     }
-    val overflow = passedCount - AppCenterStickyTrailCapacity - 1
-    if (overflow >= 0) add(overflow to AppCenterStickyTrailCapacity)
+    val overflow = passedCount - capacity - 1
+    if (overflow >= 0) add(overflow to capacity)
 }
 
 /**
@@ -820,7 +836,7 @@ internal fun AppCenterStickyTrailRow(
         prevPassedCount = passed.size
     }
     val durationMs = stickyTrailAnimDurationMs(passedDelta, reduceMotion, msSinceLastChange)
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .height(AppCenterStickyTrailHeightDp.dp)
@@ -828,6 +844,11 @@ internal fun AppCenterStickyTrailRow(
             .clipToBounds(),
         contentAlignment = Alignment.CenterStart
     ) {
+        // 容量按实测行宽铺满（横屏更宽，见 stickyTrailCapacityForWidthDp）；
+        // maxWidth 已扣 start/end padding，公式里不再重复扣。
+        val trailCapacity = stickyTrailCapacityForWidthDp(
+            maxWidth.value.toInt() + startDp + endDp, startDp, endDp
+        )
         // 设置齿轮靠右固定在原总览位，随滚动上移被轨行裁走。
         if (settingsGearOffsetPx < AppCenterStickyTrailHeightDp * 4) {
             IconButton(
@@ -854,22 +875,22 @@ internal fun AppCenterStickyTrailRow(
                 color = AILauncherColors.current.Hint,
                 maxLines = 1
             )
-            return@Box
+            return@BoxWithConstraints
         }
-        // 连续流渲染：可见窗口最近 9 个（最新最左），另带上下各
+        // 连续流渲染：可见窗口最近容量个（竖屏 9、横屏按宽铺满）（最新最左），另带上下各
         // 一个候选槽（透明不可点），进出只动位移与透明度，其余
         // 元素平移补位；槽宽恒定，宽度永不变化。信封在流中
         // 同样被挤推/丢弃/回退，不占固定槽。唯一例外是回退到顶
         // 的星保留首槽（Bob 2026-12-28，见 stickyTrailRetainsStarAtTop）：
         // 上滑照旧可被挤出，下滑回顶不消失，与右侧齿轮对称。
-        val render = stickyTrailRenderSlots(passed.size, trail.nextEntry)
+        val render = stickyTrailRenderSlots(passed.size, trail.nextEntry, trailCapacity)
         for ((index, position) in render) {
             val entry = if (index == passed.size) trail.nextEntry!! else passed[index]
             val app = entry.app
             key(entry.id) {
                 StickyTrailSlot(
                     position = position,
-                    visible = stickyTrailSlotVisible(position),
+                    visible = stickyTrailSlotVisible(position, trailCapacity),
                     durationMs = durationMs,
                     clickLabel = if (app != null) "打开${app.label}"
                         else "跳到${stickyBadgeLabel(entry.section)}",
