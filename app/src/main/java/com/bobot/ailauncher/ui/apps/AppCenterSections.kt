@@ -1336,8 +1336,9 @@ internal fun AppCenterIntentBottomBar(
         wantFocus = true
     }
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val containerWidthDp = maxWidth.value.toInt()
         val expandedWidth = intentBarExpandedWidthDp(
-            maxWidth.value.toInt(), isLandscape
+            containerWidthDp, isLandscape
         ).dp
         if (!collapsed) {
             if (isLandscape) {
@@ -1349,7 +1350,7 @@ internal fun AppCenterIntentBottomBar(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 24.dp, bottom = 10.dp)
-                        .width(landscapeSearchInputWidthDp(maxWidth.value.toInt()).dp)
+                        .width(landscapeSearchInputWidthDp(containerWidthDp).dp)
                         .graphicsLayer {
                             translationY = progress * 24.dp.toPx()
                             alpha = 1f - progress
@@ -1568,7 +1569,7 @@ internal fun AppCenterIntentBottomBar(
                             // 签只占左拇指弧（双手分工稿），中下死区
                             // 留空，搜索钮独守右下。
                             Modifier.width(
-                                landscapeVerbChipsWidthDp(maxWidth.value.toInt()).dp
+                                landscapeVerbChipsWidthDp(containerWidthDp).dp
                             )
                         } else Modifier.weight(1f)
                     ) {

@@ -1095,7 +1095,7 @@ fun AppCenterContent(
                         keywordFilterTitle(filterQuery, displayResults.size)
                     aiSelected -> aiFilterTitle(verbApps.size)
                     selectedVerb != null ->
-                        verbFilterTitle(selectedVerb, verbApps.size)
+                        verbFilterTitle(selectedVerb!!, verbApps.size)
                     else -> null
                 },
                 reduceMotion = reduceMotion,
