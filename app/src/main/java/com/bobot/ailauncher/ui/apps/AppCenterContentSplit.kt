@@ -397,7 +397,7 @@ internal fun rememberAppCenterSearchData(
     // 专用布局的开关（隐藏 rail / 幽灵字母 / 刊头、行距切紧凑）；adjustResize
     // 下 ime inset 仍正常上报
     // ime 是 WindowInsets.Companion 的扩展属性，须单独导入（同 HomeScreen）
-    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val imeVisible = WindowInsets.ime.getBottom(p.density) > 0
     // 应用中心升级：composing 期间结果区降透明度至 0.6（Bob 定稿③）——
     // composing 守卫与 120ms 防抖本身不动，只弱化旧结果的视觉权重
     val composingDim = queryField.composition != null
@@ -502,7 +502,7 @@ internal fun rememberAppCenterSearchBack(
     // 查询保留，按钮变 × 点按清空回初始；展开未弹键盘不误关
     // （只认见过键盘之后）。
     var searchKeyboardSeen by remember { mutableStateOf(false) }
-    val imeTargetVisible = WindowInsets.imeAnimationTarget.getBottom(density) > 0
+    val imeTargetVisible = WindowInsets.imeAnimationTarget.getBottom(p.density) > 0
     LaunchedEffect(intentSearchOpen, imeVisible, imeTargetVisible) {
         if (!intentSearchOpen) {
             searchKeyboardSeen = false
@@ -1163,15 +1163,15 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
     val landscapeSearchExtraLiftTargetDp = landscapeSearchExtraLiftDp(
         isLandscape = isLandscapeAc,
         searchActive = intentSearchOpen || intentFocused,
-        imeBottomDp = with(density) {
-            WindowInsets.ime.getBottom(density).toDp().value.toInt()
+        imeBottomDp = with(p.density) {
+            WindowInsets.ime.getBottom(p.density).toDp().value.toInt()
         },
-        imeTargetBottomDp = with(density) {
-            WindowInsets.imeAnimationTarget.getBottom(density)
+        imeTargetBottomDp = with(p.density) {
+            WindowInsets.imeAnimationTarget.getBottom(p.density)
                 .toDp().value.toInt()
         },
-        navBottomDp = if (imeVisible) 0 else with(density) {
-            WindowInsets.navigationBars.getBottom(density)
+        navBottomDp = if (imeVisible) 0 else with(p.density) {
+            WindowInsets.navigationBars.getBottom(p.density)
                 .toDp().value.toInt()
         },
         screenHeightDp = LocalConfiguration.current.screenHeightDp
