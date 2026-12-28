@@ -441,12 +441,15 @@ object AiSuggestIgnoreStore {
     private const val PREFS = "ai_suggest"
     private const val KEY_IGNORED = "ignored_pkgs"
 
-    fun ignored(context: Context): Set<String> =
+    private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun ignored(context: Context): Set<String> =
+        prefs(context)
             .getStringSet(KEY_IGNORED, emptySet()).orEmpty().toSet()
 
     fun ignore(context: Context, pkg: String) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = prefs(context)
         val cur = prefs.getStringSet(KEY_IGNORED, emptySet()).orEmpty()
         prefs.edit().putStringSet(KEY_IGNORED, cur + pkg).apply()
     }

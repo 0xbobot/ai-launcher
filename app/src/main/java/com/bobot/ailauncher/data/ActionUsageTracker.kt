@@ -24,6 +24,10 @@ import java.util.Calendar
  */
 object ActionUsageTracker {
     private const val PREFS = "action_usage"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     private const val KEY_COUNT_PREFIX = "count_"
     private const val KEY_HW_PREFIX = "hw_"
     private const val KEY_LAST_PREFIX = "last_"
@@ -70,7 +74,7 @@ object ActionUsageTracker {
     fun recordIfOpened(context: Context, opened: Boolean, capabilityId: String, destination: String?) {
         if (!opened) return
         try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             val now = System.currentTimeMillis()
             val (dow, hour) = dowHourOf(now)
             recordIfOpened(p, true, capabilityId, destination, dow, hour, now)
@@ -131,7 +135,7 @@ object ActionUsageTracker {
     /** 当前时间最相关的动作（生产入口）：按 v3 打分取前 count 条。 */
     fun topActions(context: Context, count: Int = 3): List<TopAction> {
         return try {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = prefs(context)
             val (dow, hour) = currentDowHour()
             topActions(p, dow, hour, count)
         } catch (_: Exception) {

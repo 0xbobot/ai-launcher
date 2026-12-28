@@ -19,6 +19,9 @@ import kotlinx.coroutines.flow.update
  */
 object UserIntentMapping {
     private const val PREFS_NAME = "intent_mapping"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private const val KEY_MAP_PREFIX = "map_"
     private const val KEY_LAST_PREFIX = "last_"
 
@@ -34,7 +37,7 @@ object UserIntentMapping {
     fun save(context: Context, query: String, packageName: String) {
         try {
             save(
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+                prefs(context),
                 query,
                 packageName,
                 System.currentTimeMillis()
@@ -60,7 +63,7 @@ object UserIntentMapping {
     /** 生产入口：查某句以前被用户点名过哪家（没有返回 null）。 */
     fun lookup(context: Context, query: String): String? {
         return try {
-            lookup(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), query)
+            lookup(prefs(context), query)
         } catch (_: Exception) {
             null
         }

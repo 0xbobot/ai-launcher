@@ -662,8 +662,11 @@ object OverviewConclusionStore {
     private const val PREFS_NAME = "overview_conclusions"
     private const val KEY_PREFIX = "conclusion_"
 
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
     fun save(context: Context, dateKey: String, conclusion: DayOverviewConclusion) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = prefs(context)
         val json = JSONObject().apply {
             put("text", conclusion.text)
             put("type", conclusion.type.name)
@@ -678,7 +681,7 @@ object OverviewConclusionStore {
     }
 
     fun load(context: Context, dateKey: String): DayOverviewConclusion? {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = prefs(context)
         val raw = prefs.getString(KEY_PREFIX + dateKey, null) ?: return null
         return try {
             val json = JSONObject(raw)
