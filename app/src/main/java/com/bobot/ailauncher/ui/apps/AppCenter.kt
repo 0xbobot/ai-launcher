@@ -13,14 +13,11 @@ import androidx.compose.animation.core.tween
 import android.os.SystemClock
 import android.provider.Telephony
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,7 +41,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -54,9 +50,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.bobot.ailauncher.data.BiometricAuth
 import com.bobot.ailauncher.data.CalEvent
 import com.bobot.ailauncher.data.CalendarRepository
-import com.bobot.ailauncher.data.SmartCard
 import com.bobot.ailauncher.data.SmartCardAction
-import com.bobot.ailauncher.data.SmartCardKind
 import com.bobot.ailauncher.data.createCalendarReminder
 import com.bobot.ailauncher.ui.settings.isWriteCalendarGranted
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,7 +75,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
@@ -138,7 +131,6 @@ import com.bobot.ailauncher.data.SmsRepository
 import com.bobot.ailauncher.data.UserIntentMapping
 import com.bobot.ailauncher.data.deriveUnreadApps
 import com.bobot.ailauncher.data.groupAppsByLetter
-import com.bobot.ailauncher.data.marqueeTargetPkg
 import com.bobot.ailauncher.data.unreadRowText
 import com.bobot.ailauncher.data.withoutPkgs
 import com.bobot.ailauncher.service.LauncherNotificationService

@@ -365,9 +365,4 @@ class DockPagingTest {
     }
 
 
-    @Test
-    fun `menu bulb - lit only when marked`() {
-        assertTrue(aiMarkBulbLit(inAiPage = true))
-        assertFalse(aiMarkBulbLit(inAiPage = false))
-    }
 }

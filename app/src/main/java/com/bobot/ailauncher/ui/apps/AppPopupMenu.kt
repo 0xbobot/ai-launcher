@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Spacer
@@ -30,8 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
@@ -39,7 +36,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
@@ -483,36 +479,6 @@ private fun toggleAiApp(
         else "已标记为 AI 应用，左滑程序坞就能看到"
     )
 }
-
-/** 菜单灯泡是否点亮（纯函数）：已标记点亮、未标记描边。 */
-fun aiMarkBulbLit(inAiPage: Boolean): Boolean = inAiPage
-
-/**
- * AI 应用标记图标（Bob 2026-12-17 定版）：与程序坞 AI 应用页
- * 底部点亮的灯泡同形——已标记金色点亮，未标记灰色描边，
- * 点按切换；标签恒定「AI 应用」。尺寸 22dp 与同行卸载图标
- * 对齐。Lightbulb 在 material-icons-extended 内，CI 核实。
- */
-@Composable
-private fun AiPageToggleIcon(inAiPage: Boolean) {
-    Icon(
-        imageVector = if (aiMarkBulbLit(inAiPage)) Icons.Filled.Lightbulb
-            else Icons.Outlined.Lightbulb,
-        contentDescription = null,
-        tint = if (inAiPage) AILauncherColors.current.Accent
-            else AILauncherColors.current.Hint,
-        modifier = Modifier
-            .size(22.dp)
-            .semantics { invisibleToUser() }
-    )
-}
-
-/**
- * AI 应用标记行文案：标签恒定名词「AI 应用」，不随状态变字
- * （Bob 2026-12-16：「不要叫 AI 页，用户也不知道是什么」——
- * 概念是标记为 AI 应用，状态靠灯泡图标表达）。
- */
-private fun aiPageToggleText(inAiPage: Boolean): String = "AI 应用"
 
 /** 无障碍描述：说清点按动作与当前状态，同去「AI 页」口径。 */
 private fun aiPageToggleDescription(inAiPage: Boolean): String =
