@@ -1279,8 +1279,8 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
                     // 状态栏图标。改直读原始 inset 值加 padding，
                     // 不走消费链。
                     if (landscapeSearchTop) Modifier.padding(
-                        top = with(density) {
-                            WindowInsets.statusBars.getTop(density).toDp()
+                        top = with(p.density) {
+                            WindowInsets.statusBars.getTop(p.density).toDp()
                         }
                     )
                     else Modifier.imePadding()
