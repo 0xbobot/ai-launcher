@@ -633,6 +633,43 @@ internal fun stickyTrailWindowIndices(
 }
 
 /**
+ * 星保留（Bob 2026-12-28）：星标徽章是轨流中一员，上滑时照旧被
+ * 新元素逐格挤右、挤出窗口丢弃，不永久固定；但下滑回退到顶
+ * （星标组头重新可见、流中尚无已滚过元素）时星不能跟着掉出轨
+ * 消失——轨左侧至少保留星这一个图标占首槽，与右侧齿轮对称。
+ * 此时星正是待收的下一个元素（nextEntry），把它留在首槽可见
+ * 而非候选槽 -1；再上滑它仍在首槽、随后被入轨元素逐格推右，
+ * 与回退前 passed=1 时的首槽位置连续，不跳位。无星标组
+ * （nextEntry 不是星徽章）不凭空造星，照旧候选槽不可见。
+ * 其余元素（信封/字母/应用）口径不变，信封不回退成固定。
+ */
+internal fun stickyTrailRetainsStarAtTop(
+    passedCount: Int,
+    nextEntry: AppCenterStickyTrailEntry?,
+): Boolean =
+    passedCount == 0 && nextEntry?.app == null &&
+        nextEntry?.section?.badge == AppCenterStickyBadge.Dock
+
+/**
+ * 轨渲染槽表（流下标 to 槽位）：待收候选在 -1（回退到顶保留的
+ * 星在首槽 0）、可见窗口最近 9 个、刚挤出的一个在容量外做
+ * 退出动画；不可见槽透明不可点（见 stickyTrailSlotVisible）。
+ */
+internal fun stickyTrailRenderSlots(
+    passedCount: Int,
+    nextEntry: AppCenterStickyTrailEntry?,
+): List<Pair<Int, Int>> = buildList {
+    if (nextEntry != null) {
+        add(passedCount to if (stickyTrailRetainsStarAtTop(passedCount, nextEntry)) 0 else -1)
+    }
+    stickyTrailWindowIndices(passedCount).forEachIndexed { position, index ->
+        add(index to position)
+    }
+    val overflow = passedCount - AppCenterStickyTrailCapacity - 1
+    if (overflow >= 0) add(overflow to AppCenterStickyTrailCapacity)
+}
+
+/**
  * 元素是否已收进轨：item 在首个可见项之前全算；正是首个可见项
  * 且已滚过自身一半（行中心越过切断边）也算。
  */
@@ -819,16 +856,10 @@ internal fun AppCenterStickyTrailRow(
         // 连续流渲染：可见窗口最近 9 个（最新最左），另带上下各
         // 一个候选槽（透明不可点），进出只动位移与透明度，其余
         // 元素平移补位；槽宽恒定，宽度永不变化。信封在流中
-        // 同样被挤推/丢弃/回退，不占固定槽。
-        val window = stickyTrailWindowIndices(passed.size)
-        val render: List<Pair<Int, Int>> = buildList {
-            if (trail.nextEntry != null) add(passed.size to -1)
-            window.forEachIndexed { position, index ->
-                add(index to position)
-            }
-            val overflow = passed.size - AppCenterStickyTrailCapacity - 1
-            if (overflow >= 0) add(overflow to AppCenterStickyTrailCapacity)
-        }
+        // 同样被挤推/丢弃/回退，不占固定槽。唯一例外是回退到顶
+        // 的星保留首槽（Bob 2026-12-28，见 stickyTrailRetainsStarAtTop）：
+        // 上滑照旧可被挤出，下滑回顶不消失，与右侧齿轮对称。
+        val render = stickyTrailRenderSlots(passed.size, trail.nextEntry)
         for ((index, position) in render) {
             val entry = if (index == passed.size) trail.nextEntry!! else passed[index]
             val app = entry.app

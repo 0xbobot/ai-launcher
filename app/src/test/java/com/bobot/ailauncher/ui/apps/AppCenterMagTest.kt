@@ -230,6 +230,44 @@ class AppCenterMagTest {
     }
 
     @Test
+    fun stickyTrail_starRetainsAtTop_pushedOutOnScrollUp() {
+        // 星保留（Bob 2026-12-28）：星是流中一员，上滑可被逐格
+        // 挤右直至挤出；下滑随流回来，回退到顶保留首槽不消失，
+        // 与右侧齿轮对称。流下标 0 恒为星徽章（段序星标打头）。
+        fun badge(b: AppCenterStickyBadge) = AppCenterStickyTrailEntry(
+            AppCenterStickySection(
+                badge = b, headerIndex = 0, appStartIndex = 1, apps = emptyList()
+            )
+        )
+        val star = badge(AppCenterStickyBadge.Dock)
+        // 回退到顶：passed 空、星是待收元素 → 首槽 0 可见（可点跳星标组）
+        assertTrue(stickyTrailRetainsStarAtTop(0, star))
+        assertEquals(listOf(0 to 0), stickyTrailRenderSlots(0, star))
+        assertTrue(stickyTrailSlotVisible(stickyTrailRenderSlots(0, star).single().second))
+        // 刚上滑一格：星已入轨仍在首槽，与保留态同位不跳
+        assertEquals(false, stickyTrailRetainsStarAtTop(1, badge(AppCenterStickyBadge.Unread)))
+        assertEquals(0, stickyTrailRenderSlots(1, null).single { it.first == 0 }.second)
+        // 继续上滑：星被逐格挤右，passed=9 时在末槽 8 仍可见
+        assertEquals(8, stickyTrailRenderSlots(9, null).single { it.first == 0 }.second)
+        // passed=10：星挤出窗口，只剩容量外退出候选槽 9 不可见
+        val pushedOut = stickyTrailRenderSlots(10, null).single { it.first == 0 }
+        assertEquals(AppCenterStickyTrailCapacity, pushedOut.second)
+        assertEquals(false, stickyTrailSlotVisible(pushedOut.second))
+        // 下滑回退：passed 10→9 星随流回来到末槽，再回顶到首槽保留
+        assertTrue(stickyTrailWindowIndices(9).contains(0))
+        assertEquals(false, stickyTrailWindowIndices(10).contains(0))
+        // 无星标组不凭空造星：待收是信封/字母时照旧候选槽 -1 不可见，
+        // 信封不因星保留回退成固定首槽
+        assertEquals(false, stickyTrailRetainsStarAtTop(0, badge(AppCenterStickyBadge.Unread)))
+        assertEquals(
+            listOf(0 to -1),
+            stickyTrailRenderSlots(0, badge(AppCenterStickyBadge.Unread))
+        )
+        assertEquals(false, stickyTrailRetainsStarAtTop(0, null))
+        assertEquals(emptyList<Pair<Int, Int>>(), stickyTrailRenderSlots(0, null))
+    }
+
+    @Test
     fun stickyEntryPassed_centerCrossing() {
         // item 在首个可见项之前：已收；正是首个且滚过一半：收；
         // 刚开始滚：还没；还在下面：没
