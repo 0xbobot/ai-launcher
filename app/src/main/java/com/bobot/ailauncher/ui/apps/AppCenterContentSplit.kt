@@ -885,7 +885,7 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 // 状态层的 composing 暂停守卫，拼音未上屏时过滤会乱跳）、
                 // 组件/提交/焦点礼仪与竖屏同一套（见 AppCenterLandscape）
                 searchFieldValue = queryField,
-                onSearchFieldChange = ::onQueryFieldChange,
+                onSearchFieldChange = { p.onQueryFieldChange(it) },
                 // 反馈闭环（Bob 2026-11-06）：横屏也用 displayResults
                 // （LLM 重试结果要进横屏列表），空态重试提示两向共用。
                 searchResults = displayResults,
@@ -1224,7 +1224,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
             isLandscape = isLandscapeAc,
             onExpandSearch = { intentSearchOpen = true },
             queryField = queryField,
-            onQueryFieldChange = ::onQueryFieldChange,
+            onQueryFieldChange = { p.onQueryFieldChange(it) },
             onCapsuleSubmit = {
                 focusManager.clearFocus()
                 keyboardController?.hide()
