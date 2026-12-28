@@ -9,6 +9,7 @@ import android.app.Activity
 import android.content.Intent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import android.os.SystemClock
 import android.provider.Telephony
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
@@ -83,6 +85,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import com.bobot.ailauncher.ui.theme.AILauncherType
@@ -1152,6 +1155,35 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
     var intentSearchOpen by p.intentSearchOpenState
     var showChooser by p.showChooserState
     with(p) {
+    // 横屏浮动键盘兜底抬升（2026-12-28 Bob 真机：浮动键盘停右下，
+    // ime inset 报 0，imePadding 不抬升，输入框被盖住只露「取消」）。
+    // 纯函数算 imePadding＋导航栏之外还要补的量（停靠键盘补 0，
+    // 不双抬）；搜索关闭/失焦/取消后目标回 0，动画回落不悬空。
+    // 口径与量测见 LandscapeSearchImeLift.kt。
+    val landscapeSearchExtraLiftTargetDp = landscapeSearchExtraLiftDp(
+        isLandscape = isLandscapeAc,
+        searchActive = intentSearchOpen || intentFocused,
+        imeBottomDp = with(density) {
+            WindowInsets.ime.getBottom(density).toDp().value.toInt()
+        },
+        imeTargetBottomDp = with(density) {
+            WindowInsets.imeAnimationTarget.getBottom(density)
+                .toDp().value.toInt()
+        },
+        navBottomDp = if (imeVisible) 0 else with(density) {
+            WindowInsets.navigationBars.getBottom(density)
+                .toDp().value.toInt()
+        },
+        screenHeightDp = LocalConfiguration.current.screenHeightDp
+    )
+    val landscapeSearchExtraLiftAnimatedDp by animateIntAsState(
+        targetValue = landscapeSearchExtraLiftTargetDp,
+        animationSpec = tween(
+            if (reduceMotion) 0 else 240,
+            easing = FastOutSlowInEasing
+        ),
+        label = "landscapeSearchExtraLift"
+    )
     AppCenterIntentBottomBar(
             chip = intentChip,
             onChipClick = { chip ->
@@ -1255,6 +1287,8 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
                             else 0.dp
                         )
                 )
+                // 浮动键盘兜底补抬（横屏搜索态才非 0，见上方纯函数）。
+                .padding(bottom = landscapeSearchExtraLiftAnimatedDp.dp)
     )
     }
 }
