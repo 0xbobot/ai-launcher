@@ -441,34 +441,39 @@ class BlindCaptureController(
      * （快捷段排序前 4，槽位顺序 下方1/上方1/下方2/上方2）。
      * 每次触发时读最新装备列表。
      */
-    private fun buildSegments(): List<FanSegment> {
-        val quicks = try {
-            QuickActionsPrefs.load(context).take(MAX_QUICK_SEGS)
-        } catch (_: Exception) {
-            emptyList()
-        }
-        return listOf(FanSegment.Photo) + quicks.map { FanSegment.Quick(it) }
+    /** 快捷装备前 4（读失败按无装备）；普通段与编辑段共用同一份加载 */
+    private fun loadQuicks() = try {
+        QuickActionsPrefs.load(context).take(MAX_QUICK_SEGS)
+    } catch (_: Exception) {
+        emptyList()
     }
+
+    private fun buildSegments(): List<FanSegment> =
+        listOf(FanSegment.Photo) + loadQuicks().map { FanSegment.Quick(it) }
 
     /** v0.68.40：0 装备引导（只说一次）
      * v0.68.64：文案改指扇形＋段（不再藏设置页） */
     private fun guideZeroQuickOnce() {
-        try {
+        guideOnce("zero_quick_guided", "点+把你常用的放进来")
+    }
+
+    /** 只说一次的语音引导：首次落标记并播报、返回 true；已说过或读标记失败返回 false */
+    private fun guideOnce(key: String, text: String): Boolean {
+        return try {
             val prefs = context.getSharedPreferences("blind_prefs", Context.MODE_PRIVATE)
-            if (!prefs.getBoolean("zero_quick_guided", false)) {
-                prefs.edit().putBoolean("zero_quick_guided", true).apply()
-                announce("点+把你常用的放进来")
+            if (!prefs.getBoolean(key, false)) {
+                prefs.edit().putBoolean(key, true).apply()
+                announce(text)
+                true
+            } else {
+                false
             }
-        } catch (_: Exception) { }
+        } catch (_: Exception) { false }
     }
 
     /** v0.68.64：编辑态段 = 拍照 + 装备前4 + 空槽位补到4段 */
     private fun buildEditSegments(): List<FanSegment> {
-        val quicks = try {
-            QuickActionsPrefs.load(context).take(MAX_QUICK_SEGS)
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val quicks = loadQuicks()
         val list = mutableListOf<FanSegment>(FanSegment.Photo)
         list += quicks.map { FanSegment.Quick(it) }
         repeat((MAX_QUICK_SEGS - quicks.size).coerceAtLeast(0)) {
@@ -494,18 +499,8 @@ class BlindCaptureController(
     }
 
     /** v0.68.64：编辑模式引导（只说一次）；返回是否说了完整引导 */
-    private fun guideEditOnce(): Boolean {
-        return try {
-            val prefs = context.getSharedPreferences("blind_prefs", Context.MODE_PRIVATE)
-            if (!prefs.getBoolean("fan_edit_guided", false)) {
-                prefs.edit().putBoolean("fan_edit_guided", true).apply()
-                announce("编辑模式，拖动换位，点×删除，点+添加")
-                true
-            } else {
-                false
-            }
-        } catch (_: Exception) { false }
-    }
+    private fun guideEditOnce(): Boolean =
+        guideOnce("fan_edit_guided", "编辑模式，拖动换位，点×删除，点+添加")
 
     /** 手势开始：无条件跟踪（组件已消费的手势到不了这里） */
     fun onStart() {
