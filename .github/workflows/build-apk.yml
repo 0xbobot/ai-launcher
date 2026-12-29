@@ -31,8 +31,26 @@ jobs:
 
       # 一次调用跑构建＋单测（2026-12-28 每日循环，测试提速）：此前两次
       # --no-daemon 调用各付一遍 JVM 启动＋配置，任务图本可共享；检查项不变。
+      # 输出 tee 到 build.log 供下一步未用 import 门禁 grep（pipefail 保证
+      # gradle 失败仍让本步失败，不被 tee 吞掉）。
       - name: Build debug APK and run unit tests
-        run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon 2>&1 | tee build.log
+
+      # 未用 import 门禁（2026-12-29，审计第 2 项）：693 拆分残留 97 处
+      # 未用 import 无人拦。只升这一类警告为 error，其他警告等级不动。
+      # Kotlin 2.0.20 无 per-diagnostic warning-level（2.2 才有），
+      # detekt UnusedImports 对 Compose 委托属性 getValue/setValue 误报，
+      # 故用编译器警告本身：CI 每次全量编译（无 build cache），
+      # 日志出现 Unused import 即 fail，编译器判定零误报。
+      - name: Fail on unused imports
+        run: |
+          if grep -E '^w: .*Unused import' build.log; then
+            echo "::error::存在未用 import（见上行），请删掉——未用 import 已升为 CI error（只升这一类）"
+            exit 1
+          fi
+          echo "unused-import check: 通过"
 
       - name: Verify APK signature and manifest
         run: |

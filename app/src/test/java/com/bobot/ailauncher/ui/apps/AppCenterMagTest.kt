@@ -9,7 +9,6 @@ import com.bobot.ailauncher.data.SmartCard
 import com.bobot.ailauncher.data.SmartCardAction
 import com.bobot.ailauncher.data.SmartCardKind
 import com.bobot.ailauncher.data.TargetApp
-import java.util.Calendar
 
 /**
  * A 杂志排版（Bob 2026-12-23 选 A＋动效＋rail 人体工学）几何单测：
