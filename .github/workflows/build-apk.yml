@@ -11,6 +11,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 组合函数规模门禁（2026-12-29，审计第 1 项）：687/692 巨型组合函数
+      # ART VerifyError 两次崩溃。放 build job（阻塞，publish-ota 只认此 job
+      # 结论）；design-lint job 是 continue-on-error 非阻塞，放那里拦不住。
+      - name: Lint composable function size
+        run: python3 scripts/lint-function-size.py
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
