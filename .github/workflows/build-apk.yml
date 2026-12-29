@@ -17,6 +17,12 @@ jobs:
       - name: Lint composable function size
         run: python3 scripts/lint-function-size.py
 
+      # 升版 versionCode 断言（2026-12-29，审计第 4 项）：603 升版漏改
+      # versionCode。断言 gradle 与 CHANGELOG 顶部条目一致且 code 严格
+      # 大于上一条，漏升/倒退在构建期就 fail，不等 dispatch 才暴露。
+      - name: Check versionCode strictly increases
+        run: python3 scripts/check-version-code.py
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
