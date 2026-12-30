@@ -65,6 +65,31 @@ fun openNotificationSettings(context: Context) {
     )
 }
 
+/** 多任务浮窗：悬浮窗（显示在其他应用上层）是否已授权 */
+fun isOverlayGranted(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+/** 多任务浮窗：无障碍服务是否已开启 */
+fun isAccessibilityGranted(context: Context): Boolean =
+    com.bobot.ailauncher.service.PanelAccessibilityService.isEnabled(context)
+
+/** 跳系统设置：允许显示在其他应用上层（多任务浮窗第一项授权） */
+fun openOverlaySettings(context: Context) {
+    context.startActivity(
+        Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.fromParts("package", context.packageName, null)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+}
+
+/** 跳系统设置：无障碍（多任务浮窗第二项授权，在列表里打开 AI 桌面） */
+fun openAccessibilitySettings(context: Context) {
+    context.startActivity(
+        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+}
+
 /** 跳系统设置：应用详情（日历被永久拒绝后，授权框已弹不出时的兜底） */
 fun openAppDetailsSettings(context: Context) {
     context.startActivity(

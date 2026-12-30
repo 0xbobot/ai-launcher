@@ -20,5 +20,7 @@ class LauncherApp : Application() {
         // 第四十四批：每天一次整体复盘（21:30 周期任务，KEEP 幂等）；
         // 调度失败静默（refresh() 的补跑兜底还在），不崩启动。
         DailyReviewScheduler.schedule(this)
+        // 多任务浮窗：开关开着且已授权时随进程启动拉起（没开/没授权内部直接返回）
+        com.bobot.ailauncher.service.RecentsFloatService.startIfEnabled(this)
     }
 }

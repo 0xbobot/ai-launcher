@@ -434,11 +434,90 @@ private fun SettingsGroupCard(
     }
 }
 
-/** 桌面卡：检查更新 + 加入测试计划。默认桌面状态与入口在隐私与权限卡（#52）。 */
+/** 桌面卡：检查更新 + 加入测试计划 + 多任务浮窗开关。默认桌面状态与入口在隐私与权限卡（#52）。 */
 @Composable
 private fun DesktopGroupCard(modifier: Modifier = Modifier) {
     SettingsGroupCard(modifier = modifier, title = SETTINGS_GROUP_TITLES[0]) {
         VersionSectionBody()
+        SettingsDivider()
+        RecentsFloatRow()
+    }
+}
+
+/**
+ * 多任务浮窗行（Bob 2026-12-30）：开关默认关。打开时依次引导两项授权——
+ * 先悬浮窗（显示在其他应用上层），再无障碍（唤起最近任务+记前台应用）；
+ * 缺哪项副文说清哪项、点行去开。两项齐了浮窗服务立刻启动，
+ * 从系统设置返回靠 rememberPermissionState 的 ON_RESUME 重读补启动。
+ */
+@Composable
+private fun RecentsFloatRow() {
+    val context = LocalContext.current
+    val view = LocalView.current
+    var enabled by remember {
+        mutableStateOf(com.bobot.ailauncher.data.UiPrefs.isRecentsFloatEnabled(context))
+    }
+    val overlayGranted = rememberPermissionState { isOverlayGranted(context) }
+    val accessibilityGranted = rememberPermissionState { isAccessibilityGranted(context) }
+
+    LaunchedEffect(enabled, overlayGranted.value, accessibilityGranted.value) {
+        if (enabled && overlayGranted.value && accessibilityGranted.value) {
+            com.bobot.ailauncher.service.RecentsFloatService.startIfEnabled(context)
+        }
+    }
+
+    val hint = when {
+        !enabled -> "贴在屏幕右边的把手，点按看最近任务，左滑切上一个"
+        !overlayGranted.value -> "还差一步：允许显示在其他应用上层，点这里去开"
+        !accessibilityGranted.value -> "还差一步：在无障碍里打开 AI 桌面，点这里去开"
+        else -> "点按看最近任务，左滑切上一个，上下拖挪位置"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) {
+                view.tickHaptic()
+                when {
+                    !overlayGranted.value -> openOverlaySettings(context)
+                    !accessibilityGranted.value -> openAccessibilitySettings(context)
+                }
+            }
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "多任务浮窗",
+                fontSize = AILauncherType.BodyLarge.fontSize,
+                fontWeight = FontWeight.Medium,
+                color = AILauncherColors.current.Title
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = hint,
+                fontSize = AILauncherType.Footnote.fontSize,
+                color = AILauncherColors.current.Hint,
+                lineHeight = 18.sp
+            )
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = { on ->
+                view.tickHaptic()
+                enabled = on
+                com.bobot.ailauncher.data.UiPrefs.setRecentsFloatEnabled(context, on)
+                if (!on) {
+                    com.bobot.ailauncher.service.RecentsFloatService.stop(context)
+                } else if (!overlayGranted.value) {
+                    openOverlaySettings(context)
+                } else if (!accessibilityGranted.value) {
+                    openAccessibilitySettings(context)
+                } else {
+                    com.bobot.ailauncher.service.RecentsFloatService
+                        .startIfEnabled(context)
+                }
+            }
+        )
     }
 }
 

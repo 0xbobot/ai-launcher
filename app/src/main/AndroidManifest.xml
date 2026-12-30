@@ -130,6 +130,17 @@
                 android:value="低电量悬浮窗提醒" />
         </service>
 
+        <!-- 多任务浮窗（Bob 2026-12-30）：贴右缘胶囊，点按唤起最近任务、
+             左滑切上一个；开关默认关，设置页引导悬浮窗+无障碍两项授权 -->
+        <service
+            android:name=".service.RecentsFloatService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="多任务浮窗" />
+        </service>
+
         <!-- 低电量提醒弹窗：半透明主题，居中温和卡片。
              v0.36.1：全屏 intent 必须能盖住视频/游戏等全屏应用
              v0.68.27：已废弃，改走 BatteryOverlayService 悬浮窗（保留 activity 供降级） -->
