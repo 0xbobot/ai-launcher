@@ -43,6 +43,10 @@ import com.bobot.ailauncher.data.classifyRecentsFloatGesture
 class RecentsFloatService : Service() {
 
     companion object {
+        private const val COLLAPSED_WIDTH_DP = 36f
+        private const val EXPANDED_WIDTH_DP = 220f
+        private const val HEIGHT_DP = 76f
+
         private var instance: RecentsFloatService? = null
 
         /** 开关开着且悬浮窗已授权时启动（幂等，重复启动只刷新显隐）。 */
@@ -414,9 +418,4 @@ class RecentsFloatService : Service() {
         }
     }
 
-    private companion object {
-        const val COLLAPSED_WIDTH_DP = 36f
-        const val EXPANDED_WIDTH_DP = 220f
-        const val HEIGHT_DP = 76f
-    }
 }
