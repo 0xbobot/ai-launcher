@@ -2439,6 +2439,25 @@ private fun BulbSheetFloatingTab(
 }
 
 /**
+ * 行尾 48dp 图标按钮（AI 页行/为什么页图钉/兜底行图钉三处共用）：
+ * 触控区、点按与无障碍描述规格原三处一字相同，收成一处防改一漏一。
+ */
+@Composable
+private fun DockRowIconButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clickable { onClick() }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+/**
  * AI 应用列表行（与常用应用行同规格：行高 72dp、图标 44dp、
  * 名+一行小字、分隔线、右侧图标开关）。点行打开应用并关页；
  * 右侧小灯泡开关与菜单标记同形：金点亮=已标记，点按取消
@@ -2494,20 +2513,13 @@ private fun AiSheetAppRow(
                     )
                 }
             }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clickable {
-                        if (cancelled) onUndoCancel() else onCancelMark()
-                    }
-                    .semantics {
-                        contentDescription = if (cancelled) {
-                            "恢复 AI 应用标记"
-                        } else {
-                            "取消 AI 应用标记"
-                        }
-                    },
-                contentAlignment = Alignment.Center
+            DockRowIconButton(
+                contentDescription = if (cancelled) {
+                    "恢复 AI 应用标记"
+                } else {
+                    "取消 AI 应用标记"
+                },
+                onClick = { if (cancelled) onUndoCancel() else onCancelMark() }
             ) {
                 if (cancelled) {
                     Icon(
@@ -2614,31 +2626,22 @@ private fun WhySheetAppRow(
         suggestion = suggestion,
         store = store,
         pinToggle = {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clickable {
-                        val action = rowSuggestionAction(suggestion)
-                        if (suggestion != null && (
-                                (action == RowSuggestionAction.PIN_ADOPT && !pinned) ||
-                                    (action == RowSuggestionAction.UNPIN_ADOPT && pinned)
-                                )
-                        ) {
-                            // 点图钉即采纳固定/取消固定建议：
-                            // markApplied 内部完成固定动作+记反馈。
-                            store.markApplied(suggestion)
-                        } else {
-                            onTogglePin()
-                        }
+            DockRowIconButton(
+                contentDescription = if (pinned) "取消固定" else "固定",
+                onClick = {
+                    val action = rowSuggestionAction(suggestion)
+                    if (suggestion != null && (
+                            (action == RowSuggestionAction.PIN_ADOPT && !pinned) ||
+                                (action == RowSuggestionAction.UNPIN_ADOPT && pinned)
+                            )
+                    ) {
+                        // 点图钉即采纳固定/取消固定建议：
+                        // markApplied 内部完成固定动作+记反馈。
+                        store.markApplied(suggestion)
+                    } else {
+                        onTogglePin()
                     }
-                    .semantics {
-                        contentDescription = if (pinned) {
-                            "取消固定"
-                        } else {
-                            "固定"
-                        }
-                    },
-                contentAlignment = Alignment.Center
+                }
             ) {
                 PinToggleIcon(
                     pinned = pinned,
@@ -2733,21 +2736,15 @@ private fun SuggestionRowAction(
         // 不再出「固定到程序坞上」文字动作。
         RowSuggestionAction.PIN_ADOPT,
         RowSuggestionAction.UNPIN_ADOPT -> if (!hasPinToggle) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clickable { store.markApplied(s) }
-                    .semantics {
-                        contentDescription = if (
-                            rowSuggestionAction(s) ==
-                            RowSuggestionAction.PIN_ADOPT
-                        ) {
-                            "固定"
-                        } else {
-                            "取消固定"
-                        }
-                    },
-                contentAlignment = Alignment.Center
+            DockRowIconButton(
+                contentDescription = if (
+                    rowSuggestionAction(s) == RowSuggestionAction.PIN_ADOPT
+                ) {
+                    "固定"
+                } else {
+                    "取消固定"
+                },
+                onClick = { store.markApplied(s) }
             ) {
                 PinToggleIcon(
                     pinned = rowSuggestionAction(s) ==
