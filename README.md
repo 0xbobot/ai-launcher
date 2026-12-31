@@ -75,21 +75,29 @@ GitHub Actions 模拟器）与五配置回归矩阵（`smoke-matrix.yml`，发�
 
 ## OTA 自动升级
 
-- manifest：`https://bobot.is-a.dev/ai-launcher/update.json`（GitHub Pages 只托管
-  这一个文件），字段含 `versionCode / versionName / apkUrl / sha256 / changelog /
-  forceUpdate / prerelease`；`sha256` 是发布时对最终 APK 计算的摘要
-  （v0.68.89 起），App 下载后校验，不符不安装；无此字段的旧 manifest 自动跳过该项。
-- 安装包：GitHub Releases 直链（`releases/download/v<版本>/ai-launcher-v<版本>.apk`）。
+- manifest 双通道（2026-12-31 拆分，互不覆盖）：正式通道
+  `https://bobot.is-a.dev/ai-launcher/update.json` 只由正式版发布写入，
+  `apkUrl` 永远是网站域名；测试通道
+  `https://bobot.is-a.dev/ai-launcher/update-test.json` 只由测试版发布写入，
+  `apkUrl` 走 GitHub Releases 直链。字段含 `versionCode / versionName / apkUrl /
+  sha256 / changelog / forceUpdate / prerelease`；`sha256` 是发布时对最终 APK
+  计算的摘要（v0.68.89 起），App 下载后校验，不符不安装；无此字段的旧
+  manifest 自动跳过该项。
+- 安装包：正式版走网站 `ai-launcher/releases/ai-launcher-v<版本>.apk`；
+  测试版走 GitHub Releases 直链（`releases/download/v<版本>/ai-launcher-v<版本>.apk`）。
 - App 侧（`data/OtaUpdater.kt` + `data/OtaDownloader.kt` + `data/ChunkedDownloader.kt`）：
-  启动每天最多自动检查一次，设置页可手动触发，测试版（prerelease）只推给开启
-  「接收测试版」开关的用户；下载为 App 内 OkHttp **分片并行 + 片级断点续传**
+  启动每天最多自动检查一次，设置页可手动触发；按「加入测试计划」开关选通道
+  （关着只读正式通道，开着读测试+正式取 versionCode 高的）；下载为 App 内
+  OkHttp **分片并行 + 片级断点续传**
   （服务端不支持 Range 时自动退回单流），进度带实时速度；拼装后依次校验
   长度 → APK 可解析 → 包内 versionCode 与 manifest 一致 → SHA-256（有字段时），
   全部通过才标记完成并弹安装。
 - 发布流程：手动触发 `Publish OTA` workflow（填 changelog，应与 `CHANGELOG.md`
-  顶部条目一致），它取最近一次构建成功的 APK，从 APK 本体解析版本号，
-  生成 update.json 推到 `clawbobot.github.io` 仓库的 `ai-launcher/` 目录，
-  APK 上传到 GitHub Releases。需在仓库 Settings > Secrets 配
+  顶部条目一致，prerelease 决定写哪个通道文件），它取钉死的构建 APK，
+  从 APK 本体解析版本号，生成对应通道 manifest 推到
+  `clawbobot.github.io` 仓库的 `ai-launcher/` 目录，APK 上传到 GitHub
+  Releases（正式版另同步到网站 `ai-launcher/releases/`）。需在仓库
+  Settings > Secrets 配
   `PAGES_DEPLOY_TOKEN`（对该 Pages 仓库 Contents 读写权限的 fine-grained PAT）。
 - 签名：debug 包签名固定（`app/debug.keystore` 已入库），OTA 覆盖安装不报签名冲突；
   完整性由 SHA-256 + 托管账号安全兜底（换私有签名的影响见内部评估，未执行）。

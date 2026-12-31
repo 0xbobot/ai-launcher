@@ -21,7 +21,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import com.bobot.ailauncher.ui.island.IslandToasts
 
-/** OTA 版本信息（来自 https://bobot.is-a.dev/ai-launcher/update.json） */
+/** OTA 版本信息（来自正式/测试双通道 manifest，见 OtaUpdater 通道说明） */
 data class OtaInfo(
     val versionCode: Int,
     val versionName: String,
@@ -41,12 +41,24 @@ sealed interface OtaCheckResult {
 }
 
 /**
- * 自动 OTA 升级：版本 manifest 托管在 Bob 的 GitHub Pages
- *（https://bobot.is-a.dev/ai-launcher/update.json），安装包同目录。
+ * 自动 OTA 升级：版本 manifest 托管在 Bob 的 GitHub Pages，正式/测试
+ * 双通道两个文件，互不覆盖（2026-12-31 Bob 批拆通道；此前共用一个
+ * update.json，测试版一发就把正式版的网站下载地址冲成 GitHub 链接，
+ * 而 GitHub 很多人访问不了）：
+ * - 正式通道 update.json：只由正式版发布（publish-ota prerelease=false）
+ *   写入，apkUrl 永远是网站域名 bobot.is-a.dev；
+ * - 测试通道 update-test.json：只由测试版发布（prerelease=true）写入，
+ *   apkUrl 走 GitHub Releases 直链。
+ * App 按「加入测试计划」开关选通道：关着只读正式通道；开着两个都读、
+ * 取 versionCode 高的那个（正式版刚发、比最新测试版还新时，测试用户
+ * 也能升到正式版，不必等下一版测试包）。
  * 全部网络请求在 Dispatchers.IO，异常一律吞掉（检查更新失败不打扰用户）。
  */
 object OtaUpdater {
-    private const val MANIFEST_URL = "https://bobot.is-a.dev/ai-launcher/update.json"
+    internal const val FORMAL_UPDATE_URL =
+        "https://bobot.is-a.dev/ai-launcher/update.json"
+    internal const val TEST_UPDATE_URL =
+        "https://bobot.is-a.dev/ai-launcher/update-test.json"
     private const val PREFS = "ota"
     private const val KEY_LAST_CHECK = "last_check"
     private const val KEY_INSTALL_PROMPTED = "install_prompted"
@@ -89,9 +101,8 @@ object OtaUpdater {
         (checkForUpdateResult(context) as? OtaCheckResult.UpdateAvailable)?.info
 
     /**
-     * 两处 manifest GET 共用（update.json 检查 + 正式版档案刷新）：
+     * manifest GET 共用（双通道检查 + 正式版档案刷新）：
      * 10 秒超时 GET，失败（非 2xx／空体／异常）返回 null，调用方按失败处理。
-     * 与原两处内联实现等价：同超时、同 GET、同吞异常。
      */
     private fun fetchManifestText(url: String): String? {
         return try {
@@ -109,15 +120,42 @@ object OtaUpdater {
         }
     }
 
+    /** 按「加入测试计划」开关选要读的通道 manifest（纯函数，供单测）。 */
+    internal fun manifestUrlsFor(betaOptIn: Boolean): List<String> =
+        if (betaOptIn) listOf(TEST_UPDATE_URL, FORMAL_UPDATE_URL)
+        else listOf(FORMAL_UPDATE_URL)
+
+    /**
+     * 双通道结果合并（纯函数，供单测）：有新版取 versionCode 最高的；
+     * 都没有新版时，只要有一个通道明确答了「已最新」就算已最新
+     * （另一个通道网络失败不把结论拖成检查失败）；全失败才算失败。
+     */
+    internal fun combineChannelResults(
+        results: List<OtaCheckResult>
+    ): OtaCheckResult {
+        val available = results
+            .filterIsInstance<OtaCheckResult.UpdateAvailable>()
+            .maxByOrNull { it.info.versionCode }
+        if (available != null) return available
+        if (results.any { it is OtaCheckResult.UpToDate }) {
+            return OtaCheckResult.UpToDate
+        }
+        return OtaCheckResult.Failed
+    }
+
     suspend fun checkForUpdateResult(context: Context): OtaCheckResult =
         withContext(Dispatchers.IO) {
-            val body = fetchManifestText(MANIFEST_URL)
-                ?: return@withContext OtaCheckResult.Failed
-            evaluateManifest(body, BuildConfig.VERSION_CODE, isBetaOptIn(context))
+            val betaOptIn = isBetaOptIn(context)
+            val results = manifestUrlsFor(betaOptIn).map { url ->
+                val body = fetchManifestText(url)
+                if (body == null) OtaCheckResult.Failed
+                else evaluateManifest(body, BuildConfig.VERSION_CODE, betaOptIn)
+            }
+            combineChannelResults(results)
         }
 
     /**
-     * 体检批D ⑥：manifest 判定纯函数接缝——把 update.json 文本判成检查结果，
+     * 体检批D ⑥：manifest 判定纯函数接缝——把通道 manifest 文本判成检查结果，
      * 网络与 Context 读开关留在 [checkForUpdateResult] 外层，本函数只做
      * 解析 + 版本比较 + prerelease 门控，供 JVM 单测覆盖（行为与原内联实现等价：
      * JSON 坏 → Failed；版本号不大于当前 → UpToDate；有新版但 apkUrl 空 → Failed）。
@@ -148,8 +186,9 @@ object OtaUpdater {
             prerelease = json.optBoolean("prerelease", false),
             sha256 = json.optString("sha256", "")
         )
-        // v0.68.80：测试版只推给开了"接收测试版"开关的用户；
-        // 未开启则视为无更新（正式版用户不受测试包打扰）
+        // v0.68.80：测试版只推给开了"加入测试计划"开关的用户；
+        // 未开启则视为无更新。双通道拆分后正式通道本不该出现
+        // prerelease 包，这道门控留作兜底（文件写错也不推给正式用户）
         if (info.prerelease && !betaOptIn) {
             return OtaCheckResult.UpToDate
         }
@@ -163,9 +202,9 @@ object OtaUpdater {
     }
 
     // 正式版最新版本档案（2026-11-14 测试计划副文用）：网站正式版从
-    // 1.0 起归档在 releases/latest.json，应用之前从来没读过它。
-    // 测试轨道最新版 = update.json 的 versionName；正式轨道最新版 =
-    // 这个文件的 versionName。两个文件是同一站点的两个静态 JSON。
+    // 1.0 起归档在 releases/latest.json。测试轨道最新版 = 测试通道
+    // update-test.json 的 versionName（经检查结果复用）；正式轨道
+    // 最新版 = 这个档案文件的 versionName。
     private const val FORMAL_MANIFEST_URL =
         "https://bobot.is-a.dev/ai-launcher/releases/latest.json"
     private const val KEY_FORMAL_VERSION_CODE = "formal_version_code"
@@ -230,9 +269,10 @@ object OtaUpdater {
     }
 
     /**
-     * v0.68.80：是否接收测试版（prerelease）更新，默认 false。
-     * 开启后，update.json 里 prerelease=true 的包才会进入更新流程；
-     * 关闭后自动清掉当前展示的测试版（TODAY 卡片行不残留）。
+     * v0.68.80：是否加入测试计划，默认 false。开启后检查更新改读
+     * 测试通道 update-test.json（外加正式通道取高者）；关闭后只读
+     * 正式通道 update.json，并自动清掉当前展示的测试版
+     * （TODAY 卡片行不残留）。
      */
     fun isBetaOptIn(context: Context): Boolean =
         prefs(context).getBoolean(KEY_BETA_OPT_IN, false)
@@ -353,7 +393,7 @@ object OtaUpdater {
 
     /**
      * 读下载包内的 versionCode（读不到/不可解析返回 null）。
-     * 下载完成时与 update.json 声称的 versionCode 比对，防错包被当成功。
+     * 下载完成时与 manifest 声称的 versionCode 比对，防错包被当成功。
      */
     fun apkVersionCode(context: Context, file: File): Int? {
         return try {

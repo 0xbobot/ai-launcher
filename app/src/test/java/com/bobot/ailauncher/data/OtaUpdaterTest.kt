@@ -144,6 +144,83 @@ class OtaUpdaterTest {
         )
     }
 
+    // 双通道（2026-12-31 Bob 批拆正式/测试通道）：正式 update.json
+    // 永远网站域名正式版，测试独立 update-test.json，互不覆盖；
+    // App 按加入测试计划开关选通道。
+
+    @Test
+    fun `non beta reads formal channel only`() {
+        assertEquals(
+            listOf("https://bobot.is-a.dev/ai-launcher/update.json"),
+            OtaUpdater.manifestUrlsFor(betaOptIn = false)
+        )
+    }
+
+    @Test
+    fun `beta reads test and formal channels`() {
+        assertEquals(
+            listOf(
+                "https://bobot.is-a.dev/ai-launcher/update-test.json",
+                "https://bobot.is-a.dev/ai-launcher/update.json"
+            ),
+            OtaUpdater.manifestUrlsFor(betaOptIn = true)
+        )
+    }
+
+    @Test
+    fun `combine picks higher version across channels`() {
+        val test = OtaUpdater.evaluateManifest(
+            manifest(code = 705, pre = true), 704, betaOptIn = true
+        )
+        val formal = OtaUpdater.evaluateManifest(
+            manifest(code = 697, pre = false), 690, betaOptIn = true
+        )
+        val picked = OtaUpdater.combineChannelResults(listOf(test, formal))
+        assertTrue(picked is OtaCheckResult.UpdateAvailable)
+        assertEquals(705, (picked as OtaCheckResult.UpdateAvailable).info.versionCode)
+        // 正式版比最新测试版还新时取正式版
+        val formalNewer = OtaUpdater.evaluateManifest(
+            manifest(code = 710, pre = false), 704, betaOptIn = true
+        )
+        val pickedFormal = OtaUpdater.combineChannelResults(listOf(test, formalNewer))
+        assertTrue(pickedFormal is OtaCheckResult.UpdateAvailable)
+        assertEquals(
+            710,
+            (pickedFormal as OtaCheckResult.UpdateAvailable).info.versionCode
+        )
+    }
+
+    @Test
+    fun `combine up to date when one channel answered`() {
+        // 一个通道已最新、另一个网络失败 → 已最新，不误报检查失败
+        assertEquals(
+            OtaCheckResult.UpToDate,
+            OtaUpdater.combineChannelResults(
+                listOf(OtaCheckResult.UpToDate, OtaCheckResult.Failed)
+            )
+        )
+        assertEquals(
+            OtaCheckResult.UpToDate,
+            OtaUpdater.combineChannelResults(
+                listOf(OtaCheckResult.Failed, OtaCheckResult.UpToDate)
+            )
+        )
+    }
+
+    @Test
+    fun `combine failed only when all channels failed`() {
+        assertEquals(
+            OtaCheckResult.Failed,
+            OtaUpdater.combineChannelResults(
+                listOf(OtaCheckResult.Failed, OtaCheckResult.Failed)
+            )
+        )
+        assertEquals(
+            OtaCheckResult.Failed,
+            OtaUpdater.combineChannelResults(emptyList())
+        )
+    }
+
     // 正式版档案解析（2026-11-14 测试计划副文用）：只要 versionCode
     // 与 versionName；apkUrl/sha256 缺了也不影响。
 

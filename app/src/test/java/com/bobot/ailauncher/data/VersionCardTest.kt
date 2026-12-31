@@ -169,9 +169,10 @@ class VersionCardTest {
     // 告诉用户升级会升到什么版本）。五种情况逐字锁死；比较用
     // versionCode，versionName 只做展示。
 
-    private fun info(code: Int, name: String) = OtaInfo(
+    private fun info(code: Int, name: String, prerelease: Boolean = true) = OtaInfo(
         versionCode = code, versionName = name,
-        apkUrl = "https://example.com/app.apk", changelog = ""
+        apkUrl = "https://example.com/app.apk", changelog = "",
+        prerelease = prerelease
     )
 
     @Test
@@ -181,7 +182,7 @@ class VersionCardTest {
             betaPlanHint(
                 betaOptIn = true,
                 latestTestVersion = info(514, "1.3.57"),
-                latestFormalVersion = info(446, "1.1.0"),
+                latestFormalVersion = info(446, "1.1.0", prerelease = false),
                 currentVersionCode = 513
             )
         )
@@ -194,8 +195,22 @@ class VersionCardTest {
             betaPlanHint(
                 betaOptIn = true,
                 latestTestVersion = info(514, "1.3.57"),
-                latestFormalVersion = info(446, "1.1.0"),
+                latestFormalVersion = info(446, "1.1.0", prerelease = false),
                 currentVersionCode = 514
+            )
+        )
+    }
+
+    @Test
+    fun `beta on with newer formal version names it formal`() {
+        // 双通道取高者：正式版比最新测试版新时，副文如实说正式版
+        assertEquals(
+            "开着，下次升级会升到正式版 v1.5.0",
+            betaPlanHint(
+                betaOptIn = true,
+                latestTestVersion = info(697, "1.5.0", prerelease = false),
+                latestFormalVersion = info(697, "1.5.0", prerelease = false),
+                currentVersionCode = 690
             )
         )
     }
@@ -207,7 +222,7 @@ class VersionCardTest {
             betaPlanHint(
                 betaOptIn = false,
                 latestTestVersion = info(514, "1.3.57"),
-                latestFormalVersion = info(446, "1.1.0"),
+                latestFormalVersion = info(446, "1.1.0", prerelease = false),
                 currentVersionCode = 400
             )
         )
@@ -220,7 +235,7 @@ class VersionCardTest {
             betaPlanHint(
                 betaOptIn = false,
                 latestTestVersion = info(514, "1.3.57"),
-                latestFormalVersion = info(446, "1.1.0"),
+                latestFormalVersion = info(446, "1.1.0", prerelease = false),
                 currentVersionCode = 513
             )
         )
@@ -234,7 +249,7 @@ class VersionCardTest {
             betaPlanHint(
                 betaOptIn = true,
                 latestTestVersion = null,
-                latestFormalVersion = info(446, "1.1.0"),
+                latestFormalVersion = info(446, "1.1.0", prerelease = false),
                 currentVersionCode = 513
             )
         )

@@ -187,11 +187,12 @@ fun isVersionUpdateRowClickable(checking: Boolean, downloading: Boolean): Boolea
 /**
  * 版本卡下行（加入测试计划）副文案（纯函数，2026-11-14 Bob 定：
  * 不要一句写死——随开关状态变，告诉用户升级会升到什么版本）。
- * 两个轨道的最新版本号来源不同：测试轨道 = update.json 的 versionName
- * （复用更新行已有的检查结果，不为副文单独再发 update.json 请求）；
- * 正式轨道 = releases/latest.json 的 versionName（设置页打开时读一次
- * 存 prefs，见 OtaUpdater.refreshFormalLatest）。
- * 比较用 versionCode，versionName 只做展示；五种情况逐字锁死（见
+ * 两个轨道的最新版本号来源不同：测试轨道 = 测试通道 update-test.json
+ * 的 versionName（复用更新行已有的检查结果，不为副文单独再发请求；
+ * 双通道取高者后，检查结果也可能是更新的正式版，文案按 prerelease
+ * 标记如实称呼）；正式轨道 = releases/latest.json 的 versionName
+ * （设置页打开时读一次存 prefs，见 OtaUpdater.refreshFormalLatest）。
+ * 比较用 versionCode，versionName 只做展示；情况逐字锁死（见
  * VersionCardTest）。任一轨道版本号未知 → 兜底通用句。
  */
 fun betaPlanHint(
@@ -203,7 +204,9 @@ fun betaPlanHint(
     if (betaOptIn) {
         val test = latestTestVersion ?: return "开着收测试版，关掉只收正式版"
         return if (test.versionCode > currentVersionCode) {
-            "开着，下次升级会升到测试版 v${test.versionName}"
+            // 双通道取高者：正式版比最新测试版还新时，升的是正式版
+            if (test.prerelease) "开着，下次升级会升到测试版 v${test.versionName}"
+            else "开着，下次升级会升到正式版 v${test.versionName}"
         } else {
             "开着，已经是最新测试版了"
         }
