@@ -145,27 +145,9 @@ private const val KEY_CALENDAR_ASKED = "calendar_asked"
 @Composable
 fun rememberCalendarPermissionOpener(
     grantedState: MutableState<Boolean>
-): () -> Unit {
-    val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        grantedState.value = granted
-    }
-    return {
-        val activity = context as? Activity
-        if (activity != null &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(
-                activity, Manifest.permission.READ_CALENDAR
-            ) && wasAsked(context, KEY_CALENDAR_ASKED)
-        ) {
-            openAppDetailsSettings(context)
-        } else {
-            markAsked(context, KEY_CALENDAR_ASKED)
-            launcher.launch(Manifest.permission.READ_CALENDAR)
-        }
-    }
-}
+): () -> Unit = rememberPermissionOpener(
+    Manifest.permission.READ_CALENDAR, KEY_CALENDAR_ASKED, grantedState
+)
 
 private const val KEY_SMS_ASKED = "sms_asked"
 private const val KEY_WRITE_CALENDAR_ASKED = "write_calendar_asked"
@@ -193,6 +175,34 @@ private fun markAsked(context: Context, key: String) {
 fun rememberWriteCalendarPermissionOpener(
     grantedState: MutableState<Boolean>,
     onResult: ((Boolean) -> Unit)? = null
+): () -> Unit = rememberPermissionOpener(
+    Manifest.permission.WRITE_CALENDAR, KEY_WRITE_CALENDAR_ASKED, grantedState, onResult
+)
+
+/**
+ * 智能卡片·消息“接上”操作（447）：调用方先弹应用内显著披露（要什么、
+ * 为什么、只读账单/预约类），用户点“同意”后再调这里弹系统框。
+ * 永久拒绝后改跳应用详情设置页（口径与日历 opener 同款）。
+ */
+@Composable
+fun rememberSmsPermissionOpener(
+    grantedState: MutableState<Boolean>
+): () -> Unit = rememberPermissionOpener(
+    Manifest.permission.READ_SMS, KEY_SMS_ASKED, grantedState
+)
+
+/**
+ * 三个权限 opener 的共用实现：平时弹运行时授权框；用户此前已拒绝且
+ * 勾过“不再询问”时授权框已弹不出，改跳应用详情设置页（否则点按无
+ * 任何反应、用户无路可开），跳设置页时不调 [onResult]。授权框回调里
+ * 直接写回 [grantedState]（授权框不走 ON_RESUME）。
+ */
+@Composable
+private fun rememberPermissionOpener(
+    permission: String,
+    askedKey: String,
+    grantedState: MutableState<Boolean>,
+    onResult: ((Boolean) -> Unit)? = null
 ): () -> Unit {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(
@@ -205,43 +215,13 @@ fun rememberWriteCalendarPermissionOpener(
         val activity = context as? Activity
         if (activity != null &&
             !ActivityCompat.shouldShowRequestPermissionRationale(
-                activity, Manifest.permission.WRITE_CALENDAR
-            ) && wasAsked(context, KEY_WRITE_CALENDAR_ASKED)
+                activity, permission
+            ) && wasAsked(context, askedKey)
         ) {
             openAppDetailsSettings(context)
         } else {
-            markAsked(context, KEY_WRITE_CALENDAR_ASKED)
-            launcher.launch(Manifest.permission.WRITE_CALENDAR)
-        }
-    }
-}
-
-/**
- * 智能卡片·消息“接上”操作（447）：调用方先弹应用内显著披露（要什么、
- * 为什么、只读账单/预约类），用户点“同意”后再调这里弹系统框。
- * 永久拒绝后改跳应用详情设置页（口径与日历 opener 同款）。
- */
-@Composable
-fun rememberSmsPermissionOpener(
-    grantedState: MutableState<Boolean>
-): () -> Unit {
-    val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        grantedState.value = granted
-    }
-    return {
-        val activity = context as? Activity
-        if (activity != null &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(
-                activity, Manifest.permission.READ_SMS
-            ) && wasAsked(context, KEY_SMS_ASKED)
-        ) {
-            openAppDetailsSettings(context)
-        } else {
-            markAsked(context, KEY_SMS_ASKED)
-            launcher.launch(Manifest.permission.READ_SMS)
+            markAsked(context, askedKey)
+            launcher.launch(permission)
         }
     }
 }
