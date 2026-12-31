@@ -88,8 +88,8 @@ enum class RecentsFloatGesture {
     SWITCH_LEFT, SWITCH_RIGHT, EXPAND, GO_HOME, NONE
 }
 
-/** 上滑触发面板的最小纵移（dp）：滑过它面板才算升起。 */
-const val RECENTS_GESTURE_TRIGGER_UP_DP = 36f
+/** 上滑触发面板的最小纵移（dp）：滑过它面板才算升起。704 真机上滑常被系统手势先抢走，36 太迟，降到 24 抢在系统判定前触发并给反馈。 */
+const val RECENTS_GESTURE_TRIGGER_UP_DP = 24f
 
 /** 斜滑直切的最小横移（dp）：上滑同时横移过它，松手直接切那侧。 */
 const val RECENTS_GESTURE_DIAGONAL_MIN_DP = 40f
@@ -160,3 +160,11 @@ fun replayRecentForegroundEvents(
     }
     return watermark
 }
+
+/** 面板打开超过时限还没收起 = 触摸流丢失（系统抢手势没发 UP/CANCEL），看门狗强制收起自恢复，杜绝遮罩常驻拦截下方点按（704 真机 bug）。 */
+fun recentsPanelStale(openedAtMillis: Long, nowMillis: Long, timeoutMillis: Long): Boolean =
+    openedAtMillis > 0L && nowMillis - openedAtMillis >= timeoutMillis
+
+/** 面板打开超过时限还没收起 = 触摸流丢失（系统抢手势没发 UP/CANCEL），看门狗强制收起自恢复，杜绝遮罩常驻拦截下方点按（704 真机 bug）。 */
+fun recentsPanelStale(openedAtMillis: Long, nowMillis: Long, timeoutMillis: Long): Boolean =
+    openedAtMillis > 0L && nowMillis - openedAtMillis >= timeoutMillis

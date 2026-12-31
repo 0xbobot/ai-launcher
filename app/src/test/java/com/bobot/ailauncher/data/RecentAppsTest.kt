@@ -184,4 +184,13 @@ class RecentAppsTest {
             classifyRecentsGesture(-80f, -90f, velocityYDpPerSec = -1200f)
         )
     }
+
+    @Test
+    fun stalePanelForcesCollapse() {
+        // 704 bug：触摸流丢失面板没收起，看门狗按打开时长强制收
+        assertFalse(recentsPanelStale(0L, 100_000L, 4_000L))
+        assertFalse(recentsPanelStale(10_000L, 13_999L, 4_000L))
+        assertTrue(recentsPanelStale(10_000L, 14_000L, 4_000L))
+        assertTrue(recentsPanelStale(10_000L, 60_000L, 4_000L))
+    }
 }

@@ -7,17 +7,22 @@ import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -40,6 +45,7 @@ import com.bobot.ailauncher.data.classifyRecentsGesture
 import com.bobot.ailauncher.data.hasUsageStatsPermission
 import com.bobot.ailauncher.data.isTrackablePackage
 import com.bobot.ailauncher.data.recentsFloatShouldShow
+import com.bobot.ailauncher.data.recentsPanelStale
 import com.bobot.ailauncher.data.replayRecentForegroundEvents
 
 /**
@@ -60,19 +66,20 @@ import com.bobot.ailauncher.data.replayRecentForegroundEvents
  * UsageEvents 前台事件回放记账，不再用无障碍（Bob 2026-12-31：
  * 不做全部最近任务，无障碍的两个用途都没了）。前台服务保活
  * （specialUse，与低电量悬浮窗同款）；没授权 startIfEnabled 直接不启动，
- * 看门狗自检触发带被系统摘掉时补回来。
+ * 看门狗自检触发带被系统摘掉时补回来。704 修复：面板独立窗口不拦截、
+ * 打开即挂保险收起、触发震动+横线反馈，触摸流丢失自动恢复。
  */
 class RecentsFloatService : Service() {
 
     companion object {
         // 隐形触发带：底边中间一小段，落在系统手势区内、应用内容区之外
         private const val BAND_WIDTH_DP = 190f
-        private const val BAND_HEIGHT_DP = 14f
-        private const val PANEL_WIDTH_DP = 360f
-        private const val PANEL_HEIGHT_DP = 140f
+        private const val BAND_HEIGHT_DP = 18f
         private const val PANEL_MAX_APPS = 6
         private const val PANEL_TIMEOUT_MS = 3000L
-        private const val WATCHDOG_MS = 5000L
+        // 手势中面板的保险收起：UP/CANCEL 丢失（系统抢手势）也绝不常驻
+        private const val PANEL_GESTURE_TIMEOUT_MS = 4000L
+        private const val WATCHDOG_MS = 2000L
         // 面板升起后离底边的距离（跟手指升起时以此为满格）
         private const val PANEL_BOTTOM_MARGIN_DP = 28f
 
@@ -115,8 +122,11 @@ class RecentsFloatService : Service() {
     private var rootView: FrameLayout? = null
     private var panelView: LinearLayout? = null
     private var panelRow: LinearLayout? = null
+    private var panelParams: WindowManager.LayoutParams? = null
+    private var pillView: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var panelOpen = false
+    private var panelOpenedAtMillis = 0L
     private var selectMode = false
     private var panelApps: List<String> = emptyList()
     private var highlightIndex = -1
@@ -137,9 +147,20 @@ class RecentsFloatService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // 锁屏立刻收面板：704 时锁屏是唯一恢复手段，收起动作本身不该等它
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            collapsePanel()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
+        try {
+            registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        } catch (_: Exception) {
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -157,6 +178,10 @@ class RecentsFloatService : Service() {
     }
 
     override fun onDestroy() {
+        try {
+            unregisterReceiver(screenOffReceiver)
+        } catch (_: Exception) {
+        }
         handler.removeCallbacksAndMessages(null)
         removeFloat()
         if (instance === this) instance = null
@@ -165,7 +190,8 @@ class RecentsFloatService : Service() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        // 横竖屏/显示变化后窗口可能被系统挪位或摘掉：立刻自检补回底边中间
+        // 横竖屏/显示变化后窗口可能被系统挪位或摘掉：面板先收，自检补回触发带
+        collapsePanel()
         ensureBand()
     }
 
@@ -210,13 +236,22 @@ class RecentsFloatService : Service() {
             stopSelf()
             return
         }
+        // 704 根因防线：面板打开超时/窗口已摘却没收起（触摸流丢失），
+        // 强制收起——绝不让面板窗口常驻拦截屏幕下方点按
+        if (panelOpen && (panelView?.isAttachedToWindow != true ||
+                recentsPanelStale(
+                    panelOpenedAtMillis, SystemClock.elapsedRealtime(),
+                    PANEL_GESTURE_TIMEOUT_MS + 1000L
+                ))
+        ) {
+            collapsePanel()
+        }
         val root = rootView
         if (root == null || !root.isAttachedToWindow) {
             if (root != null) removeFloat()
             showBand()
             return
         }
-        if (panelOpen) return
         root.visibility = View.VISIBLE
         params?.let { p ->
             val fixed = p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -273,8 +308,31 @@ class RecentsFloatService : Service() {
 
     private fun buildView(): FrameLayout {
         val root = FrameLayout(this)
+        // 触发反馈小横线：平时全透明，按下浮现、随上滑长大，触发时变金。
+        // 只在手指按住期间出现，不常驻、不挡操作（Bob 2026-12-31 要触发反馈）
+        val pill = View(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(3f).toFloat()
+                setColor(0xFF8A8175.toInt())
+            }
+            alpha = 0f
+            layoutParams = FrameLayout.LayoutParams(dp(56f), dp(5f)).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(6f)
+            }
+        }
+        pillView = pill
+        root.addView(pill)
+        attachTouch(root)
+        return root
+    }
 
-        // 上滑升起的面板（平时藏着）：一排应用，当前居中、左右待命
+    /**
+     * 面板是独立窗口、只占面板自身大小（704 根因：旧版把触发带窗口
+     * 中途扩到 360x140dp，透明区域整块拦截下方点按，触摸流一丢就常驻）。
+     * 手势中面板 FLAG_NOT_TOUCHABLE 纯展示；停住点选才可点，且只拦面板内。
+     */
+    private fun buildPanelView(): LinearLayout {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -284,24 +342,46 @@ class RecentsFloatService : Service() {
                 setColor(0xF2FFFDF8.toInt())
             }
             elevation = dp(6f).toFloat()
-            visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply { bottomMargin = dp(PANEL_BOTTOM_MARGIN_DP) }
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
         panel.addView(row)
-        panelView = panel
         panelRow = row
-        root.addView(panel)
+        return panel
+    }
 
-        attachTouch(root)
-        return root
+    private fun showPill(progress: Float, triggered: Boolean) {
+        pillView?.apply {
+            alpha = 0.9f
+            scaleX = 0.6f + 0.9f * progress.coerceIn(0f, 1f)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(3f).toFloat()
+                setColor(if (triggered) 0xFFC99A2E.toInt() else 0xFF8A8175.toInt())
+            }
+        }
+    }
+
+    private fun hidePill() {
+        pillView?.alpha = 0f
+    }
+
+    /** 触发/切换震动反馈：performHapticFeedback 在悬浮窗上不稳，直接走 Vibrator。 */
+    private fun buzz(millis: Long) {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager)
+                    .defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }
+            vibrator.vibrate(
+                VibrationEffect.createOneShot(millis, VibrationEffect.DEFAULT_AMPLITUDE)
+            )
+        } catch (_: Exception) {
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -317,8 +397,10 @@ class RecentsFloatService : Service() {
                     downX = event.rawX
                     downY = event.rawY
                     risen = false
+                    showPill(0f, triggered = false)
                     refreshTracker()
-                    handler.removeCallbacks(collapseRunnable)
+                    // 不摘保险收起：按下后触摸流再丢，面板也要自己收掉
+                    if (panelOpen) scheduleCollapse(PANEL_GESTURE_TIMEOUT_MS)
                     velocityTracker?.recycle()
                     velocityTracker = VelocityTracker.obtain()
                     velocityTracker?.addMovement(event)
@@ -328,11 +410,22 @@ class RecentsFloatService : Service() {
                     velocityTracker?.addMovement(event)
                     val dxDp = pxToDp(event.rawX - downX)
                     val dyDp = pxToDp(event.rawY - downY)
-                    // 上滑过触发距离：面板跟手指升起（不等松手），左右滑选
+                    showPill(-dyDp / RECENTS_GESTURE_TRIGGER_UP_DP, risen)
+                    // 上滑过触发距离：面板跟手指升起（不等松手），左右滑选；
+                    // 触发瞬间震一下+横线变金，让用户知道手势被接住了
                     if (!risen && -dyDp >= RECENTS_GESTURE_TRIGGER_UP_DP) {
                         risen = true
-                        openPanel(select = false)
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        if (openPanel(select = false)) {
+                            buzz(20L)
+                            showPill(1f, triggered = true)
+                        } else {
+                            buzz(40L)
+                            Toast.makeText(
+                                this@RecentsFloatService,
+                                "还没有可切换的应用，先打开几个应用再试",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                     if (risen) {
                         // 面板随手指上下：滑回底部面板沉回去，松手即取消
@@ -352,6 +445,7 @@ class RecentsFloatService : Service() {
                     velocityTracker?.recycle()
                     velocityTracker = null
                     panelView?.translationY = 0f
+                    hidePill()
                     if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                         // 系统抢走手势（上滑回家）：面板不升起/收起，直接回家，不误切
                         collapsePanel()
@@ -384,10 +478,11 @@ class RecentsFloatService : Service() {
                                 // 左右滑选后松手：切高亮那个
                                 collapsePanel()
                                 switchTo(target, "这个应用打不开了")
-                            } else {
+                            } else if (openPanel(select = true)) {
                                 // 停住松手不选：展开一排停住点选，超时收起
-                                openPanel(select = true)
-                                scheduleCollapse()
+                                buzz(12L)
+                            } else {
+                                collapsePanel()
                             }
                         }
                         RecentsFloatGesture.NONE -> {
@@ -407,10 +502,10 @@ class RecentsFloatService : Service() {
      * 停住点选（select=true）展开最近一排最多 6 个。
      * 排位和 v2 三段左右关系一致，切后重排三应用一滑互达。
      */
-    private fun openPanel(select: Boolean) {
+    private fun openPanel(select: Boolean): Boolean {
         val tracker = trackerFor(packageName)
         val recent = tracker.recentApps
-        if (recent.isEmpty()) return
+        if (recent.isEmpty()) return false
         val ordered = mutableListOf<String>()
         tracker.previous?.let { ordered.add(it) }
         tracker.current?.let { ordered.add(it) }
@@ -421,22 +516,55 @@ class RecentsFloatService : Service() {
         }
         panelApps = ordered.take(if (select) PANEL_MAX_APPS else 3)
         highlightIndex = panelApps.indexOf(tracker.current)
-        val panel = panelView ?: return
-        val row = panelRow ?: return
+        val wm = windowManager
+            ?: (getSystemService(Context.WINDOW_SERVICE) as WindowManager)
+                .also { windowManager = it }
+        val panel = panelView ?: buildPanelView().also { panelView = it }
+        val row = panelRow ?: return false
         row.removeAllViews()
         panelApps.forEachIndexed { index, pkg ->
             row.addView(buildPanelItem(pkg, isCurrent = pkg == tracker.current, index))
         }
-        panel.visibility = View.VISIBLE
+        // 手势中纯展示不拦截触摸；停住点选才放开，且窗口只有面板大小
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            (if (select) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        try {
+            if (panel.isAttachedToWindow) {
+                panelParams?.let { pp ->
+                    pp.flags = flags
+                    wm.updateViewLayout(panel, pp)
+                }
+            } else {
+                val pp = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    else
+                        @Suppress("DEPRECATION")
+                        WindowManager.LayoutParams.TYPE_PHONE,
+                    flags,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    y = dp(PANEL_BOTTOM_MARGIN_DP)
+                }
+                panelParams = pp
+                wm.addView(panel, pp)
+            }
+        } catch (_: Exception) {
+            panelOpen = false
+            return false
+        }
         panelOpen = true
         selectMode = select
-        params?.let { p ->
-            val screenW = resources.displayMetrics.widthPixels
-            p.width = minOf(screenW - dp(16f), dp(PANEL_WIDTH_DP))
-            p.height = dp(PANEL_HEIGHT_DP)
-        }
-        updateLayout()
+        panelOpenedAtMillis = SystemClock.elapsedRealtime()
+        // 保险收起随开随挂：之后任何触摸流丢失都不会常驻拦截
+        scheduleCollapse(if (select) PANEL_TIMEOUT_MS else PANEL_GESTURE_TIMEOUT_MS)
         applyHighlight()
+        return true
     }
 
     private fun buildPanelItem(pkg: String, isCurrent: Boolean, index: Int): View {
@@ -489,7 +617,7 @@ class RecentsFloatService : Service() {
         val target = (currentIndex + offset).coerceIn(0, panelApps.lastIndex)
         if (target != highlightIndex) {
             highlightIndex = target
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            buzz(8L)
             applyHighlight()
         }
     }
@@ -509,23 +637,27 @@ class RecentsFloatService : Service() {
         }
     }
 
-    private fun scheduleCollapse() {
+    private fun scheduleCollapse(delayMs: Long = PANEL_TIMEOUT_MS) {
         handler.removeCallbacks(collapseRunnable)
-        handler.postDelayed(collapseRunnable, PANEL_TIMEOUT_MS)
+        handler.postDelayed(collapseRunnable, delayMs)
     }
 
+    /** 收起=把面板窗口整个摘掉，不留透明拦截层；触发带窗口尺寸从不变化。 */
     private fun collapsePanel() {
         handler.removeCallbacks(collapseRunnable)
-        if (!panelOpen) return
         panelOpen = false
         selectMode = false
-        panelView?.visibility = View.GONE
-        panelView?.translationY = 0f
-        params?.let { p ->
-            p.width = dp(BAND_WIDTH_DP)
-            p.height = dp(BAND_HEIGHT_DP)
+        panelOpenedAtMillis = 0L
+        hidePill()
+        panelView?.let { panel ->
+            panel.translationY = 0f
+            if (panel.isAttachedToWindow) {
+                try {
+                    windowManager?.removeView(panel)
+                } catch (_: Exception) {
+                }
+            }
         }
-        updateLayout()
     }
 
     private fun updateLayout() {
@@ -534,6 +666,9 @@ class RecentsFloatService : Service() {
         try {
             windowManager?.updateViewLayout(root, p)
         } catch (_: Exception) {
+            // 窗口状态已坏：摘掉重加，失败自动恢复而不是留半死窗口
+            removeFloat()
+            showBand()
         }
     }
 
@@ -551,6 +686,7 @@ class RecentsFloatService : Service() {
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         )
         try {
+            buzz(12L)
             startActivity(intent)
             // 乐观记账：目标立刻变当前，UsageEvents 滞后事件靠水位挡住不冲排位
             trackerFor(packageName).onForeground(pkg, trackable = true)
@@ -588,15 +724,21 @@ class RecentsFloatService : Service() {
             } catch (_: Exception) {
                 emptySet()
             }
+            // 首次回看 12 小时事件成百上千，逐条查启动入口会卡住按下那一帧
+            // （上滑没反应的一半原因）：包名判定结果缓存，一包只查一次
+            val trackableCache = mutableMapOf<String, Boolean>()
             trackerWatermarkMillis = replayRecentForegroundEvents(
                 trackerFor(packageName), events, trackerWatermarkMillis
             ) { pkg ->
-                isTrackablePackage(
-                    pkg = pkg,
-                    ownPackage = packageName,
-                    imePackages = imePackages,
-                    hasLaunchIntent = packageManager.getLaunchIntentForPackage(pkg) != null,
-                )
+                trackableCache.getOrPut(pkg) {
+                    isTrackablePackage(
+                        pkg = pkg,
+                        ownPackage = packageName,
+                        imePackages = imePackages,
+                        hasLaunchIntent =
+                            packageManager.getLaunchIntentForPackage(pkg) != null,
+                    )
+                }
             }
         } catch (_: Exception) {
         }
@@ -610,12 +752,14 @@ class RecentsFloatService : Service() {
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         )
         try {
+            buzz(12L)
             startActivity(intent)
         } catch (_: Exception) {
         }
     }
 
     private fun removeFloat() {
+        collapsePanel()
         rootView?.let { v ->
             try {
                 windowManager?.removeView(v)
