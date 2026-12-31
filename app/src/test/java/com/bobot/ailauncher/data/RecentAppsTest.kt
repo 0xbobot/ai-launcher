@@ -158,6 +158,32 @@ class RecentAppsTest {
     }
 
     @Test
+    fun panelOrderIsOneRowCurrentCenteredEarlierOutward() {
+        // 一套面板（Bob 2026-12-31 合并 3/6）：横滑和按住点选同一排，
+        // 当前居中、上一个紧挨左、上上个紧挨右、更早的继续往外
+        val cur = "cur"; val a = "a"; val b = "b"
+        val c = "c"; val d = "d"; val e = "e"; val f = "f"
+        assertEquals(emptyList<String>(), recentsPanelOrder(emptyList()))
+        assertEquals(listOf(cur), recentsPanelOrder(listOf(cur)))
+        assertEquals(listOf(a, cur), recentsPanelOrder(listOf(cur, a)))
+        assertEquals(listOf(a, cur, b), recentsPanelOrder(listOf(cur, a, b)))
+        assertEquals(listOf(c, a, cur, b), recentsPanelOrder(listOf(cur, a, b, c)))
+        assertEquals(listOf(c, a, cur, b, d), recentsPanelOrder(listOf(cur, a, b, c, d)))
+        assertEquals(
+            listOf(e, c, a, cur, b, d),
+            recentsPanelOrder(listOf(cur, a, b, c, d, e))
+        )
+        // 超过上限只露最近 6 个，第 7 个不进面板
+        assertEquals(
+            listOf(e, c, a, cur, b, d),
+            recentsPanelOrder(listOf(cur, a, b, c, d, e, f))
+        )
+        // 当前始终在正中附近：3 个时正中，6 个时左 3 右 2
+        assertEquals(1, recentsPanelOrder(listOf(cur, a, b)).indexOf(cur))
+        assertEquals(3, recentsPanelOrder(listOf(cur, a, b, c, d, e)).indexOf(cur))
+    }
+
+    @Test
     fun stalePanelForcesCollapse() {
         // 704 bug：触摸流丢失面板没收起，看门狗按打开时长强制收
         assertFalse(recentsPanelStale(0L, 100_000L, 4_000L))

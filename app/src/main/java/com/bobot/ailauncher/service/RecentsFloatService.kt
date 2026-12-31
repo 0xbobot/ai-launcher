@@ -45,6 +45,7 @@ import com.bobot.ailauncher.data.classifyRecentsGesture
 import com.bobot.ailauncher.data.hasUsageStatsPermission
 import com.bobot.ailauncher.data.isTrackablePackage
 import com.bobot.ailauncher.data.recentsFloatShouldShow
+import com.bobot.ailauncher.data.recentsPanelOrder
 import com.bobot.ailauncher.data.recentsPanelStale
 import com.bobot.ailauncher.data.replayRecentForegroundEvents
 
@@ -53,11 +54,12 @@ import com.bobot.ailauncher.data.replayRecentForegroundEvents
  * 平时什么都没有——只在屏幕最底边中间留一条隐形触发带（正压系统横线
  * 那一小块手势区，应用底栏/输入框都在它上方，零覆盖零抢点按）。
  *
- * - 沿底边横滑：三应用面板升起（当前居中、左=上一个、右=上上个），
- *   高亮随手指逐格走，松手切高亮那个（704 后改：上滑和系统桌面手势
- *   正面冲突、系统会停止响应，横滑不同轴不抢、不唤起系统桌面）
- * - 按住不动：面板展开最近一排（最多 6 个）停住点选，
- *   约 3 秒超时或切换完成自动收起，收起后无任何常驻元素
+ * - 沿底边横滑：最近应用面板升起（一套面板最多 6 个，当前居中、
+ *   最近的左右待命、更早的往外排），高亮随手指逐格走，松手切高亮
+ *   那个（704 后改：上滑和系统桌面手势正面冲突、系统会停止响应，
+ *   横滑不同轴不抢、不唤起系统桌面）
+ * - 按住不动：同一块面板停住点选（同样的排位和个数，没有 3 变 6
+ *   的第二段），约 3 秒超时或切换完成自动收起，收起后无常驻元素
  * - 纵向滑动一律不响应；触发带只占底边中间一段，
  *   左右两侧底边上滑仍是系统回家，不碰
  *
@@ -75,13 +77,15 @@ class RecentsFloatService : Service() {
         // 隐形触发带：底边中间一小段，落在系统手势区内、应用内容区之外
         private const val BAND_WIDTH_DP = 190f
         private const val BAND_HEIGHT_DP = 18f
-        private const val PANEL_MAX_APPS = 6
         private const val PANEL_TIMEOUT_MS = 3000L
         // 手势中面板的保险收起：UP/CANCEL 丢失（系统抢手势）也绝不常驻
         private const val PANEL_GESTURE_TIMEOUT_MS = 4000L
         private const val WATCHDOG_MS = 2000L
         // 面板升起后离底边的距离（跟手指升起时以此为满格）
         private const val PANEL_BOTTOM_MARGIN_DP = 28f
+        // 面板每格宽度（高亮逐格步距与它一致）；窄屏 6 格时按屏宽收窄
+        private const val PANEL_ITEM_WIDTH_DP = 54f
+        private const val PANEL_HORIZONTAL_PADDING_DP = 20f
 
         // 首次记账回看窗：进程重启后靠它把最近顺序补回来
         private const val TRACKER_LOOKBACK_MS = 12 * 60 * 60 * 1000L
@@ -130,6 +134,7 @@ class RecentsFloatService : Service() {
     private var selectMode = false
     private var panelApps: List<String> = emptyList()
     private var highlightIndex = -1
+    private var panelItemWidthDp = PANEL_ITEM_WIDTH_DP
 
     private val collapseRunnable = Runnable { collapsePanel() }
 
@@ -216,7 +221,7 @@ class RecentsFloatService : Service() {
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("多任务手势开着")
-            .setContentText("沿屏幕底部横滑选应用松手切换，按住展开点选")
+            .setContentText("沿屏幕底部横滑选应用松手切换，按住同一面板点选")
             .setOngoing(true)
             .build()
         startForeground(0xBE57, notification)
@@ -330,7 +335,7 @@ class RecentsFloatService : Service() {
     /**
      * 面板是独立窗口、只占面板自身大小（704 根因：旧版把触发带窗口
      * 中途扩到 360x140dp，透明区域整块拦截下方点按，触摸流一丢就常驻）。
-     * 手势中面板 FLAG_NOT_TOUCHABLE 纯展示；停住点选才可点，且只拦面板内。
+     * 手势中面板 FLAG_NOT_TOUCHABLE 纯展示；按住点选才可点，且只拦面板内。
      */
     private fun buildPanelView(): LinearLayout {
         val panel = LinearLayout(this).apply {
@@ -387,7 +392,7 @@ class RecentsFloatService : Service() {
     /**
      * 横滑/按住触发（704 后改）：Bob 判断系统桌面有 bug，底部上滑和系统
      * 回家/多任务手势正面冲突、唤起时系统停止响应。触发改沿底边横滑——
-     * 和系统上滑不同轴，不抢手势、不唤起系统桌面；按住不动展开点选。
+     * 和系统上滑不同轴，不抢手势、不唤起系统桌面；按住不动同面板点选。
      * 纵向滑动一律不响应（不拉起桌面、不切应用），面板立刻收起自恢复。
      */
     @SuppressLint("ClickableViewAccessibility")
@@ -398,7 +403,7 @@ class RecentsFloatService : Service() {
         var holdExpanded = false
         var fingerDown = false
         val holdRunnable = Runnable {
-            // 按住不动展开点选：震一下+面板展开，松手停住点哪个切哪个
+            // 按住不动同面板点选：震一下+面板升起，松手停住点哪个切哪个
             if (!fingerDown || risen) return@Runnable
             if (openPanel(select = true)) {
                 holdExpanded = true
@@ -467,7 +472,7 @@ class RecentsFloatService : Service() {
                     }
                     when {
                         holdExpanded -> {
-                            // 按住展开的面板停住点选，超时自动收起
+                            // 按住打开的面板停住点选，超时自动收起
                             scheduleCollapse(PANEL_TIMEOUT_MS)
                         }
                         risen -> {
@@ -491,23 +496,23 @@ class RecentsFloatService : Service() {
     }
 
     /**
-     * 展开面板。手势中（select=false）只露三应用：左·当前·右；
-     * 停住点选（select=true）展开最近一排最多 6 个。
-     * 排位和 v2 三段左右关系一致，切后重排三应用一滑互达。
+     * 打开面板：一套面板、一种排位（[recentsPanelOrder]，当前居中、
+     * 最近左右待命、更早往外，最多 6 个）。横滑（select=false）和
+     * 按住点选（select=true）打开的是同一排，区别只有两点：手势中
+     * 纯展示不拦截触摸、按住停住才可点；保险收起时长不同。
+     * 没有「先露 3 个、停住再展开 6 个」的第二段。
      */
     private fun openPanel(select: Boolean): Boolean {
         val tracker = trackerFor(packageName)
-        val recent = tracker.recentApps
-        if (recent.isEmpty()) return false
-        val ordered = mutableListOf<String>()
-        tracker.previous?.let { ordered.add(it) }
-        tracker.current?.let { ordered.add(it) }
-        if (select) {
-            ordered.addAll(recent.drop(2))
-        } else {
-            tracker.third?.let { ordered.add(it) }
-        }
-        panelApps = ordered.take(if (select) PANEL_MAX_APPS else 3)
+        panelApps = recentsPanelOrder(tracker.recentApps)
+        if (panelApps.isEmpty()) return false
+        // 一排最多 6 个：窄屏时格子收窄，保证整排不超出屏幕两侧被裁
+        val screenWidthDp = resources.displayMetrics.widthPixels /
+            resources.displayMetrics.density
+        panelItemWidthDp = minOf(
+            PANEL_ITEM_WIDTH_DP,
+            (screenWidthDp - PANEL_HORIZONTAL_PADDING_DP) / panelApps.size
+        ).coerceAtLeast(44f)
         highlightIndex = panelApps.indexOf(tracker.current)
         val wm = windowManager
             ?: (getSystemService(Context.WINDOW_SERVICE) as WindowManager)
@@ -518,7 +523,7 @@ class RecentsFloatService : Service() {
         panelApps.forEachIndexed { index, pkg ->
             row.addView(buildPanelItem(pkg, isCurrent = pkg == tracker.current, index))
         }
-        // 手势中纯展示不拦截触摸；停住点选才放开，且窗口只有面板大小
+        // 手势中纯展示不拦截触摸；按住点选才放开，且窗口只有面板大小
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -566,11 +571,11 @@ class RecentsFloatService : Service() {
             gravity = Gravity.CENTER
             setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
             layoutParams = LinearLayout.LayoutParams(
-                dp(54f), LinearLayout.LayoutParams.WRAP_CONTENT
+                dp(panelItemWidthDp), LinearLayout.LayoutParams.WRAP_CONTENT
             )
             isClickable = true
             setOnClickListener {
-                // 点选只在停住展开态生效；手势中手指还没松开，不会走到这里
+                // 点选只在按住停住态生效；手势中手指还没松开，不会走到这里
                 if (!selectMode) return@setOnClickListener
                 handler.removeCallbacks(collapseRunnable)
                 collapsePanel()
@@ -584,7 +589,7 @@ class RecentsFloatService : Service() {
             textSize = 11f
             gravity = Gravity.CENTER
             maxLines = 1
-            maxWidth = dp(50f)
+            maxWidth = dp(panelItemWidthDp - 4f)
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(if (isCurrent) 0xFF1F1D1A.toInt() else 0xFF6B655E.toInt())
         }
@@ -606,7 +611,7 @@ class RecentsFloatService : Service() {
         if (panelApps.isEmpty()) return
         val tracker = trackerFor(packageName)
         val currentIndex = panelApps.indexOf(tracker.current).coerceAtLeast(0)
-        val offset = kotlin.math.round(dxDp / 54f).toInt()
+        val offset = kotlin.math.round(dxDp / panelItemWidthDp).toInt()
         val target = (currentIndex + offset).coerceIn(0, panelApps.lastIndex)
         if (target != highlightIndex) {
             highlightIndex = target
