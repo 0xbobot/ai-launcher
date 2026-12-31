@@ -150,6 +150,8 @@ private fun findAmountFen(text: String): Long? {
     val normalized = raw.replace(",", "")
     val parts = normalized.split(".")
     val yuan = parts.getOrNull(0)?.toLongOrNull() ?: return null
+    // 天文数字金额（短信伪造/解析误读）：乘 100 会溢出成负数，宁可不解析
+    if (yuan > (Long.MAX_VALUE - 99) / 100) return null
     val fen = parts.getOrNull(1)?.padEnd(2, '0')?.take(2)?.toLongOrNull() ?: 0L
     return yuan * 100 + fen
 }
