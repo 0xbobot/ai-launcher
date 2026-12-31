@@ -1,10 +1,11 @@
 package com.bobot.ailauncher.data
 
 /**
- * 多任务浮窗（Bob 2026-12-30）：系统多任务唤不起来，浮窗替代入口。
- * v2 三段细横线贴底覆盖系统手势条：中间段=当前应用，左段=上一个，
- * 右段=上上个，三个应用任一出发一甩到达；慢拖展开最近一排点选。
- * 纯逻辑，无 Android 依赖，可单测。
+ * 多任务手势（Bob 2026-12-30 起，v3 2026-12-31）：系统多任务唤不起来，
+ * 替代入口。v2 常驻三段横线影响应用操作，v3 平时什么都没有，只在屏幕
+ * 最底边中间留一条隐形触发带：底部上滑拉起三应用面板（当前居中、左右
+ * 各一个待命），左右滑选松手切换，斜滑直切，停住松手展开点选，
+ * 正上快甩回桌面。纯逻辑，无 Android 依赖，可单测。
  *
  * 账本记最近一列前台应用（MRU 去重，新到旧）。只记「能切过去的应用」：
  * 自己（AI 桌面）、系统界面、输入法不进账——它们不是用户要切的任务，
@@ -77,66 +78,57 @@ private val SYSTEM_DIALOG_PACKAGES = setOf(
 )
 
 /**
- * 浮窗手势判定结果（v2 三段横线）：
- * 点按=最近任务；快甩左/右=直切左段/右段应用；慢拖=展开一排点选；
- * 上滑=回家（横线覆盖了系统手势条位置，回家手势由浮窗接管）。
+ * 多任务手势判定结果（v3 底部上滑触发）：
+ * 正上快甩=回桌面；上滑偏左/偏右=直切左段/右段应用；
+ * 上滑停住松手=展开一排点选；没滑够/滑回底部=取消，什么都不发生。
  */
 enum class RecentsFloatGesture {
-    TAP, SWITCH_LEFT, SWITCH_RIGHT, EXPAND, GO_HOME, NONE
+    SWITCH_LEFT, SWITCH_RIGHT, EXPAND, GO_HOME, NONE
 }
 
-/** 快甩直切的最小横移（dp）。 */
-const val RECENTS_FLOAT_FLING_MIN_DP = 40f
+/** 上滑触发面板的最小纵移（dp）：滑过它面板才算升起。 */
+const val RECENTS_GESTURE_TRIGGER_UP_DP = 36f
 
-/** 快甩直切的最小松手速度（dp/s）：快慢分流线，真机手感校。 */
-const val RECENTS_FLOAT_FLING_MIN_VELOCITY_DP_S = 600f
+/** 斜滑直切的最小横移（dp）：上滑同时横移过它，松手直接切那侧。 */
+const val RECENTS_GESTURE_DIAGONAL_MIN_DP = 40f
 
-/** 慢拖展开的最小横移（dp）与最短按住时长（ms）。 */
-const val RECENTS_FLOAT_EXPAND_MIN_DP = 24f
-const val RECENTS_FLOAT_EXPAND_MIN_MS = 250L
+/** 正上快甩回桌面的最小松手纵向速度（dp/s，负值向上）：快慢分流线，真机校。 */
+const val RECENTS_GESTURE_HOME_MIN_VELOCITY_DP_S = 800f
 
-/** 点按的最大位移（dp）：超过就不算点按，避免滑动误触唤起。 */
-const val RECENTS_FLOAT_TAP_MAX_DP = 10f
-
-/** 上滑回家的最小纵移（dp）。 */
-const val RECENTS_FLOAT_HOME_MIN_DP = 40f
+/** 正上快甩允许的最大横移（dp）：偏太多算斜滑选应用，不算回家。 */
+const val RECENTS_GESTURE_HOME_MAX_DX_DP = 28f
 
 /**
- * 按总位移+松手速度+时长判手势：
- * 上滑纵向占优过阈值 → 回家；横移过阈值且松手速度快 → 朝哪边甩切哪边；
- * 横移过展开阈值且按住够久（或拖得很远但速度慢）→ 展开点选；
- * 位移很小 → 点按；其余（半截滑动滑回）→ 无动作。
+ * 按总位移+松手速度判手势（dy 负为上滑）：
+ * 没上滑够触发距离 → 取消（含点按，触发带平时不响应点按）；
+ * 上滑且横移过斜滑阈值、横向分量够 → 朝哪边偏切哪边（快慢都切，
+ * 慢滑时高亮已跟手指走，松手切高亮那个）；
+ * 正上快甩 → 回桌面（和系统上滑回家同结果，不算抢手势）；
+ * 其余上滑停住松手 → 展开点选。
  */
-fun classifyRecentsFloatGesture(
+fun classifyRecentsGesture(
     dxDp: Float,
     dyDp: Float,
-    velocityXDpPerSec: Float,
-    durationMs: Long,
+    velocityYDpPerSec: Float,
 ): RecentsFloatGesture {
     val adx = kotlin.math.abs(dxDp)
-    val ady = kotlin.math.abs(dyDp)
-    val avx = kotlin.math.abs(velocityXDpPerSec)
+    val upDp = -dyDp
     return when {
-        dyDp <= -RECENTS_FLOAT_HOME_MIN_DP && ady > adx ->
-            RecentsFloatGesture.GO_HOME
-        adx >= RECENTS_FLOAT_FLING_MIN_DP && adx >= ady &&
-            avx >= RECENTS_FLOAT_FLING_MIN_VELOCITY_DP_S ->
+        upDp < RECENTS_GESTURE_TRIGGER_UP_DP -> RecentsFloatGesture.NONE
+        adx >= RECENTS_GESTURE_DIAGONAL_MIN_DP && adx >= upDp * 0.6f ->
             if (dxDp < 0) RecentsFloatGesture.SWITCH_LEFT
             else RecentsFloatGesture.SWITCH_RIGHT
-        adx >= RECENTS_FLOAT_EXPAND_MIN_DP && adx >= ady &&
-            (durationMs >= RECENTS_FLOAT_EXPAND_MIN_MS || adx >= 72f) ->
-            RecentsFloatGesture.EXPAND
-        adx <= RECENTS_FLOAT_TAP_MAX_DP && ady <= RECENTS_FLOAT_TAP_MAX_DP ->
-            RecentsFloatGesture.TAP
-        else -> RecentsFloatGesture.NONE
+        velocityYDpPerSec <= -RECENTS_GESTURE_HOME_MIN_VELOCITY_DP_S &&
+            adx <= RECENTS_GESTURE_HOME_MAX_DX_DP ->
+            RecentsFloatGesture.GO_HOME
+        else -> RecentsFloatGesture.EXPAND
     }
 }
 
 /**
- * 浮窗该不该显示（Bob 2026-12-31）：开关开着且悬浮窗已授权就永远显示，
- * 固定在屏幕底部——AI 桌面内、系统界面、输入法弹窗都不藏。
- * 前台是谁不参与判断，免得窗口事件误报/漏报时横线凭空消失。
- * 只有用户关开关（或撤悬浮窗授权）才消失。
+ * 触发带该不该在（v3）：开关开着且悬浮窗已授权就在——它隐形、不挡操作，
+ * 前台是谁不参与判断，免得窗口事件误报/漏报时手势凭空失效。
+ * 只有用户关开关（或撤悬浮窗授权）才撤掉。
  */
 fun recentsFloatShouldShow(enabled: Boolean, canDrawOverlays: Boolean): Boolean =
     enabled && canDrawOverlays

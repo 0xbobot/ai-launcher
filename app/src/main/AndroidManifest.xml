@@ -138,7 +138,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="多任务浮窗" />
+                android:value="多任务手势" />
         </service>
 
         <!-- 低电量提醒弹窗：半透明主题，居中温和卡片。

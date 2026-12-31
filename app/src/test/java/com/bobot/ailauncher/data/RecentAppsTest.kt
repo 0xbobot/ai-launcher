@@ -88,54 +88,54 @@ class RecentAppsTest {
     }
 
     @Test
-    fun floatAlwaysShowsWhenEnabledAndGranted() {
-        // 常驻（Bob 2026-12-31）：开关开+已授权就永远显示，前台是谁不参与判断
+    fun gestureBandStaysWhenEnabledAndGranted() {
+        // 触发带隐形常驻（v3）：开关开+已授权就在，前台是谁不参与判断
         assertTrue(recentsFloatShouldShow(enabled = true, canDrawOverlays = true))
-        // 只有关开关或撤授权才消失
+        // 只有关开关或撤授权才撤掉
         assertFalse(recentsFloatShouldShow(enabled = false, canDrawOverlays = true))
         assertFalse(recentsFloatShouldShow(enabled = true, canDrawOverlays = false))
         assertFalse(recentsFloatShouldShow(enabled = false, canDrawOverlays = false))
     }
 
     @Test
-    fun gestureClassification() {
-        // 点按
+    fun gestureClassificationV3() {
+        // 没上滑够触发距离（含点按）：取消，什么都不发生
         assertEquals(
-            RecentsFloatGesture.TAP,
-            classifyRecentsFloatGesture(2f, -3f, velocityXDpPerSec = 0f, durationMs = 80)
+            RecentsFloatGesture.NONE,
+            classifyRecentsGesture(2f, -3f, velocityYDpPerSec = 0f)
         )
-        // 快甩左/右直切
+        assertEquals(
+            RecentsFloatGesture.NONE,
+            classifyRecentsGesture(-60f, -20f, velocityYDpPerSec = -900f)
+        )
+        // 斜滑直切：上滑偏左/偏右松手切那侧，快慢都切
         assertEquals(
             RecentsFloatGesture.SWITCH_LEFT,
-            classifyRecentsFloatGesture(-60f, 5f, velocityXDpPerSec = -900f, durationMs = 120)
+            classifyRecentsGesture(-60f, -70f, velocityYDpPerSec = -900f)
         )
         assertEquals(
             RecentsFloatGesture.SWITCH_RIGHT,
-            classifyRecentsFloatGesture(60f, 5f, velocityXDpPerSec = 900f, durationMs = 120)
+            classifyRecentsGesture(60f, -70f, velocityYDpPerSec = -100f)
         )
-        // 同样位移但速度慢、按住够久：慢拖展开点选，不直切
-        assertEquals(
-            RecentsFloatGesture.EXPAND,
-            classifyRecentsFloatGesture(-60f, 5f, velocityXDpPerSec = -100f, durationMs = 600)
-        )
-        assertEquals(
-            RecentsFloatGesture.EXPAND,
-            classifyRecentsFloatGesture(30f, 2f, velocityXDpPerSec = 50f, durationMs = 400)
-        )
-        // 半截快滑位移不够：不切也不展开
-        assertEquals(
-            RecentsFloatGesture.NONE,
-            classifyRecentsFloatGesture(-30f, 2f, velocityXDpPerSec = -900f, durationMs = 60)
-        )
-        // 上滑回家（横线覆盖系统手势条，回家由浮窗接管）
+        // 正上快甩回桌面
         assertEquals(
             RecentsFloatGesture.GO_HOME,
-            classifyRecentsFloatGesture(5f, -70f, velocityXDpPerSec = 0f, durationMs = 150)
+            classifyRecentsGesture(5f, -90f, velocityYDpPerSec = -1200f)
         )
-        // 上滑但横向占优且快：算横甩不算回家
+        // 上滑停住松手（速度慢）：展开点选，不回家
+        assertEquals(
+            RecentsFloatGesture.EXPAND,
+            classifyRecentsGesture(5f, -70f, velocityYDpPerSec = -100f)
+        )
+        // 上滑偏一点但没到斜滑阈值、停住：展开（高亮选没选由服务层定）
+        assertEquals(
+            RecentsFloatGesture.EXPAND,
+            classifyRecentsGesture(-30f, -70f, velocityYDpPerSec = -100f)
+        )
+        // 快甩但偏太多：算斜滑选应用，不算回家
         assertEquals(
             RecentsFloatGesture.SWITCH_LEFT,
-            classifyRecentsFloatGesture(-80f, -50f, velocityXDpPerSec = -900f, durationMs = 120)
+            classifyRecentsGesture(-80f, -90f, velocityYDpPerSec = -1200f)
         )
     }
 }

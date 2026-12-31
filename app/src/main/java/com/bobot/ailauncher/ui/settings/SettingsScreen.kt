@@ -434,7 +434,7 @@ private fun SettingsGroupCard(
     }
 }
 
-/** 桌面卡：检查更新 + 加入测试计划 + 多任务浮窗开关。默认桌面状态与入口在隐私与权限卡（#52）。 */
+/** 桌面卡：检查更新 + 加入测试计划 + 多任务手势开关。默认桌面状态与入口在隐私与权限卡（#52）。 */
 @Composable
 private fun DesktopGroupCard(modifier: Modifier = Modifier) {
     SettingsGroupCard(modifier = modifier, title = SETTINGS_GROUP_TITLES[0]) {
@@ -445,7 +445,7 @@ private fun DesktopGroupCard(modifier: Modifier = Modifier) {
 }
 
 /**
- * 多任务浮窗授权引导的下一步（纯逻辑，单测锁死）：先悬浮窗、再无障碍，
+ * 多任务手势授权引导的下一步（纯逻辑，单测锁死）：先悬浮窗、再无障碍，
  * 两项齐了返回 null（可以启动）。顺序与开关行下展开的两行一致。
  */
 internal fun recentsFloatNextStep(overlayGranted: Boolean, accessibilityGranted: Boolean): Int? =
@@ -463,8 +463,9 @@ internal fun recentsFloatSwitchOn(
 ): Boolean = enabled && overlayGranted && accessibilityGranted
 
 /**
- * 多任务浮窗行（Bob 2026-12-30）：开关默认关，要两项授权——
+ * 多任务手势行（Bob 2026-12-31 v3）：开关默认关，要两项授权——
  * 悬浮窗（显示在其他应用上层）+ 无障碍（唤起最近任务、记前台应用）。
+ * 平时屏幕上什么都没有，底部中间上滑才拉起三应用面板，不挡应用操作。
  * 打开开关后行下展开两项状态（已打开打勾、没开的点「去打开」），并自动
  * 依次引导：跳第一项系统设置，回来已开就自动跳第二项，两项齐了立刻启动，
  * 全程不用再点第二次。从系统设置回来没开成（返回键退出）就停在展开态，
@@ -520,9 +521,9 @@ private fun RecentsFloatRow() {
 
     val switchOn = recentsFloatSwitchOn(enabled, overlayGranted.value, accessibilityGranted.value)
     val hint = when {
-        switchOn -> "底部横线：左右快甩切应用，慢拖展开点选，点按看最近任务"
-        enabled -> "两项都打开后浮窗才会出现"
-        else -> "屏幕底部一根横线，左右快甩在三个应用间切换，点按看最近任务"
+        switchOn -> "从屏幕底部中间上滑，左右选应用松手切换；正上快甩回桌面"
+        enabled -> "两项都打开后手势才会生效"
+        else -> "平时不占地方，底部中间上滑在三个应用间切换"
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -533,7 +534,7 @@ private fun RecentsFloatRow() {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "多任务浮窗",
+                    text = "多任务手势",
                     fontSize = AILauncherType.BodyLarge.fontSize,
                     fontWeight = FontWeight.Medium,
                     color = AILauncherColors.current.Title
@@ -621,7 +622,7 @@ private fun RecentsFloatRow() {
     }
 }
 
-/** 浮窗授权展开行：一项一行，开成了打勾，没开的整行可点「去打开」。 */
+/** 手势授权展开行：一项一行，开成了打勾，没开的整行可点「去打开」。 */
 @Composable
 private fun RecentsFloatPermissionRow(
     step: Int,
