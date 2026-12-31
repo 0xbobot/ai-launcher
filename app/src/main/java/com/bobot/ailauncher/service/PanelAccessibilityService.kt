@@ -14,7 +14,7 @@ import com.bobot.ailauncher.data.isTrackablePackage
  *
  * 多任务浮窗（Bob 2026-12-30）接在这里：点按浮窗用
  * [GLOBAL_ACTION_RECENTS] 唤起系统最近任务；左滑切上一个靠
- * [tracker] 记最近两个前台包名（系统没有「切上一个」全局动作）。
+ * [tracker] 记最近一列前台包名（系统没有「切上一个」全局动作）。
  * 只听窗口切换事件、不读窗口内容（canRetrieveWindowContent=false）。
  */
 class PanelAccessibilityService : AccessibilityService() {
@@ -65,7 +65,7 @@ class PanelAccessibilityService : AccessibilityService() {
         @Volatile
         private var tracker: RecentAppsTracker? = null
 
-        /** 最近两个前台应用的账本（进程内单例，浮窗服务读 previous 切应用） */
+        /** 最近前台应用账本（进程内单例，浮窗服务读它切应用） */
         fun trackerFor(ownPackage: String): RecentAppsTracker =
             tracker ?: synchronized(this) {
                 tracker ?: RecentAppsTracker(ownPackage).also { tracker = it }
@@ -83,11 +83,6 @@ class PanelAccessibilityService : AccessibilityService() {
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             ) ?: return false
             return services.contains(context.packageName)
-        }
-
-        /** 打开控制中心（快捷设置面板）；返回是否成功触发 */
-        fun openControlCenter(): Boolean {
-            return instance?.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) == true
         }
 
         /** 唤起系统最近任务（多任务浮窗点按）；无障碍没开/没连上时返回 false */
