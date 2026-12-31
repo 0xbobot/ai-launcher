@@ -80,50 +80,35 @@ private val SYSTEM_DIALOG_PACKAGES = setOf(
 )
 
 /**
- * 多任务手势判定结果（v3 底部上滑触发）：
- * 正上快甩=回桌面；上滑偏左/偏右=直切左段/右段应用；
- * 上滑停住松手=展开一排点选；没滑够/滑回底部=取消，什么都不发生。
+ * 多任务手势判定结果（704 后改横滑触发）：Bob 判断系统桌面本身有 bug，
+ * 底部上滑和系统回家/多任务手势正面冲突、唤起时系统停止响应——
+ * 触发改成沿底边横滑（和系统上滑完全不同轴，不抢、不唤起系统桌面），
+ * 按住不动展开点选；纵向滑动一律不响应、不拉起桌面。
  */
 enum class RecentsFloatGesture {
-    SWITCH_LEFT, SWITCH_RIGHT, EXPAND, GO_HOME, NONE
+    SWITCH_LEFT, SWITCH_RIGHT, EXPAND, NONE
 }
 
-/** 上滑触发面板的最小纵移（dp）：滑过它面板才算升起。704 真机上滑常被系统手势先抢走，36 太迟，降到 24 抢在系统判定前触发并给反馈。 */
-const val RECENTS_GESTURE_TRIGGER_UP_DP = 24f
+/** 横滑触发面板的最小横移（dp）：滑过它面板升起并震动反馈。 */
+const val RECENTS_GESTURE_TRIGGER_DX_DP = 24f
 
-/** 斜滑直切的最小横移（dp）：上滑同时横移过它，松手直接切那侧。 */
-const val RECENTS_GESTURE_DIAGONAL_MIN_DP = 40f
-
-/** 正上快甩回桌面的最小松手纵向速度（dp/s，负值向上）：快慢分流线，真机校。 */
-const val RECENTS_GESTURE_HOME_MIN_VELOCITY_DP_S = 800f
-
-/** 正上快甩允许的最大横移（dp）：偏太多算斜滑选应用，不算回家。 */
-const val RECENTS_GESTURE_HOME_MAX_DX_DP = 28f
+/** 按住展开点选的时长（ms）：手指停在触发带上不动过它，面板展开停住点选。 */
+const val RECENTS_GESTURE_HOLD_MS = 320L
 
 /**
- * 按总位移+松手速度判手势（dy 负为上滑）：
- * 没上滑够触发距离 → 取消（含点按，触发带平时不响应点按）；
- * 上滑且横移过斜滑阈值、横向分量够 → 朝哪边偏切哪边（快慢都切，
- * 慢滑时高亮已跟手指走，松手切高亮那个）；
- * 正上快甩 → 回桌面（和系统上滑回家同结果，不算抢手势）；
- * 其余上滑停住松手 → 展开点选。
+ * 按总位移判手势（横滑触发）：
+ * 纵向分量占主导（上滑/下滑）→ 不响应，避免和系统手势冲突；
+ * 横移过触发距离 → 朝哪边滑选哪边（高亮跟手指，松手切高亮）；
+ * 没滑够 → 取消（点按不响应，展开点选靠按住计时、服务层判定）。
  */
-fun classifyRecentsGesture(
-    dxDp: Float,
-    dyDp: Float,
-    velocityYDpPerSec: Float,
-): RecentsFloatGesture {
+fun classifyRecentsGesture(dxDp: Float, dyDp: Float): RecentsFloatGesture {
     val adx = kotlin.math.abs(dxDp)
-    val upDp = -dyDp
+    val ady = kotlin.math.abs(dyDp)
     return when {
-        upDp < RECENTS_GESTURE_TRIGGER_UP_DP -> RecentsFloatGesture.NONE
-        adx >= RECENTS_GESTURE_DIAGONAL_MIN_DP && adx >= upDp * 0.6f ->
-            if (dxDp < 0) RecentsFloatGesture.SWITCH_LEFT
-            else RecentsFloatGesture.SWITCH_RIGHT
-        velocityYDpPerSec <= -RECENTS_GESTURE_HOME_MIN_VELOCITY_DP_S &&
-            adx <= RECENTS_GESTURE_HOME_MAX_DX_DP ->
-            RecentsFloatGesture.GO_HOME
-        else -> RecentsFloatGesture.EXPAND
+        ady > adx -> RecentsFloatGesture.NONE
+        adx < RECENTS_GESTURE_TRIGGER_DX_DP -> RecentsFloatGesture.NONE
+        dxDp < 0 -> RecentsFloatGesture.SWITCH_LEFT
+        else -> RecentsFloatGesture.SWITCH_RIGHT
     }
 }
 

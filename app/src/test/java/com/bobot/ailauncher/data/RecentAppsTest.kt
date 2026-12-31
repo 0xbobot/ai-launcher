@@ -144,45 +144,17 @@ class RecentAppsTest {
     }
 
     @Test
-    fun gestureClassificationV3() {
-        // 没上滑够触发距离（含点按）：取消，什么都不发生
-        assertEquals(
-            RecentsFloatGesture.NONE,
-            classifyRecentsGesture(2f, -3f, velocityYDpPerSec = 0f)
-        )
-        assertEquals(
-            RecentsFloatGesture.NONE,
-            classifyRecentsGesture(-60f, -20f, velocityYDpPerSec = -900f)
-        )
-        // 斜滑直切：上滑偏左/偏右松手切那侧，快慢都切
-        assertEquals(
-            RecentsFloatGesture.SWITCH_LEFT,
-            classifyRecentsGesture(-60f, -70f, velocityYDpPerSec = -900f)
-        )
-        assertEquals(
-            RecentsFloatGesture.SWITCH_RIGHT,
-            classifyRecentsGesture(60f, -70f, velocityYDpPerSec = -100f)
-        )
-        // 正上快甩回桌面
-        assertEquals(
-            RecentsFloatGesture.GO_HOME,
-            classifyRecentsGesture(5f, -90f, velocityYDpPerSec = -1200f)
-        )
-        // 上滑停住松手（速度慢）：展开点选，不回家
-        assertEquals(
-            RecentsFloatGesture.EXPAND,
-            classifyRecentsGesture(5f, -70f, velocityYDpPerSec = -100f)
-        )
-        // 上滑偏一点但没到斜滑阈值、停住：展开（高亮选没选由服务层定）
-        assertEquals(
-            RecentsFloatGesture.EXPAND,
-            classifyRecentsGesture(-30f, -70f, velocityYDpPerSec = -100f)
-        )
-        // 快甩但偏太多：算斜滑选应用，不算回家
-        assertEquals(
-            RecentsFloatGesture.SWITCH_LEFT,
-            classifyRecentsGesture(-80f, -90f, velocityYDpPerSec = -1200f)
-        )
+    fun gestureClassification() {
+        // 横滑触发：纵向占主导（系统上滑手势）一律不响应，不和系统桌面冲突
+        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(2f, -90f))
+        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(-60f, -90f))
+        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(2f, -3f))
+        // 没滑够触发距离：取消
+        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(-20f, -2f))
+        // 横滑过阈值：朝哪边滑选哪边
+        assertEquals(RecentsFloatGesture.SWITCH_LEFT, classifyRecentsGesture(-60f, -10f))
+        assertEquals(RecentsFloatGesture.SWITCH_RIGHT, classifyRecentsGesture(60f, 5f))
+        assertEquals(RecentsFloatGesture.SWITCH_LEFT, classifyRecentsGesture(-24f, 0f))
     }
 
     @Test

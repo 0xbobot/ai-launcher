@@ -465,7 +465,7 @@ internal fun recentsFloatSwitchOn(
 /**
  * 多任务手势行（Bob 2026-12-31 v3）：开关默认关，要两项授权——
  * 悬浮窗（显示在其他应用上层）+ 使用情况访问（记应用切换顺序）。
- * 平时屏幕上什么都没有，底部中间上滑才拉起三应用面板，不挡应用操作。
+ * 平时屏幕上什么都没有，沿底部横滑才拉起三应用面板，不挡应用操作。
  * 打开开关后行下展开两项状态（已打开打勾、没开的点「去打开」），并自动
  * 依次引导：跳第一项系统设置，回来已开就自动跳第二项，两项齐了立刻启动，
  * 全程不用再点第二次。从系统设置回来没开成（返回键退出）就停在展开态，
@@ -521,9 +521,9 @@ private fun RecentsFloatRow() {
 
     val switchOn = recentsFloatSwitchOn(enabled, overlayGranted.value, usageGranted.value)
     val hint = when {
-        switchOn -> "从屏幕底部中间上滑，左右选应用松手切换；正上快甩回桌面"
+        switchOn -> "沿屏幕底部横滑选应用松手切换，按住展开点选"
         enabled -> "两项都打开后手势才会生效"
-        else -> "平时不占地方，底部中间上滑在三个应用间切换"
+        else -> "平时不占地方，沿底部横滑在三个应用间切换"
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(

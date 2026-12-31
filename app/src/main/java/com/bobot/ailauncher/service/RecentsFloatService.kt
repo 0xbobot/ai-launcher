@@ -24,7 +24,6 @@ import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
@@ -36,7 +35,8 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.bobot.ailauncher.R
-import com.bobot.ailauncher.data.RECENTS_GESTURE_TRIGGER_UP_DP
+import com.bobot.ailauncher.data.RECENTS_GESTURE_HOLD_MS
+import com.bobot.ailauncher.data.RECENTS_GESTURE_TRIGGER_DX_DP
 import com.bobot.ailauncher.data.RecentAppsTracker
 import com.bobot.ailauncher.data.RecentForegroundEvent
 import com.bobot.ailauncher.data.RecentsFloatGesture
@@ -53,12 +53,12 @@ import com.bobot.ailauncher.data.replayRecentForegroundEvents
  * 平时什么都没有——只在屏幕最底边中间留一条隐形触发带（正压系统横线
  * 那一小块手势区，应用底栏/输入框都在它上方，零覆盖零抢点按）。
  *
- * - 底部中间上滑：三应用面板跟手指升起（当前居中、左=上一个、右=上上个），
- *   继续左右滑高亮逐格走，松手切高亮那个；滑回底部松手取消
- * - 斜滑直切：上滑偏左/偏右松手直接切那侧，面板只一闪而过
- * - 停住松手：面板停在底部展开最近一排（最多 6 个）点选，
+ * - 沿底边横滑：三应用面板升起（当前居中、左=上一个、右=上上个），
+ *   高亮随手指逐格走，松手切高亮那个（704 后改：上滑和系统桌面手势
+ *   正面冲突、系统会停止响应，横滑不同轴不抢、不唤起系统桌面）
+ * - 按住不动：面板展开最近一排（最多 6 个）停住点选，
  *   约 3 秒超时或切换完成自动收起，收起后无任何常驻元素
- * - 正上快甩：回桌面（和系统上滑回家同结果）；触发带只占底边中间一段，
+ * - 纵向滑动一律不响应；触发带只占底边中间一段，
  *   左右两侧底边上滑仍是系统回家，不碰
  *
  * 开关在设置「桌面」区（多任务手势），要悬浮窗+使用情况访问两项授权，
@@ -216,7 +216,7 @@ class RecentsFloatService : Service() {
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("多任务手势开着")
-            .setContentText("从屏幕底部中间上滑，左右选应用松手切换")
+            .setContentText("沿屏幕底部横滑选应用松手切换，按住展开点选")
             .setOngoing(true)
             .build()
         startForeground(0xBE57, notification)
@@ -308,7 +308,7 @@ class RecentsFloatService : Service() {
 
     private fun buildView(): FrameLayout {
         val root = FrameLayout(this)
-        // 触发反馈小横线：平时全透明，按下浮现、随上滑长大，触发时变金。
+        // 触发反馈小横线：平时全透明，按下浮现、随横滑长大，触发时变金。
         // 只在手指按住期间出现，不常驻、不挡操作（Bob 2026-12-31 要触发反馈）
         val pill = View(this).apply {
             background = GradientDrawable().apply {
@@ -384,12 +384,28 @@ class RecentsFloatService : Service() {
         }
     }
 
+    /**
+     * 横滑/按住触发（704 后改）：Bob 判断系统桌面有 bug，底部上滑和系统
+     * 回家/多任务手势正面冲突、唤起时系统停止响应。触发改沿底边横滑——
+     * 和系统上滑不同轴，不抢手势、不唤起系统桌面；按住不动展开点选。
+     * 纵向滑动一律不响应（不拉起桌面、不切应用），面板立刻收起自恢复。
+     */
     @SuppressLint("ClickableViewAccessibility")
     private fun attachTouch(root: View) {
         var downX = 0f
         var downY = 0f
-        var velocityTracker: VelocityTracker? = null
         var risen = false
+        var holdExpanded = false
+        var fingerDown = false
+        val holdRunnable = Runnable {
+            // 按住不动展开点选：震一下+面板展开，松手停住点哪个切哪个
+            if (!fingerDown || risen) return@Runnable
+            if (openPanel(select = true)) {
+                holdExpanded = true
+                buzz(20L)
+                showPill(1f, triggered = true)
+            }
+        }
 
         root.setOnTouchListener { view, event ->
             when (event.actionMasked) {
@@ -397,23 +413,31 @@ class RecentsFloatService : Service() {
                     downX = event.rawX
                     downY = event.rawY
                     risen = false
+                    holdExpanded = false
+                    fingerDown = true
                     showPill(0f, triggered = false)
                     refreshTracker()
                     // 不摘保险收起：按下后触摸流再丢，面板也要自己收掉
                     if (panelOpen) scheduleCollapse(PANEL_GESTURE_TIMEOUT_MS)
-                    velocityTracker?.recycle()
-                    velocityTracker = VelocityTracker.obtain()
-                    velocityTracker?.addMovement(event)
+                    handler.removeCallbacks(holdRunnable)
+                    handler.postDelayed(holdRunnable, RECENTS_GESTURE_HOLD_MS)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    velocityTracker?.addMovement(event)
                     val dxDp = pxToDp(event.rawX - downX)
                     val dyDp = pxToDp(event.rawY - downY)
-                    showPill(-dyDp / RECENTS_GESTURE_TRIGGER_UP_DP, risen)
-                    // 上滑过触发距离：面板跟手指升起（不等松手），左右滑选；
-                    // 触发瞬间震一下+横线变金，让用户知道手势被接住了
-                    if (!risen && -dyDp >= RECENTS_GESTURE_TRIGGER_UP_DP) {
+                    // 动了就不是按住：取消展开计时
+                    if (kotlin.math.abs(dxDp) > 12f || kotlin.math.abs(dyDp) > 12f) {
+                        handler.removeCallbacks(holdRunnable)
+                    }
+                    showPill(
+                        kotlin.math.abs(dxDp) / RECENTS_GESTURE_TRIGGER_DX_DP, risen
+                    )
+                    // 横滑过触发距离且横向占主导：面板升起，触发瞬间震一下+
+                    // 横线变金，让用户知道手势被接住了；纵向占主导不触发
+                    if (!risen && !holdExpanded &&
+                        classifyRecentsGesture(dxDp, dyDp) != RecentsFloatGesture.NONE
+                    ) {
                         risen = true
                         if (openPanel(select = false)) {
                             buzz(20L)
@@ -427,66 +451,35 @@ class RecentsFloatService : Service() {
                             ).show()
                         }
                     }
-                    if (risen) {
-                        // 面板随手指上下：滑回底部面板沉回去，松手即取消
-                        val lift = (-dyDp - RECENTS_GESTURE_TRIGGER_UP_DP)
-                            .coerceIn(-PANEL_BOTTOM_MARGIN_DP, 24f)
-                        panelView?.translationY = -dp(lift).toFloat()
-                        updateHighlight(view, dxDp)
-                    }
+                    if (risen) updateHighlight(view, dxDp)
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val dxDp = pxToDp(event.rawX - downX)
                     val dyDp = pxToDp(event.rawY - downY)
-                    velocityTracker?.addMovement(event)
-                    velocityTracker?.computeCurrentVelocity(1000)
-                    val vyDp = pxToDp(velocityTracker?.yVelocity ?: 0f)
-                    velocityTracker?.recycle()
-                    velocityTracker = null
-                    panelView?.translationY = 0f
+                    fingerDown = false
+                    handler.removeCallbacks(holdRunnable)
                     hidePill()
                     if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                        // 系统抢走手势（上滑回家）：面板不升起/收起，直接回家，不误切
+                        // 系统抢走手势：面板立刻收起自恢复，不误切、不留遮罩
                         collapsePanel()
                         return@setOnTouchListener true
                     }
-                    when (classifyRecentsGesture(dxDp, dyDp, vyDp)) {
-                        RecentsFloatGesture.SWITCH_LEFT -> {
-                            collapsePanel()
-                            switchTo(
-                                trackerFor(packageName).previous,
-                                "左边还没有应用"
-                            )
+                    when {
+                        holdExpanded -> {
+                            // 按住展开的面板停住点选，超时自动收起
+                            scheduleCollapse(PANEL_TIMEOUT_MS)
                         }
-                        RecentsFloatGesture.SWITCH_RIGHT -> {
-                            collapsePanel()
-                            switchTo(
-                                trackerFor(packageName).third,
-                                "右边还没有应用"
-                            )
-                        }
-                        RecentsFloatGesture.GO_HOME -> {
-                            collapsePanel()
-                            goHome()
-                        }
-                        RecentsFloatGesture.EXPAND -> {
+                        risen -> {
                             val target = panelApps.getOrNull(highlightIndex)
-                            val current =
-                                trackerFor(packageName).current
+                            val current = trackerFor(packageName).current
+                            collapsePanel()
                             if (target != null && target != current) {
-                                // 左右滑选后松手：切高亮那个
-                                collapsePanel()
                                 switchTo(target, "这个应用打不开了")
-                            } else if (openPanel(select = true)) {
-                                // 停住松手不选：展开一排停住点选，超时收起
-                                buzz(12L)
-                            } else {
-                                collapsePanel()
                             }
                         }
-                        RecentsFloatGesture.NONE -> {
-                            // 没滑够/滑回底部取消；点选态点触发带收起
+                        else -> {
+                            // 没滑够/纵向滑动/点按：什么都不发生，面板收起
                             collapsePanel()
                         }
                     }
@@ -608,7 +601,7 @@ class RecentsFloatService : Service() {
         return item
     }
 
-    /** 上滑后左右滑选：高亮随手指逐格走（以当前为起点），过格轻震。 */
+    /** 横滑选：：高亮随手指逐格走（以当前为起点），过格轻震。 */
     private fun updateHighlight(view: View, dxDp: Float) {
         if (panelApps.isEmpty()) return
         val tracker = trackerFor(packageName)
@@ -740,20 +733,6 @@ class RecentsFloatService : Service() {
                     )
                 }
             }
-        } catch (_: Exception) {
-        }
-    }
-
-    /** 正上快甩回桌面：和系统上滑回家同结果（拉起 AI 桌面）。 */
-    private fun goHome() {
-        val intent = packageManager.getLaunchIntentForPackage(packageName)
-            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        intent.addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-        )
-        try {
-            buzz(12L)
-            startActivity(intent)
         } catch (_: Exception) {
         }
     }
