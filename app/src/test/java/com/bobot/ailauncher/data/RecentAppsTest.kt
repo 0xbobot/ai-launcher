@@ -54,7 +54,7 @@ class RecentAppsTest {
     fun trackerIgnoresOwnAndUntrackableButRemembersForeground() {
         val t = RecentAppsTracker(own)
         t.onForeground(wechat, trackable = true)
-        // 回桌面：不进账（上一个不被自己挤掉），但 lastForeground 更新供浮窗隐藏
+        // 回桌面：不进账（上一个不被自己挤掉），lastForeground 只记排位参考
         assertFalse(t.onForeground(own, trackable = false))
         assertEquals(wechat, t.current)
         assertEquals(own, t.lastForeground)
@@ -85,6 +85,16 @@ class RecentAppsTest {
         assertFalse(isTrackablePackage("com.example.ime", own, ime, hasLaunchIntent = true))
         assertFalse(isTrackablePackage("com.example.nolaunch", own, ime, hasLaunchIntent = false))
         assertFalse(isTrackablePackage("", own, ime, hasLaunchIntent = true))
+    }
+
+    @Test
+    fun floatAlwaysShowsWhenEnabledAndGranted() {
+        // 常驻（Bob 2026-12-31）：开关开+已授权就永远显示，前台是谁不参与判断
+        assertTrue(recentsFloatShouldShow(enabled = true, canDrawOverlays = true))
+        // 只有关开关或撤授权才消失
+        assertFalse(recentsFloatShouldShow(enabled = false, canDrawOverlays = true))
+        assertFalse(recentsFloatShouldShow(enabled = true, canDrawOverlays = false))
+        assertFalse(recentsFloatShouldShow(enabled = false, canDrawOverlays = false))
     }
 
     @Test

@@ -31,6 +31,7 @@ import com.bobot.ailauncher.R
 import com.bobot.ailauncher.data.RecentsFloatGesture
 import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.data.classifyRecentsFloatGesture
+import com.bobot.ailauncher.data.recentsFloatShouldShow
 
 /**
  * 多任务浮窗 v2（Bob 2026-12-30）：一根三段细横线贴屏幕底部，位置和系统
@@ -44,7 +45,10 @@ import com.bobot.ailauncher.data.classifyRecentsFloatGesture
  *   所以回家由浮窗自己接管（拉起 AI 桌面）；贴底边外的系统手势不受影响。
  *
  * 平时只有约 8dp 高的线、不压内容；触摸窗透明放大保证好按。
- * AI 桌面内不显示。前台服务保活（specialUse，与低电量悬浮窗同款）；
+ * 开关开着就永远固定在底部显示（Bob 2026-12-31：有时消失，改常驻）——
+ * AI 桌面内、系统界面、输入法弹窗都不藏，不闲置淡出；窗口事件只当
+ * 心跳触发自检，窗口被系统摘掉/服务重启后自动补回来。
+ * 前台服务保活（specialUse，与低电量悬浮窗同款）；
  * 需要悬浮窗权限，没授权 startIfEnabled 直接不启动，设置页负责引导授权。
  */
 class RecentsFloatService : Service() {
@@ -63,7 +67,7 @@ class RecentsFloatService : Service() {
         private const val PANEL_MAX_APPS = 6
         private const val PANEL_TIMEOUT_MS = 3000L
         private const val PREVIEW_DELAY_MS = 250L
-        private const val IDLE_FADE_MS = 4000L
+        private const val WATCHDOG_MS = 5000L
 
         private var instance: RecentsFloatService? = null
 
@@ -86,9 +90,18 @@ class RecentsFloatService : Service() {
             }
         }
 
-        /** 无障碍窗口监听报前台变化：AI 桌面内隐藏，其他应用上显示。 */
-        fun onForegroundChanged(pkg: String) {
-            instance?.updateVisibility(pkg)
+        /**
+         * 无障碍窗口监听报前台变化：只当心跳——浮窗常驻不显隐，
+         * 借机自检窗口还在、刷新三段排位；服务不在了就按开关拉回来。
+         */
+        fun onForegroundChanged(context: Context) {
+            val svc = instance
+            if (svc == null) {
+                // 服务被厂商杀掉但进程/无障碍还在：借窗口事件按开关拉回来
+                startIfEnabled(context)
+                return
+            }
+            svc.ensureVisible()
         }
     }
 
@@ -105,7 +118,15 @@ class RecentsFloatService : Service() {
     private var highlightIndex = -1
 
     private val collapseRunnable = Runnable { collapsePanel() }
-    private val idleFadeRunnable = Runnable { barView?.alpha = 0.55f }
+
+    // 常驻看门狗：窗口被系统摘掉（权限变化/显示切换/厂商清理）时补回来，
+    // 顺带把显隐/透明度/触摸标志拉回常驻态，杜绝「有时消失」。
+    private val watchdogRunnable = object : Runnable {
+        override fun run() {
+            ensureVisible()
+            handler.postDelayed(this, WATCHDOG_MS)
+        }
+    }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
     private fun pxToDp(px: Float): Float = px / resources.displayMetrics.density
@@ -124,6 +145,8 @@ class RecentsFloatService : Service() {
         }
         startForegroundNotification()
         showFloat()
+        handler.removeCallbacks(watchdogRunnable)
+        handler.postDelayed(watchdogRunnable, WATCHDOG_MS)
         return START_STICKY
     }
 
@@ -132,6 +155,23 @@ class RecentsFloatService : Service() {
         removeFloat()
         if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 横竖屏/显示变化后窗口可能被系统挪位或摘掉：立刻自检补回底部居中
+        ensureVisible()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 任务被划掉时厂商可能连带停服务：开关还开着就把自己拉回来常驻
+        if (recentsFloatShouldShow(
+                UiPrefs.isRecentsFloatEnabled(this), Settings.canDrawOverlays(this)
+            )
+        ) {
+            startIfEnabled(this)
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun startForegroundNotification() {
@@ -149,37 +189,53 @@ class RecentsFloatService : Service() {
         startForeground(0xBE57, notification)
     }
 
-    private fun updateVisibility(foregroundPkg: String) {
-        val show = foregroundPkg != packageName
-        if (!show) collapsePanel()
-        rootView?.visibility = if (show) View.VISIBLE else View.GONE
-        // 藏着时窗口也要不吃触摸，免得在 AI 桌面底部留一块隐形挡手区
+    /**
+     * 常驻自检（Bob 2026-12-31）：开关开着就永远固定底部显示。
+     * 窗口不在了补加，显隐/透明度/触摸标志被改过就拉回，排位顺带刷新。
+     * 只有开关关/授权撤了才停服务消失（onStartCommand 入口把关）。
+     */
+    private fun ensureVisible() {
+        if (!recentsFloatShouldShow(
+                UiPrefs.isRecentsFloatEnabled(this), Settings.canDrawOverlays(this)
+            )
+        ) {
+            stopSelf()
+            return
+        }
+        val root = rootView
+        if (root == null || !root.isAttachedToWindow) {
+            // 窗口被系统摘掉：清掉旧引用重新加，位置仍是底部居中 y=0
+            if (root != null) removeFloat()
+            showFloat()
+            return
+        }
+        root.visibility = View.VISIBLE
+        barView?.alpha = 1f
         params?.let { p ->
-            p.flags = if (show) {
-                p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            } else {
-                p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            val fixed = p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            if (p.flags != fixed || p.gravity != (Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL) ||
+                p.x != 0 || p.y != 0
+            ) {
+                p.flags = fixed
+                p.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                p.x = 0
+                p.y = 0
+                updateLayout()
             }
-            updateLayout()
         }
-        if (show) {
-            refreshSegments()
-            wakeBar()
-        }
+        refreshSegments()
     }
 
     private fun wakeBar() {
+        // 不再闲置淡出（Bob：保持一直在）：触摸/切换只把透明度拉满
         barView?.alpha = 1f
-        handler.removeCallbacks(idleFadeRunnable)
-        handler.postDelayed(idleFadeRunnable, IDLE_FADE_MS)
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun showFloat() {
         if (rootView != null) {
-            // 已在显示：按账本里的前台刷新显隐即可
-            val fg = PanelAccessibilityService.trackerFor(packageName).lastForeground
-            if (fg != null) updateVisibility(fg)
+            // 已在显示：常驻自检一遍即可（显隐不看前台）
+            ensureVisible()
             return
         }
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -204,14 +260,9 @@ class RecentsFloatService : Service() {
             y = 0
         }
         params = p
-        // 还不知道前台是谁（刚从设置里打开开关时前台是自己）先藏着，
-        // 无障碍报下一次窗口切换再决定显隐，免得盖在设置页上。
-        val fg = PanelAccessibilityService.trackerFor(packageName).lastForeground
-        val showInitially = fg != null && fg != packageName
-        root.visibility = if (showInitially) View.VISIBLE else View.GONE
-        if (!showInitially) {
-            p.flags = p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
+        // 常驻：加窗即显示，不等无障碍报前台（等事件正是「有时消失」来源之一，
+        // 事件漏报/前台是自己时横线就一直藏着）。设置页上也照常固定底部。
+        root.visibility = View.VISIBLE
         try {
             wm.addView(root, p)
             rootView = root

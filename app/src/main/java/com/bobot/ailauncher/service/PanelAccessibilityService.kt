@@ -44,10 +44,9 @@ class PanelAccessibilityService : AccessibilityService() {
             hasLaunchIntent = packageManager.getLaunchIntentForPackage(pkg) != null,
         )
         trackerFor(packageName).onForeground(pkg, trackable)
-        // 输入法/系统界面弹窗不改显隐：免得在 AI 桌面里弹键盘时浮窗冒出来
-        if (pkg == packageName || trackable) {
-            RecentsFloatService.onForegroundChanged(pkg)
-        }
+        // 每个窗口事件都通知浮窗做常驻自检+排位刷新：浮窗永远固定底部，
+        // 不按前台显隐（Bob 2026-12-31），事件只当心跳用。
+        RecentsFloatService.onForegroundChanged(this)
     }
 
     override fun onInterrupt() {}

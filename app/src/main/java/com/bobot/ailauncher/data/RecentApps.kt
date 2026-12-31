@@ -9,8 +9,8 @@ package com.bobot.ailauncher.data
  * 账本记最近一列前台应用（MRU 去重，新到旧）。只记「能切过去的应用」：
  * 自己（AI 桌面）、系统界面、输入法不进账——它们不是用户要切的任务，
  * 进账会把真正的上一个挤掉。
- * [lastForeground] 记最近一次前台包名（含自己），浮窗靠它决定显隐：
- * 在 AI 桌面内不显示（已有程序坞和字母导航）。
+ * [lastForeground] 记最近一次前台包名（含自己），只供排位刷新参考；
+ * 浮窗显隐不看它——Bob 2026-12-31 要求开关开着就永远固定在底部。
  */
 class RecentAppsTracker(private val ownPackage: String) {
 
@@ -131,3 +131,12 @@ fun classifyRecentsFloatGesture(
         else -> RecentsFloatGesture.NONE
     }
 }
+
+/**
+ * 浮窗该不该显示（Bob 2026-12-31）：开关开着且悬浮窗已授权就永远显示，
+ * 固定在屏幕底部——AI 桌面内、系统界面、输入法弹窗都不藏。
+ * 前台是谁不参与判断，免得窗口事件误报/漏报时横线凭空消失。
+ * 只有用户关开关（或撤悬浮窗授权）才消失。
+ */
+fun recentsFloatShouldShow(enabled: Boolean, canDrawOverlays: Boolean): Boolean =
+    enabled && canDrawOverlays
