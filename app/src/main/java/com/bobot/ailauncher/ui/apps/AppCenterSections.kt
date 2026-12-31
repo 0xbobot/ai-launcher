@@ -1778,6 +1778,7 @@ fun LazyListScope.AppCenterSearchResultsSection(
                         openAppDetailsPage(actions.context, app.packageName)
                         actions.onPopupAppChange(null)
                     },
+                    onUninstallClick = { actions.onPopupAppChange(null) },
                     onHide = actions.onHideApp,
                     showActionPeek = actions.peekPkgs.contains(app.packageName),
                     actionsVisible = actions.expandedActionsPkg == app.packageName,
@@ -1933,6 +1934,7 @@ fun LazyListScope.AppCenterDockSection(
                         openAppDetailsPage(actions.context, app.packageName)
                         actions.onPopupAppChange(null)
                     },
+                    onUninstallClick = { actions.onPopupAppChange(null) },
                     onHide = actions.onHideApp,
                     showActionPeek = actions.peekPkgs.contains(app.packageName),
                     actionsVisible = actions.expandedActionsPkg == app.packageName,
@@ -2167,6 +2169,7 @@ fun LazyListScope.AppCenterUnreadSection(
                                 openAppDetailsPage(actions.context, app.packageName)
                                 actions.onPopupAppChange(null)
                             },
+                            onUninstallClick = { actions.onPopupAppChange(null) },
                             onHide = actions.onHideApp,
                             showActionPeek = actions.peekPkgs.contains(app.packageName),
                             actionsVisible = actions.expandedActionsPkg == app.packageName,
@@ -2273,6 +2276,7 @@ fun LazyListScope.AppCenterLetterGroupsSection(
                         openAppDetailsPage(actions.context, app.packageName)
                         actions.onPopupAppChange(null)
                     },
+                    onUninstallClick = { actions.onPopupAppChange(null) },
                     onHide = actions.onHideApp,
                     showActionPeek = actions.peekPkgs.contains(app.packageName),
                     actionsVisible = actions.expandedActionsPkg == app.packageName,
@@ -2376,6 +2380,7 @@ fun LazyListScope.AppCenterVerbSection(
                         openAppDetailsPage(actions.context, app.packageName)
                         actions.onPopupAppChange(null)
                     },
+                    onUninstallClick = { actions.onPopupAppChange(null) },
                     onHide = actions.onHideApp,
                     showActionPeek = actions.peekPkgs.contains(app.packageName),
                     actionsVisible = actions.expandedActionsPkg == app.packageName,
@@ -2497,6 +2502,7 @@ fun LazyListScope.AppCenterFoldSection(
                                 openAppDetailsPage(actions.context, app.packageName)
                                 actions.onPopupAppChange(null)
                             },
+                            onUninstallClick = { actions.onPopupAppChange(null) },
                             onHide = actions.onHideApp,
                             showActionPeek = actions.peekPkgs.contains(app.packageName),
                             actionsVisible = actions.expandedActionsPkg == app.packageName,
@@ -2646,6 +2652,7 @@ fun LazyListScope.AppCenterHiddenSection(
                             openAppDetailsPage(actions.context, app.packageName)
                             actions.onPopupAppChange(null)
                         },
+                        onUninstallClick = { actions.onPopupAppChange(null) },
                         onHide = {}, // 隐藏分组内：右滑=取消隐藏
                         showActionPeek = actions.peekPkgs.contains(app.packageName),
                         onUnhide = onUnhideApp,

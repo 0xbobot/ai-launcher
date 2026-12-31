@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -109,6 +110,10 @@ internal fun AppRow(
     // （系统应用信息页），不触发行点按；收起时 ⓘ 消失。
     showInfoIcon: Boolean = false,
     onInfoClick: (() -> Unit)? = null,
+    // Bob 2027-01-01 长按卡 v2：展开态行尾垃圾桶（信息图标左），
+    // 与 Dock 头行同形同防误触（40dp 独立触控＋8dp 死区）；
+    // 点按走系统卸载确认，回调只负责收起展开卡。
+    onUninstallClick: (() -> Unit)? = null,
     // 未读预览行（Bob 2026-11-08）：应用名下弱化小字单行预览（最新通知正文
     // 或未读短信片段，调用方算好再传）；null 时只留应用名，字母组行不受影响。
     preview: String? = null,
@@ -498,23 +503,24 @@ internal fun AppRow(
                         }
                     }
                 }
-                // v0.68.180：展开态行尾 ⓘ（Dock 标题行同款位置与图标）。
-                // IconButton 自带 48dp 触控框；内层 clickable 消费点按，不触发行点按。
+                // 展开态行尾垃圾桶＋ⓘ（Dock 头行同款）：各 40dp
+                // 独立触控框、中间 8dp 死区防误触，不用 IconButton
+                // 默认 48dp 最小触控（会与邻居重叠）。
                 if (showInfoIcon && onInfoClick != null) {
-                    IconButton(
-                        onClick = onInfoClick,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            // 体检批D ⑨：装饰（展开态的菜单语境已表达入口）标装饰语义
-                            contentDescription = null,
-                            tint = AILauncherColors.current.Hint,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .semantics { invisibleToUser() }
-                        )
-                    }
+                    HeaderIconAction(
+                        icon = Icons.Outlined.Delete,
+                        description = "卸载${app.label}",
+                        onClick = {
+                            uninstallApp(context, app)
+                            onUninstallClick?.invoke()
+                        }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    HeaderIconAction(
+                        icon = Icons.Outlined.Info,
+                        description = "应用信息",
+                        onClick = onInfoClick
+                    )
                 }
                 // Bob 2026-11-03：行尾轻量箭头已删（无独立点击动作，纯装饰；
                 // 删 UI 本身，不只删回调）。展开行只留 ⓘ（413 行为不变）。

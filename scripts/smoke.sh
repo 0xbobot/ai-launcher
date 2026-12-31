@@ -2973,14 +2973,14 @@ if [ -n "$UX_ITEM_C" ]; then
   ux_record ux-anim-longpress-menu ux_trig_longpress
   sleep 1
   ux_dump ux_longpress
-  if ! grep -q 'text="卸载"' "$OUT/ux_longpress.xml" 2> /dev/null; then
+  if ! grep -q 'content-desc="卸载' "$OUT/ux_longpress.xml" 2> /dev/null; then
     # 横屏首个图标长按偶尔没弹出（r5 实证）：换末个图标加长按压重试
     log "ux longpress: menu not open, retrying longer press on last item"
     UX_ITEM_C2=$(ux_center ux_home1 rid dock_item last || true)
     [ -n "$UX_ITEM_C2" ] && adb shell input swipe $UX_ITEM_C2 $UX_ITEM_C2 1500 || true
     sleep 1
   fi
-  ux_assert_shot "longpress-menu" ux_longpress 'text="卸载"' "longpress-menu"
+  ux_assert_shot "longpress-menu" ux_longpress 'content-desc="卸载' "longpress-menu"
   adb shell input keyevent KEYCODE_BACK || true
   sleep 1
 else

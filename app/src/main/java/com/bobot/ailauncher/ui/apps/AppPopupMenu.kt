@@ -14,18 +14,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
@@ -80,15 +77,16 @@ fun AppPopupMenu(
         if (expanded) loadAppShortcuts(context, app.packageName) else emptyList()
     }
 
+    val cardWidth = dockLongPressCardWidthDp(
+        shortcuts.map { it.shortLabel?.toString().orEmpty() }
+    )
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        // 最小宽 216（627 曾抬到 256，Bob 真机嫌太宽不精致）：
-        // 底部左项标签恒定「AI 应用」四字，每半内容在字体放大
-        // 1.3 时图标 22 + 间距 8 + 文字约 59 + 两侧内边距 16
-        // ≈ 105，半宽 108 刚好装下不截断；标题行/快捷方式行
-        // 更宽时由它们定宽，底部行不再撑宽菜单。
-        modifier = modifier.widthIn(min = 216.dp, max = 300.dp),
+        // Bob 2027-01-01 长按卡 v2：Dock 卡收窄——无快捷 184dp
+        // 只露 4 个分类签、第 5 个露半个示意左滑；快捷文字长
+        // 时随之撑宽（上限 280）顺势多露分类，其余左滑。
+        modifier = modifier.width(cardWidth.dp),
         shape = RoundedCornerShape(20.dp),
         containerColor = AILauncherColors.current.Card,
         tonalElevation = 0.dp,
@@ -97,7 +95,7 @@ fun AppPopupMenu(
         // 头：应用图标 + 名称 + 应用信息图标（v0.39.1：应用信息收到标题行，用图标表示）
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
         ) {
             AppIconImage(
                 drawable = app.icon,
@@ -108,7 +106,7 @@ fun AppPopupMenu(
                     .clip(RoundedCornerShape(12.dp))
                     .semantics { invisibleToUser() }
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = app.label.toString(),
                 fontSize = AILauncherType.Callout.fontSize,
@@ -118,25 +116,27 @@ fun AppPopupMenu(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(
+            // Bob 2027-01-01 选 A：卸载收进头行垃圾桶，删底部
+            // 卸载行。防误触：两图标各 40dp 独立触控框（不用
+            // IconButton——它默认最小 48dp 触控会与邻居重叠），
+            // 中间 8dp 死区不响应；垃圾桶淡色不抢眼，误点还有
+            // 系统卸载确认页兜底。
+            HeaderIconAction(
+                icon = Icons.Outlined.Delete,
+                description = "卸载${app.label}",
+                onClick = {
+                    uninstallApp(context, app)
+                    onDismiss()
+                }
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            HeaderIconAction(
+                icon = Icons.Outlined.Info,
+                description = "应用信息",
                 onClick = {
                     openAppDetailsPage(context, app.packageName)
                     onDismiss()
-                },
-                modifier = Modifier.size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = "应用信息",
-                    tint = AILauncherColors.current.Hint,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-        if (shortcuts.isNotEmpty()) {
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = AILauncherColors.current.Divider
+                }
             )
         }
         // 系统快捷方式（有才显示）
@@ -173,24 +173,16 @@ fun AppPopupMenu(
                 contentPadding = MenuDefaults.DropdownMenuItemContentPadding
             )
         }
-        // 底部一行（Bob 2026-12-16 提议）：「AI 应用」标记与
-        // 「卸载」并排，左灯泡、右红色卸载，中间细分隔线，
-        // 两半等宽可点；与应用中心内联菜单共用同一组件。
-        VerbAssignRow(app = app)
-        // 无快捷方式时不留分隔线，卡片只剩头+签+小卸载，不占大卡
         if (shortcuts.isNotEmpty()) {
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 color = AILauncherColors.current.Divider
             )
         }
-        AppMenuBottomActions(
-            app = app,
-            onDismiss = onDismiss,
-            // DropdownMenu 内容按固有宽测量，给定宽 216 保证两半
-            // 等宽各 108，不被 weight 撑到菜单上限 300。
-            modifier = Modifier.width(216.dp)
-        )
+        // 分类签排收尾（卸载已收进头行垃圾桶，无底部卸载行）。
+        // 横向内边距 12：184 卡内露 4 签整＋第 5 签约 8dp。
+        VerbAssignRow(app = app, horizontalPaddingDp = 12)
+        Spacer(modifier = Modifier.height(6.dp))
     }
 }
 
@@ -252,20 +244,16 @@ fun AppShortcutInline(
                 )
             }
         }
-        // 底部一行（Bob 2026-12-16 提议）：与程序坞长按菜单共用
-        // 同一组件——「AI 应用」标记与「卸载」并排两半等宽。
-        VerbAssignRow(app = app)
         if (shortcuts.isNotEmpty()) {
             androidx.compose.material3.HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 24.dp),
                 color = AILauncherColors.current.Divider
             )
         }
-        AppMenuBottomActions(
-            app = app,
-            onDismiss = onDismiss
-        )
-        Spacer(modifier = Modifier.height(4.dp))
+        // 应用中心同宽不收窄，签排一排全露；卸载在行头垃圾桶
+        // （AppRow 展开态，与 Dock 头行同形），无底部卸载行。
+        VerbAssignRow(app = app, horizontalPaddingDp = 24)
+        Spacer(modifier = Modifier.height(6.dp))
     }
 }
 
@@ -295,7 +283,7 @@ internal fun verbAssignOrder(inAi: Boolean, current: AppVerb?): List<VerbAssignI
 }
 
 @Composable
-internal fun VerbAssignRow(app: AppInfo) {
+internal fun VerbAssignRow(app: AppInfo, horizontalPaddingDp: Int = 16) {
     val context = LocalContext.current
     val tick by VerbCategories.tick.collectAsState()
     val current = remember(app.packageName, tick) {
@@ -306,7 +294,7 @@ internal fun VerbAssignRow(app: AppInfo) {
     val order = remember(app.packageName) { verbAssignOrder(inAi, current) }
     Row(
         modifier = Modifier
-            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp)
+            .padding(start = horizontalPaddingDp.dp, end = horizontalPaddingDp.dp, top = 6.dp, bottom = 2.dp)
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -380,59 +368,48 @@ private fun AssignChip(
 }
 
 /**
- * 菜单底部一行（Bob 2026-12-16 提议）：左「AI 应用」标记、
- * 右「卸载」，中间细分隔线，两半等宽、触控高 52dp。左项
- * 标签恒定不随状态变字，标记状态靠灯泡图标表达（已标记
- * 金色点亮、未标记灰色描边，与程序坞 AI 应用页底部点亮的
- * 灯泡同形）；用户文案不提「AI 页」——
- * 用户不需要懂那是什么，标记了左滑程序坞自然能看到。
- * 程序坞长按
- * 菜单与应用中心内联菜单（竖屏/横屏全部入口）共用这一份，
- * 不许一处一行、一处旧两行。行为不变：标记切换走原逻辑+toast，
- * 卸载走系统卸载确认。
+ * Dock 长按卡宽（Bob 2027-01-01）：无快捷 184dp 露 4 签＋半签；
+ * 有快捷从 200 起、最长快捷文字每多一字撑 14dp，上限 280，
+ * 分类顺势多露、其余左滑。
+ */
+internal fun dockLongPressCardWidthDp(shortcutLabels: List<String>): Int {
+    if (shortcutLabels.isEmpty()) return 184
+    val longest = shortcutLabels.maxOf { it.length }
+    return (200 + maxOf(0, longest - 4) * 14).coerceAtMost(280)
+}
+
+/**
+ * 头行小图标动作（垃圾桶/信息共用）：40dp 独立触控框、圆形
+ * 水波纹只在本框内，不用 IconButton 的默认 48dp 最小触控，
+ * 免与相邻图标触控区重叠误触（Bob 2027-01-01 防误触）。
  */
 @Composable
-private fun AppMenuBottomActions(
-    app: AppInfo,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+internal fun HeaderIconAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit
 ) {
-    // AI 标记已并入上方分类签排首位（Bob 2026-12-27），
-    // 底部只剩卸载一行，不再两半。
-    val context = LocalContext.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .clickable {
-                uninstallApp(context, app)
-                onDismiss()
-            }
-            .padding(start = 8.dp, end = 16.dp),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .semantics { contentDescription = description }
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = Icons.Outlined.Delete,
+            imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
+            tint = AILauncherColors.current.Hint,
             modifier = Modifier
-                .size(17.dp)
+                .size(20.dp)
                 .semantics { invisibleToUser() }
-        )
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = "卸载",
-            fontSize = AILauncherType.Footnote.fontSize,
-            color = MaterialTheme.colorScheme.error,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 /** 卸载：走系统卸载确认页（原流程不变），打不开给一句人话。 */
-private fun uninstallApp(context: android.content.Context, app: AppInfo) {
+internal fun uninstallApp(context: android.content.Context, app: AppInfo) {
     try {
         val intent = Intent(
             Intent.ACTION_DELETE,

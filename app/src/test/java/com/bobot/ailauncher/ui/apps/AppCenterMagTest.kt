@@ -613,6 +613,15 @@ class AppCenterMagTest {
     }
 
     @Test
+    fun dockLongPressCardWidth_narrowFourChipsShortcutExpands() {
+        // 无快捷窄卡 184 露 4 签＋半签；快捷文字长撑宽、上限 280
+        assertEquals(184, dockLongPressCardWidthDp(emptyList()))
+        assertEquals(200, dockLongPressCardWidthDp(listOf("扫一扫")))
+        assertEquals(228, dockLongPressCardWidthDp(listOf("发起视频会议", "扫一扫")))
+        assertEquals(280, dockLongPressCardWidthDp(listOf("这是一个特别特别长的快捷方式名字啊")))
+    }
+
+    @Test
     fun keyboardTopBar_marginApproximatesKeyInset() {
         // 输入态 B：内框边距按屏宽比例近似键位内缩，夹 8–24
         assertEquals(10, keyboardTopBarInnerMarginDp(411))

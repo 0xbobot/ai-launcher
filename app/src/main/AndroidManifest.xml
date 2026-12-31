@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- OTA 安装 APK：Android 8+ 安装未知应用 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 长按卡卸载（Bob 2027-01-01）：Android 9+ 缺此声明系统
+         安装器静默关闭卸载确认页（点卸载没反应）；普通权限
+         安装即授不弹框，卸载仍走系统确认、不能静默删。 -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- 通知渠道（API 33+，桌面自身发通知时用） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 低电量守护：前台服务保活 -->
