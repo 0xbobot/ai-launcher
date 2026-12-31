@@ -88,6 +88,52 @@ class RecentAppsTest {
     }
 
     @Test
+    fun replayUsageEventsWithWatermarkKeepsOptimisticSwitch() {
+        val t = RecentAppsTracker(own)
+        // 首次回放：微信→飞书→抖音，当前抖音、左飞书、右微信
+        var wm = replayRecentForegroundEvents(
+            t,
+            listOf(
+                RecentForegroundEvent(wechat, 1000),
+                RecentForegroundEvent(feishu, 2000),
+                RecentForegroundEvent(douyin, 3000),
+            ),
+            watermarkMillis = 0,
+        ) { true }
+        assertEquals(3000L, wm)
+        assertEquals(douyin, t.current)
+        assertEquals(feishu, t.previous)
+        assertEquals(wechat, t.third)
+        // 手势斜滑左切飞书：乐观记账立刻变当前
+        t.onForeground(feishu, trackable = true)
+        assertEquals(feishu, t.current)
+        // UsageEvents 滞后：旧事件重查一遍，水位挡住不冲排位
+        wm = replayRecentForegroundEvents(
+            t,
+            listOf(
+                RecentForegroundEvent(douyin, 3000),
+                RecentForegroundEvent(feishu, 3500),
+            ),
+            watermarkMillis = wm,
+        ) { true }
+        assertEquals(3500L, wm)
+        assertEquals(feishu, t.current)
+        assertEquals(douyin, t.previous)
+        // 用户手动切回微信：新事件把微信顶到队头
+        wm = replayRecentForegroundEvents(
+            t, listOf(RecentForegroundEvent(wechat, 4000)), watermarkMillis = wm
+        ) { true }
+        assertEquals(wechat, t.current)
+        assertEquals(feishu, t.previous)
+        // 不可记账包（自己/系统界面）不进账，但水位照常推进
+        wm = replayRecentForegroundEvents(
+            t, listOf(RecentForegroundEvent(own, 5000)), watermarkMillis = wm
+        ) { it != own }
+        assertEquals(5000L, wm)
+        assertEquals(wechat, t.current)
+    }
+
+    @Test
     fun gestureBandStaysWhenEnabledAndGranted() {
         // 触发带隐形常驻（v3）：开关开+已授权就在，前台是谁不参与判断
         assertTrue(recentsFloatShouldShow(enabled = true, canDrawOverlays = true))

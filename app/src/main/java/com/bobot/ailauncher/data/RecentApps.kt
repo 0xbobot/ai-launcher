@@ -5,7 +5,9 @@ package com.bobot.ailauncher.data
  * 替代入口。v2 常驻三段横线影响应用操作，v3 平时什么都没有，只在屏幕
  * 最底边中间留一条隐形触发带：底部上滑拉起三应用面板（当前居中、左右
  * 各一个待命），左右滑选松手切换，斜滑直切，停住松手展开点选，
- * 正上快甩回桌面。纯逻辑，无 Android 依赖，可单测。
+ * 正上快甩回桌面。顺序靠使用情况访问的 UsageEvents 前台事件回放记账
+ * （Bob 2026-12-31：不做全部最近任务，无障碍随之去掉，只留悬浮窗+
+ * 使用情况访问两项授权）。纯逻辑，无 Android 依赖，可单测。
  *
  * 账本记最近一列前台应用（MRU 去重，新到旧）。只记「能切过去的应用」：
  * 自己（AI 桌面）、系统界面、输入法不进账——它们不是用户要切的任务，
@@ -23,10 +25,10 @@ class RecentAppsTracker(private val ownPackage: String) {
     /** 当前前台应用（已过滤）；还没记到时为 null */
     val current: String? get() = mru.getOrNull(0)
 
-    /** 上一个应用，横线左段、左甩切的目标；没有时为 null */
+    /** 上一个应用，面板左侧、斜滑左切的目标；没有时为 null */
     val previous: String? get() = mru.getOrNull(1)
 
-    /** 上上个应用，横线右段、右甩切的目标；没有时为 null */
+    /** 上上个应用，面板右侧、斜滑右切的目标；没有时为 null */
     val third: String? get() = mru.getOrNull(2)
 
     /** 最近一次前台包名（含自己、未过滤），只供浮窗显隐判断 */
@@ -132,3 +134,29 @@ fun classifyRecentsGesture(
  */
 fun recentsFloatShouldShow(enabled: Boolean, canDrawOverlays: Boolean): Boolean =
     enabled && canDrawOverlays
+
+/** 一条前台事件（使用情况访问 UsageEvents 的 MOVE_TO_FOREGROUND）：包名 + 时间戳。 */
+data class RecentForegroundEvent(val packageName: String, val timeMillis: Long)
+
+/**
+ * 把 UsageEvents 前台事件按时间顺序回放进账本，只回放水位之后的新事件，
+ * 返回新水位。为什么要水位：手势切换时我们先乐观记账（目标立刻变当前），
+ * UsageEvents 上报滞后几百毫秒，若每次全量回放旧事件会把乐观排位冲掉；
+ * 只回放新事件则滞后事件到达时目标已在队头、无副作用，用户手动切走
+ * 的新事件照常把新应用顶到队头。
+ * [trackable] 判定包名能不能进账（自己/系统界面/输入法/无启动入口不进）。
+ */
+fun replayRecentForegroundEvents(
+    tracker: RecentAppsTracker,
+    events: List<RecentForegroundEvent>,
+    watermarkMillis: Long,
+    trackable: (String) -> Boolean,
+): Long {
+    var watermark = watermarkMillis
+    for (event in events.sortedBy { it.timeMillis }) {
+        if (event.timeMillis <= watermarkMillis) continue
+        tracker.onForeground(event.packageName, trackable(event.packageName))
+        if (event.timeMillis > watermark) watermark = event.timeMillis
+    }
+    return watermark
+}

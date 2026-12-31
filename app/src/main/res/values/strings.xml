@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shortcut_check_update_short">检查更新</string>
-    <string name="accessibility_service_desc">多任务手势：底部上滑切换应用、打开最近任务。只看当前在哪个应用，不读屏幕内容</string>
 </resources>

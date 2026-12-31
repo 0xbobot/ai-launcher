@@ -65,14 +65,14 @@ fun openNotificationSettings(context: Context) {
     )
 }
 
-/** 多任务浮窗：悬浮窗（显示在其他应用上层）是否已授权 */
+/** 多任务手势：悬浮窗（显示在其他应用上层）是否已授权 */
 fun isOverlayGranted(context: Context): Boolean = Settings.canDrawOverlays(context)
 
-/** 多任务浮窗：无障碍服务是否已开启 */
-fun isAccessibilityGranted(context: Context): Boolean =
-    com.bobot.ailauncher.service.PanelAccessibilityService.isEnabled(context)
+/** 多任务手势：使用情况访问是否已授权（记应用切换顺序） */
+fun isUsageAccessGranted(context: Context): Boolean =
+    com.bobot.ailauncher.data.hasUsageStatsPermission(context)
 
-/** 跳系统设置：允许显示在其他应用上层（多任务浮窗第一项授权） */
+/** 跳系统设置：允许显示在其他应用上层（多任务手势第一项授权） */
 fun openOverlaySettings(context: Context) {
     context.startActivity(
         Intent(
@@ -82,10 +82,10 @@ fun openOverlaySettings(context: Context) {
     )
 }
 
-/** 跳系统设置：无障碍（多任务浮窗第二项授权，在列表里打开 AI 桌面） */
-fun openAccessibilitySettings(context: Context) {
+/** 跳系统设置：使用情况访问（多任务手势第二项授权，在列表里打开 AI 桌面） */
+fun openUsageAccessSettings(context: Context) {
     context.startActivity(
-        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
 }

@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
@@ -20,6 +22,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -29,10 +32,15 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.bobot.ailauncher.R
 import com.bobot.ailauncher.data.RECENTS_GESTURE_TRIGGER_UP_DP
+import com.bobot.ailauncher.data.RecentAppsTracker
+import com.bobot.ailauncher.data.RecentForegroundEvent
 import com.bobot.ailauncher.data.RecentsFloatGesture
 import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.data.classifyRecentsGesture
+import com.bobot.ailauncher.data.hasUsageStatsPermission
+import com.bobot.ailauncher.data.isTrackablePackage
 import com.bobot.ailauncher.data.recentsFloatShouldShow
+import com.bobot.ailauncher.data.replayRecentForegroundEvents
 
 /**
  * 多任务手势 v3（Bob 2026-12-31）：v2 常驻三段横线影响应用操作，改成
@@ -42,15 +50,17 @@ import com.bobot.ailauncher.data.recentsFloatShouldShow
  * - 底部中间上滑：三应用面板跟手指升起（当前居中、左=上一个、右=上上个），
  *   继续左右滑高亮逐格走，松手切高亮那个；滑回底部松手取消
  * - 斜滑直切：上滑偏左/偏右松手直接切那侧，面板只一闪而过
- * - 停住松手：面板停在底部展开最近一排（最多 6 个 + 全部最近任务）点选，
+ * - 停住松手：面板停在底部展开最近一排（最多 6 个）点选，
  *   约 3 秒超时或切换完成自动收起，收起后无任何常驻元素
  * - 正上快甩：回桌面（和系统上滑回家同结果）；触发带只占底边中间一段，
  *   左右两侧底边上滑仍是系统回家，不碰
  *
- * 开关在设置「桌面」区（多任务手势），要悬浮窗+无障碍两项授权，
- * 设置页展开两项状态并自动依次引导。前台服务保活（specialUse，
- * 与低电量悬浮窗同款）；没授权 startIfEnabled 直接不启动。
- * 窗口事件只当心跳自检：触发带被系统摘掉/服务被杀后自动补回来。
+ * 开关在设置「桌面」区（多任务手势），要悬浮窗+使用情况访问两项授权，
+ * 设置页展开两项状态并自动依次引导。应用顺序靠使用情况访问的
+ * UsageEvents 前台事件回放记账，不再用无障碍（Bob 2026-12-31：
+ * 不做全部最近任务，无障碍的两个用途都没了）。前台服务保活
+ * （specialUse，与低电量悬浮窗同款）；没授权 startIfEnabled 直接不启动，
+ * 看门狗自检触发带被系统摘掉时补回来。
  */
 class RecentsFloatService : Service() {
 
@@ -59,19 +69,30 @@ class RecentsFloatService : Service() {
         private const val BAND_WIDTH_DP = 190f
         private const val BAND_HEIGHT_DP = 14f
         private const val PANEL_WIDTH_DP = 360f
-        private const val PANEL_HEIGHT_DP = 180f
+        private const val PANEL_HEIGHT_DP = 140f
         private const val PANEL_MAX_APPS = 6
         private const val PANEL_TIMEOUT_MS = 3000L
         private const val WATCHDOG_MS = 5000L
         // 面板升起后离底边的距离（跟手指升起时以此为满格）
         private const val PANEL_BOTTOM_MARGIN_DP = 28f
 
+        // 首次记账回看窗：进程重启后靠它把最近顺序补回来
+        private const val TRACKER_LOOKBACK_MS = 12 * 60 * 60 * 1000L
+
         private var instance: RecentsFloatService? = null
 
-        /** 开关开着且悬浮窗已授权时启动（幂等，重复启动只自检触发带）。 */
+        // 最近应用账本（进程内单例，服务重启不丢排位）+ 事件回放水位
+        private var tracker: RecentAppsTracker? = null
+        private var trackerWatermarkMillis = 0L
+
+        private fun trackerFor(ownPackage: String): RecentAppsTracker =
+            tracker ?: RecentAppsTracker(ownPackage).also { tracker = it }
+
+        /** 开关开着且两项授权齐时启动（幂等，重复启动只自检触发带）。 */
         fun startIfEnabled(context: Context) {
             if (!UiPrefs.isRecentsFloatEnabled(context)) return
             if (!Settings.canDrawOverlays(context)) return
+            if (!hasUsageStatsPermission(context)) return
             try {
                 ContextCompat.startForegroundService(
                     context, Intent(context, RecentsFloatService::class.java)
@@ -87,19 +108,6 @@ class RecentsFloatService : Service() {
             }
         }
 
-        /**
-         * 无障碍窗口监听报前台变化：只当心跳——触发带隐形常驻，
-         * 借机自检窗口还在；服务不在了就按开关拉回来。
-         */
-        fun onForegroundChanged(context: Context) {
-            val svc = instance
-            if (svc == null) {
-                // 服务被厂商杀掉但进程/无障碍还在：借窗口事件按开关拉回来
-                startIfEnabled(context)
-                return
-            }
-            svc.ensureBand()
-        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -107,7 +115,6 @@ class RecentsFloatService : Service() {
     private var rootView: FrameLayout? = null
     private var panelView: LinearLayout? = null
     private var panelRow: LinearLayout? = null
-    private var allRecentsButton: TextView? = null
     private var params: WindowManager.LayoutParams? = null
     private var panelOpen = false
     private var selectMode = false
@@ -136,7 +143,9 @@ class RecentsFloatService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!UiPrefs.isRecentsFloatEnabled(this) || !Settings.canDrawOverlays(this)) {
+        if (!UiPrefs.isRecentsFloatEnabled(this) || !Settings.canDrawOverlays(this) ||
+            !hasUsageStatsPermission(this)
+        ) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -163,7 +172,8 @@ class RecentsFloatService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         // 任务被划掉时厂商可能连带停服务：开关还开着就把自己拉回来
         if (recentsFloatShouldShow(
-                UiPrefs.isRecentsFloatEnabled(this), Settings.canDrawOverlays(this)
+                UiPrefs.isRecentsFloatEnabled(this),
+                Settings.canDrawOverlays(this) && hasUsageStatsPermission(this)
             )
         ) {
             startIfEnabled(this)
@@ -193,7 +203,8 @@ class RecentsFloatService : Service() {
      */
     private fun ensureBand() {
         if (!recentsFloatShouldShow(
-                UiPrefs.isRecentsFloatEnabled(this), Settings.canDrawOverlays(this)
+                UiPrefs.isRecentsFloatEnabled(this),
+                Settings.canDrawOverlays(this) && hasUsageStatsPermission(this)
             )
         ) {
             stopSelf()
@@ -263,7 +274,7 @@ class RecentsFloatService : Service() {
     private fun buildView(): FrameLayout {
         val root = FrameLayout(this)
 
-        // 上滑升起的面板（平时藏着）：一排应用 + 停住点选时的「全部最近任务」
+        // 上滑升起的面板（平时藏着）：一排应用，当前居中、左右待命
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -284,38 +295,9 @@ class RecentsFloatService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val allButton = TextView(this).apply {
-            text = "全部最近任务"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setTextColor(0xFF6B655E.toInt())
-            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(999f).toFloat()
-                setColor(0xFFF3E3BC.toInt())
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8f) }
-            visibility = View.GONE
-            isClickable = true
-            setOnClickListener {
-                handler.removeCallbacks(collapseRunnable)
-                collapsePanel()
-                if (!PanelAccessibilityService.openRecents()) {
-                    Toast.makeText(
-                        this@RecentsFloatService, "无障碍还没开，去设置里打开我",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
         panel.addView(row)
-        panel.addView(allButton)
         panelView = panel
         panelRow = row
-        allRecentsButton = allButton
         root.addView(panel)
 
         attachTouch(root)
@@ -335,6 +317,7 @@ class RecentsFloatService : Service() {
                     downX = event.rawX
                     downY = event.rawY
                     risen = false
+                    refreshTracker()
                     handler.removeCallbacks(collapseRunnable)
                     velocityTracker?.recycle()
                     velocityTracker = VelocityTracker.obtain()
@@ -378,14 +361,14 @@ class RecentsFloatService : Service() {
                         RecentsFloatGesture.SWITCH_LEFT -> {
                             collapsePanel()
                             switchTo(
-                                PanelAccessibilityService.trackerFor(packageName).previous,
+                                trackerFor(packageName).previous,
                                 "左边还没有应用"
                             )
                         }
                         RecentsFloatGesture.SWITCH_RIGHT -> {
                             collapsePanel()
                             switchTo(
-                                PanelAccessibilityService.trackerFor(packageName).third,
+                                trackerFor(packageName).third,
                                 "右边还没有应用"
                             )
                         }
@@ -396,7 +379,7 @@ class RecentsFloatService : Service() {
                         RecentsFloatGesture.EXPAND -> {
                             val target = panelApps.getOrNull(highlightIndex)
                             val current =
-                                PanelAccessibilityService.trackerFor(packageName).current
+                                trackerFor(packageName).current
                             if (target != null && target != current) {
                                 // 左右滑选后松手：切高亮那个
                                 collapsePanel()
@@ -421,11 +404,11 @@ class RecentsFloatService : Service() {
 
     /**
      * 展开面板。手势中（select=false）只露三应用：左·当前·右；
-     * 停住点选（select=true）展开最近一排最多 6 个 + 全部最近任务。
+     * 停住点选（select=true）展开最近一排最多 6 个。
      * 排位和 v2 三段左右关系一致，切后重排三应用一滑互达。
      */
     private fun openPanel(select: Boolean) {
-        val tracker = PanelAccessibilityService.trackerFor(packageName)
+        val tracker = trackerFor(packageName)
         val recent = tracker.recentApps
         if (recent.isEmpty()) return
         val ordered = mutableListOf<String>()
@@ -444,7 +427,6 @@ class RecentsFloatService : Service() {
         panelApps.forEachIndexed { index, pkg ->
             row.addView(buildPanelItem(pkg, isCurrent = pkg == tracker.current, index))
         }
-        allRecentsButton?.visibility = if (select) View.VISIBLE else View.GONE
         panel.visibility = View.VISIBLE
         panelOpen = true
         selectMode = select
@@ -501,7 +483,7 @@ class RecentsFloatService : Service() {
     /** 上滑后左右滑选：高亮随手指逐格走（以当前为起点），过格轻震。 */
     private fun updateHighlight(view: View, dxDp: Float) {
         if (panelApps.isEmpty()) return
-        val tracker = PanelAccessibilityService.trackerFor(packageName)
+        val tracker = trackerFor(packageName)
         val currentIndex = panelApps.indexOf(tracker.current).coerceAtLeast(0)
         val offset = kotlin.math.round(dxDp / 54f).toInt()
         val target = (currentIndex + offset).coerceIn(0, panelApps.lastIndex)
@@ -570,8 +552,53 @@ class RecentsFloatService : Service() {
         )
         try {
             startActivity(intent)
+            // 乐观记账：目标立刻变当前，UsageEvents 滞后事件靠水位挡住不冲排位
+            trackerFor(packageName).onForeground(pkg, trackable = true)
         } catch (_: Exception) {
             Toast.makeText(this, "这个应用打不开了", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * 从使用情况访问回放前台事件刷新账本：只查水位之后的新事件
+     * （首次回看 12 小时补排位）。没授权/查不到就保持旧账本。
+     */
+    private fun refreshTracker() {
+        try {
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val now = System.currentTimeMillis()
+            val start = if (trackerWatermarkMillis == 0L) {
+                now - TRACKER_LOOKBACK_MS
+            } else {
+                trackerWatermarkMillis
+            }
+            val usageEvents = usm.queryEvents(start, now) ?: return
+            val events = mutableListOf<RecentForegroundEvent>()
+            val e = UsageEvents.Event()
+            while (usageEvents.hasNextEvent()) {
+                usageEvents.getNextEvent(e)
+                if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    events.add(RecentForegroundEvent(e.packageName, e.timeStamp))
+                }
+            }
+            val imePackages = try {
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE)
+                    as InputMethodManager
+                imm.enabledInputMethodList.map { it.packageName }.toSet()
+            } catch (_: Exception) {
+                emptySet()
+            }
+            trackerWatermarkMillis = replayRecentForegroundEvents(
+                trackerFor(packageName), events, trackerWatermarkMillis
+            ) { pkg ->
+                isTrackablePackage(
+                    pkg = pkg,
+                    ownPackage = packageName,
+                    imePackages = imePackages,
+                    hasLaunchIntent = packageManager.getLaunchIntentForPackage(pkg) != null,
+                )
+            }
+        } catch (_: Exception) {
         }
     }
 

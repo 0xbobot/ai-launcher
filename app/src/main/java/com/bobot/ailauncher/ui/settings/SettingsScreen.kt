@@ -445,13 +445,13 @@ private fun DesktopGroupCard(modifier: Modifier = Modifier) {
 }
 
 /**
- * 多任务手势授权引导的下一步（纯逻辑，单测锁死）：先悬浮窗、再无障碍，
+ * 多任务手势授权引导的下一步（纯逻辑，单测锁死）：先悬浮窗、再使用情况访问，
  * 两项齐了返回 null（可以启动）。顺序与开关行下展开的两行一致。
  */
-internal fun recentsFloatNextStep(overlayGranted: Boolean, accessibilityGranted: Boolean): Int? =
+internal fun recentsFloatNextStep(overlayGranted: Boolean, usageGranted: Boolean): Int? =
     when {
         !overlayGranted -> 1
-        !accessibilityGranted -> 2
+        !usageGranted -> 2
         else -> null
     }
 
@@ -459,12 +459,12 @@ internal fun recentsFloatNextStep(overlayGranted: Boolean, accessibilityGranted:
 internal fun recentsFloatSwitchOn(
     enabled: Boolean,
     overlayGranted: Boolean,
-    accessibilityGranted: Boolean
-): Boolean = enabled && overlayGranted && accessibilityGranted
+    usageGranted: Boolean
+): Boolean = enabled && overlayGranted && usageGranted
 
 /**
  * 多任务手势行（Bob 2026-12-31 v3）：开关默认关，要两项授权——
- * 悬浮窗（显示在其他应用上层）+ 无障碍（唤起最近任务、记前台应用）。
+ * 悬浮窗（显示在其他应用上层）+ 使用情况访问（记应用切换顺序）。
  * 平时屏幕上什么都没有，底部中间上滑才拉起三应用面板，不挡应用操作。
  * 打开开关后行下展开两项状态（已打开打勾、没开的点「去打开」），并自动
  * 依次引导：跳第一项系统设置，回来已开就自动跳第二项，两项齐了立刻启动，
@@ -479,13 +479,13 @@ private fun RecentsFloatRow() {
         mutableStateOf(com.bobot.ailauncher.data.UiPrefs.isRecentsFloatEnabled(context))
     }
     val overlayGranted = rememberPermissionState { isOverlayGranted(context) }
-    val accessibilityGranted = rememberPermissionState { isAccessibilityGranted(context) }
-    // 正在等哪一步从系统设置回来（1 悬浮窗 / 2 无障碍，null 没在引导中）
+    val usageGranted = rememberPermissionState { isUsageAccessGranted(context) }
+    // 正在等哪一步从系统设置回来（1 悬浮窗 / 2 使用情况访问，null 没在引导中）
     var awaitingStep by remember { mutableStateOf<Int?>(null) }
 
     fun guideTo(step: Int) {
         awaitingStep = step
-        if (step == 1) openOverlaySettings(context) else openAccessibilitySettings(context)
+        if (step == 1) openOverlaySettings(context) else openUsageAccessSettings(context)
     }
 
     // 从系统设置回来：等的那步开成了就自动进下一步/启动（下面 LaunchedEffect），
@@ -498,7 +498,7 @@ private fun RecentsFloatRow() {
                 val step = awaitingStepState.value
                 if (step != null) {
                     val granted = if (step == 1) isOverlayGranted(context)
-                    else isAccessibilityGranted(context)
+                    else isUsageAccessGranted(context)
                     if (!granted) awaitingStep = null
                 }
             }
@@ -507,9 +507,9 @@ private fun RecentsFloatRow() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    LaunchedEffect(enabled, overlayGranted.value, accessibilityGranted.value, awaitingStep) {
+    LaunchedEffect(enabled, overlayGranted.value, usageGranted.value, awaitingStep) {
         if (!enabled) return@LaunchedEffect
-        when (val next = recentsFloatNextStep(overlayGranted.value, accessibilityGranted.value)) {
+        when (val next = recentsFloatNextStep(overlayGranted.value, usageGranted.value)) {
             null -> {
                 awaitingStep = null
                 com.bobot.ailauncher.service.RecentsFloatService.startIfEnabled(context)
@@ -519,7 +519,7 @@ private fun RecentsFloatRow() {
         }
     }
 
-    val switchOn = recentsFloatSwitchOn(enabled, overlayGranted.value, accessibilityGranted.value)
+    val switchOn = recentsFloatSwitchOn(enabled, overlayGranted.value, usageGranted.value)
     val hint = when {
         switchOn -> "从屏幕底部中间上滑，左右选应用松手切换；正上快甩回桌面"
         enabled -> "两项都打开后手势才会生效"
@@ -563,7 +563,7 @@ private fun RecentsFloatRow() {
                         com.bobot.ailauncher.data.UiPrefs
                             .setRecentsFloatEnabled(context, true)
                         val next = recentsFloatNextStep(
-                            overlayGranted.value, accessibilityGranted.value
+                            overlayGranted.value, usageGranted.value
                         )
                         if (next == null) {
                             com.bobot.ailauncher.service.RecentsFloatService
@@ -592,8 +592,8 @@ private fun RecentsFloatRow() {
                 )
                 RecentsFloatPermissionRow(
                     step = 2,
-                    label = "无障碍里打开 AI 桌面",
-                    granted = accessibilityGranted.value,
+                    label = "使用情况访问里打开 AI 桌面",
+                    granted = usageGranted.value,
                     onOpen = {
                         view.tickHaptic()
                         guideTo(2)
