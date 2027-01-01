@@ -33,10 +33,11 @@ AGP 8.5.2，minSdk 29 / targetSdk 34，Gradle Kotlin DSL。
 
 ## 冷启动流程（第一印象）
 
-首次打开走引导（`ui/onboarding/OnboardingScreen.kt`），每步都可跳过：
-欢迎 → 设为默认桌面（`Settings.ACTION_HOME_SETTINGS`，实时检测）→
-通知读取授权（「正在进行时」的数据来源）→ 写
-`SharedPreferences("ai_launcher").onboarded=true` 进入主界面。
+没有独立引导页：首次打开直接进主界面，引导走智能卡片槽位——
+按权限分的引导卡一次一张轮换推（消息、通知、日历、电话拨号器，
+`data/GuideCards.kt`，有真事项时真卡片顶掉引导卡）；还不是默认
+桌面时另有一张「设为默认桌面」卡，问一次、答完即关
+（`data/SmartCard.kt`）。
 
 ## 能力注册表（Capability Registry）
 
@@ -106,8 +107,10 @@ GitHub Actions 模拟器）与五配置回归矩阵（`smoke-matrix.yml`，发�
 
 从 GitHub Releases 下载 APK 侧载安装。主要权限（`AndroidManifest.xml`）：
 INTERNET、QUERY_ALL_PACKAGES、PACKAGE_USAGE_STATS、READ_CALENDAR、
-POST_NOTIFICATIONS、SYSTEM_ALERT_WINDOW、USE_FULL_SCREEN_INTENT、
-FOREGROUND_SERVICE、REQUEST_INSTALL_PACKAGES、VIBRATE。
+WRITE_CALENDAR、READ_SMS、POST_NOTIFICATIONS、SYSTEM_ALERT_WINDOW、
+USE_FULL_SCREEN_INTENT、FOREGROUND_SERVICE、
+FOREGROUND_SERVICE_SPECIAL_USE、REQUEST_INSTALL_PACKAGES、
+REQUEST_DELETE_PACKAGES、VIBRATE。
 因权限面较重，本应用**仅限侧载分发，不上架 Google Play**。
 
 ## Live2D SDK（仅 demo，未进生产）
