@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,7 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +68,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -92,6 +94,7 @@ import com.bobot.ailauncher.ui.theme.AILauncherColors
 import com.bobot.ailauncher.ui.theme.AILauncherType
 import com.bobot.ailauncher.ui.theme.confirmHaptic
 import com.bobot.ailauncher.ui.theme.tickHaptic
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
@@ -228,13 +231,26 @@ internal fun AppCenterLandscape(
         azGroups.mapTo(mutableSetOf()) { it.first },
         hiddenUnlocked,
     )
+    // 修闪＋对齐房子（与竖屏同一套）：跨组交叉淡化；组标中心
+    // 与房子槽中心同线——锚点到顶＋网格整体下移，松手补偿收回。
+    val railCrossfade = rememberRailGroupCrossfade(focusSection, reduceMotion)
     fun groupAlpha(section: RailItem?): () -> Float = {
-        railOtherGroupAlpha(
-            railFocusState.value,
-            isSelected = section != null && focusSection == section,
-            hasSelection = focusSection != null,
+        railCrossfade.alphaFor(
+            section,
+            railOtherGroupAlpha(
+                railFocusState.value,
+                isSelected = section != null && focusSection == section,
+                hasSelection = focusSection != null,
+            ),
         )
     }
+    var outerHeightPx by remember { mutableIntStateOf(0) }
+    val focusLinePx = landscapeFocusLinePx(
+        outerHeightPx, density.density, favApps, letters, hiddenApps, foldApps, unreadApps
+    )
+    val railTranslation = rememberRailFocusTranslation(
+        focused = focusSection != null, houseLinePx = focusLinePx
+    ) { delta -> gridState.scrollBy(delta) }
     LaunchedEffect(gridState.isScrollInProgress) {
         onGridScrollingChange(gridState.isScrollInProgress)
     }
@@ -260,7 +276,6 @@ internal fun AppCenterLandscape(
     val onUnlockHiddenAppsState = rememberUpdatedState(onUnlockHiddenApps)
     val hapticView = LocalView.current
     // 初始从 A 开始（Bob 2026-10-24）：首次进入且非搜索态时定位一次。
-    var initialScrollDone by remember { mutableStateOf(false) }
     // 悬浮搜索直达输入态（Bob 2026-11-24 早：点搜索要直接进入输入态，
     // 不是显示搜索栏）：悬浮搜索钮点按后滚回顶部，再把本请求位置 true，
     // 搜索框（IntentCapsuleField 的 requestFocusOnMount，见下）随之聚焦、
@@ -288,6 +303,7 @@ internal fun AppCenterLandscape(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { outerHeightPx = it.height }
     ) {
 
         // 横屏图标网格（Bob 2026-11-22 定稿，设计稿
@@ -376,43 +392,10 @@ internal fun AppCenterLandscape(
             if (isTopBarCollapsed) fabFocusRequest = false
         }
 
-        // 初始落在网格顶（Bob 2026-10-24 + 字母 B 方案 + 未读组）：
-        // 只在首次进入且非搜索态时定位一次——未读组在则未读首项、否则首个
-        // 有应用的字母组头（A 有应用时就是 A 组头）；收藏组仍在，点 ★ 回去。
-        // 守卫保证不与用户后续滚动打架、不影响搜索态。
-        // 465（Bob 2026-11-08 19:27 横屏没从未读开始）：只有数据就绪
-        // （有未读项或有字母组头、target 非空）时才消耗一次定位；首帧
-        // catalog 为空（AppCatalog.snapshot 初值 null，IO 构建）时
-        // target 为 null，不消耗，等 catalog 到位、gridItems 变化后再定位
-        // ——否则一次定位被空耗，网格停在收藏组（与竖屏
-        // dockInitialScrollDone 同款问题，竖屏已有此守卫、横屏漏了）。
-        LaunchedEffect(gridItems, searchResults) {
-            if (!initialScrollDone && searchResults == null) {
-                val target = anchors.unread
-                    ?: ('A'..'Z').firstNotNullOfOrNull { anchors.letters[it] }
-                if (target != null) {
-                    initialScrollDone = true
-                    gridState.scrollToItem(target)
-                }
-            }
-        }
-
-        // 2026-12-03（主页触发横屏跟手，竖屏 v0.67.13 同款）：主屏 picker
-        // 会话中，homeLetter 一变就按 homeTarget 瞬时落位——手指不松开时
-        // 网格持续跟随；松手后 homeTarget 置 null，effect 不再动作，网格
-        // 停在最后的字母上。初始定位不动：它只在首次进入时消耗一次，
-        // homeTarget effect 在字母变化时重跑、会盖过初始定位（竖屏同款口径）。
-        // anchors 作 key：catalog 迟到时锚点变了再跑一次，不丢首字母落位。
-        LaunchedEffect(homeTarget, homeLetter, anchors) {
-            resolveHomeTargetAnchor(
-                homeTarget, homeLetter, anchors.letters, anchors.fav, anchors.hidden
-            )?.let { anchor ->
-                gridState.scrollToItem(
-                    anchor,
-                    railFocusScrollOffsetPx(gridState.layoutInfo.viewportSize.height)
-                )
-            }
-        }
+        LandscapeInitialAndHomeScroll(
+            gridState, gridItems, anchors, searchResults,
+            homeTarget, homeLetter, focusLinePx, railTranslation
+        )
 
         // 取消搜索后落到网格顶：未读组在则未读首项、否则首个字母组头（同竖屏
         // 437 口径改后；此前横屏取消搜索后停在进入前位置，与竖屏不一致）。
@@ -624,7 +607,10 @@ internal fun AppCenterLandscape(
                             if (filterActive && flatApps == null)
                                 LandscapeSearchGridWidthFraction else 1f
                         )
-                        .padding(start = 24.dp, end = 16.dp),
+                        .padding(start = 24.dp, end = 16.dp)
+                        .graphicsLayer {
+                            translationY = railTranslation.translationPx
+                        },
                     contentPadding = PaddingValues(bottom = bottomContentPaddingDp.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -887,6 +873,10 @@ internal fun AppCenterLandscape(
                     },
                     onUnlockHiddenApps = { onUnlockHiddenAppsState.value() },
                     onHeaderSwipeRight = { onHeaderSwipeRightState.value() },
+                    focusLinePx = focusLinePx,
+                    onFocusLanded = { anchorOffsetPx ->
+                        railTranslation.onLanded(focusLinePx, anchorOffsetPx)
+                    },
                 )
             }  // Rail 隐藏门结束（搜索态 / 键盘弹出 / 主屏 picker 会话）
         }
@@ -896,8 +886,79 @@ internal fun AppCenterLandscape(
 
 
 /**
- * 横屏 rail 段（v3 抽出守函数规模棘轮）：glide 落位（选中组
- * 中上 30%）+ AppRail，参数与竖屏同一份 RailWaveSpec。
+ * 横屏房子定位线下移量（px）：rail 容器＝外框高−底距 72dp，
+ * 占比 0.84，房子恒首槽（凝缩/全字母同口径，槽数按显示模式
+ * 算）；组标行半高约 16dp，组标中心与房子槽中心同线。
+ */
+private fun landscapeFocusLinePx(
+    outerHeightPx: Int,
+    densityValue: Float,
+    favApps: List<AppInfo>,
+    letters: List<Char>,
+    hiddenApps: List<AppInfo>,
+    foldApps: List<AppInfo>,
+    unreadApps: List<AppInfo>,
+): Float {
+    if (outerHeightPx <= 0 || densityValue <= 0f) return 0f
+    val items = buildRailItems(
+        favApps.isNotEmpty(), letters, hiddenApps.isNotEmpty(),
+        hasFold = foldApps.isNotEmpty(), hasUnread = unreadApps.isNotEmpty(),
+    )
+    val containerPx = (outerHeightPx - 72f * densityValue).coerceAtLeast(0f)
+    val mode = railDisplayMode(
+        containerPx * RAIL_FRACTION_LANDSCAPE / densityValue,
+        items.size, RAIL_LABEL_FONT_SCALE,
+    )
+    return railHouseSlotCenterYPx(
+        containerPx, RAIL_FRACTION_LANDSCAPE,
+        railDisplaySlots(items, mode).size, 32f * densityValue,
+    ) - 16f * densityValue
+}
+
+/**
+ * 横屏初始定位＋主屏 picker 落位（抽出守函数规模棘轮）。
+ * 初始只定位一次且数据就绪才消耗（465 口径）；picker 落位
+ * 锚点到顶＋下移对齐房子、尾部夹最高处，与竖屏同一套。
+ */
+@Composable
+private fun LandscapeInitialAndHomeScroll(
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    gridItems: List<LandscapeGridItem>,
+    anchors: LandscapeGridAnchors,
+    searchResults: List<AppInfo>?,
+    homeTarget: UiPrefs.HomeRailTarget?,
+    homeLetter: Char?,
+    focusLinePx: Float,
+    railTranslation: RailFocusTranslationState,
+) {
+    var initialScrollDone by remember { mutableStateOf(false) }
+    LaunchedEffect(gridItems, searchResults) {
+        if (!initialScrollDone && searchResults == null) {
+            val target = anchors.unread
+                ?: ('A'..'Z').firstNotNullOfOrNull { anchors.letters[it] }
+            if (target != null) {
+                initialScrollDone = true
+                gridState.scrollToItem(target)
+            }
+        }
+    }
+    LaunchedEffect(homeTarget, homeLetter, anchors) {
+        resolveHomeTargetAnchor(
+            homeTarget, homeLetter, anchors.letters, anchors.fav, anchors.hidden
+        )?.let { anchor ->
+            gridState.scrollToItem(anchor, 0)
+            railTranslation.onLanded(
+                focusLinePx,
+                gridState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == anchor }?.offset?.y ?: 0,
+            )
+        }
+    }
+}
+
+/**
+ * 横屏 rail 段（v3 抽出守函数规模棘轮）：glide 同帧落位
+ * （锚点到顶＋下移对齐房子）+ AppRail，与竖屏同一份参数。
  */
 @Composable
 private fun LandscapeRailSection(
@@ -914,6 +975,8 @@ private fun LandscapeRailSection(
     onRailFocusChange: (RailItem?) -> Unit,
     onUnlockHiddenApps: () -> Unit,
     onHeaderSwipeRight: () -> Unit,
+    focusLinePx: Float = 0f,
+    onFocusLanded: (Int) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val hapticView = LocalView.current
@@ -923,49 +986,24 @@ private fun LandscapeRailSection(
     var eyePullCommitted by remember { mutableStateOf(false) }
     var eyePullArmed by remember { mutableStateOf(true) }
     var lastEyePull by remember { mutableStateOf(0f) }
-        // 横屏 glide（2026-12-03，问题 1：竖屏 v0.68.93 同款搬过来）——
-        // 旧 scrollToLetter 每换一个字母就新起一个 animateScrollToItem，
-        // 拖动中互相取消/重启，网格到不了目标（Bob 2026-12-03 录像：
-        // 气泡 F→G→H→N 跟手、网格 6 秒一格没动）。只记最新目标，单个
-        // effect 等一帧把同帧多次改向合并成一次瞬时落位，网格位置与
-        // 手指字母严格对应；点按字母同走此路（瞬时落位）。
-        var glideTarget by remember { mutableStateOf<Char?>(null) }
-        var latestGlideLetter by remember { mutableStateOf<Char?>(null) }
-        LaunchedEffect(glideTarget) {
-            val letter = glideTarget ?: return@LaunchedEffect
-            withFrameNanos { }
-            val anchor = anchors.letters[letter] ?: return@LaunchedEffect
-            val offsetPx = railFocusScrollOffsetPx(
-                gridState.layoutInfo.viewportSize.height
-            )
-            if (gridState.firstVisibleItemIndex != anchor ||
-                gridState.firstVisibleItemScrollOffset != offsetPx
-            ) {
-                gridState.scrollToItem(anchor, offsetPx)
+        // 修闪（与竖屏同一套）：旧「记目标＋effect 等一帧＋负
+        // offset」跨组错帧。改同帧直落：字母变化当帧锚点滚到
+        // 网格顶（offset 0 一帧量准），网格下移对齐房子线同帧
+        // 生效，跨组交叉淡化兜底。只认最新字母、瞬时落位不变。
+        val landAtAnchor: (Int) -> Unit = { anchor ->
+            scope.launch(Dispatchers.Main.immediate) {
+                gridState.scrollToItem(anchor, 0)
+                onFocusLanded(
+                    gridState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == anchor }?.offset?.y ?: 0
+                )
             }
         }
         val glideToLetter: (Char) -> Unit = { letter ->
-            latestGlideLetter = letter
-            glideTarget = letter
+            anchors.letters[letter]?.let(landAtAnchor)
         }
         val stopGlide: () -> Unit = {
             onRailFocusChange(null)
-            // 松手收尾——最后一次改向的目标可能还差一帧没落位（effect
-            // 等帧期间松手），按最后记录的字母补一次瞬时落位，已在位
-            // 则无操作；下面的 pull 复位沿 onRelease 旧口径。
-            latestGlideLetter?.let { letter ->
-                val anchor = anchors.letters[letter]
-                if (anchor != null && gridState.firstVisibleItemIndex != anchor) {
-                    scope.launch {
-                        gridState.scrollToItem(
-                            anchor,
-                            railFocusScrollOffsetPx(
-                                gridState.layoutInfo.viewportSize.height
-                            )
-                        )
-                    }
-                }
-            }
             housePull = 0f
             housePullCommitted = false
             eyePull = 0f
@@ -991,71 +1029,21 @@ private fun LandscapeRailSection(
             },
             onActiveItem = { item ->
                 onRailFocusChange(item)
-                // 466（竖屏同款）：非字母项不是 glide——松手时 stopGlide
-                // 不许弹回任何字母。latestGlideLetter 只在字母路径
-                // （glideToLetter）赋值，滑过字母再到 ★/✉ 时清掉两者，
-                // 松手补位便不再触发。
-                if (item !is RailItem.Letter) {
-                    latestGlideLetter = null
-                    glideTarget = null
-                }
+                // 同帧直落：专位与字母同一落位（锚点到顶＋下移
+                // 对齐房子），后发为准，无待落位目标弹回（466）。
                 when (item) {
-                    // 竖屏同口径：点房子本身不跳转，回首页走上拉手势。
                     is RailItem.House -> {}
-                    is RailItem.Star -> {
-                        scope.launch { gridState.scrollToItem(anchors.fav ?: 0) }
-                    }
-                    // 横屏隐藏补齐（竖屏同款）：未解锁时点 👁触发生物
-                    // 识别解锁；解锁后点 👁滚到隐藏列。
+                    is RailItem.Star -> landAtAnchor(anchors.fav ?: 0)
                     is RailItem.Eye -> {
-                        if (!hiddenUnlocked) {
-                            onUnlockHiddenApps()
-                        } else {
-                            anchors.hidden?.let { idx ->
-                                scope.launch {
-                                    gridState.scrollToItem(
-                                        idx,
-                                        railFocusScrollOffsetPx(
-                                            gridState.layoutInfo.viewportSize.height
-                                        )
-                                    )
-                                }
-                            }
-                        }
+                        if (!hiddenUnlocked) onUnlockHiddenApps()
+                        else anchors.hidden?.let(landAtAnchor)
                     }
                     is RailItem.Letter -> {
-                        // 找该字母或之后最近有应用的字母（过滤后一般直
-                        // 中，兜底保留作保险），走 glide（瞬时落位）。
-                        resolveLetterAnchor(item.char, anchors.letters)?.let { c ->
-                            glideToLetter(c)
-                        }
+                        resolveLetterAnchor(item.char, anchors.letters)
+                            ?.let { glideToLetter(it) }
                     }
-                    // 折叠组（419）：收纳盒专位 → 折叠区头所在项
-                    is RailItem.Fold -> {
-                        anchors.fold?.let { idx ->
-                            scope.launch {
-                                gridState.scrollToItem(
-                                    idx,
-                                    railFocusScrollOffsetPx(
-                                        gridState.layoutInfo.viewportSize.height
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    // 未读组：信封专位 → 未读应用所在项（464 起区头已删）
-                    is RailItem.Unread -> {
-                        anchors.unread?.let { idx ->
-                            scope.launch {
-                                gridState.scrollToItem(
-                                    idx,
-                                    railFocusScrollOffsetPx(
-                                        gridState.layoutInfo.viewportSize.height
-                                    )
-                                )
-                            }
-                        }
-                    }
+                    is RailItem.Fold -> anchors.fold?.let(landAtAnchor)
+                    is RailItem.Unread -> anchors.unread?.let(landAtAnchor)
                     else -> {}
                 }
             },

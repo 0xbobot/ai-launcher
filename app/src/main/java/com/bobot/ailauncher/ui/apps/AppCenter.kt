@@ -466,19 +466,11 @@ fun AppCenterContent(
     val foldHeaderIndex = dockSectionSize + unreadSectionSize + azTotalItems
     val hiddenHeaderIndex = foldHeaderIndex + foldSectionSize
 
-    // v0.67.13（Bob）：主屏 picker 连续驱动——手指不松开时持续跟随滚动
+    // v0.67.13（Bob）：主屏 picker 连续驱动——手指不松开时持续跟随滚动。
+    // 落位 effect 已搬入 AppCenterColumnSection（与聚焦下移状态
+    // 同段，锚点到顶＋下移对齐房子，尾部组夹最高处）。
     val homeTarget by UiPrefs.homeRailTarget.collectAsState()
     val homeLetter by UiPrefs.homeRailLetter.collectAsState()
-    LaunchedEffect(homeTarget, homeLetter, letterAnchors) {
-        // 落点解析与横屏共用 resolveHomeTargetAnchor（字母兜底向后
-        // 优先、再向前，两端同一规则）：竖屏收藏区在列表顶（fav=0）、
-        // 隐藏头下标恒可算（hidden=hiddenHeaderIndex），与原 inline
-        // 三分支逐项等价。
-        resolveHomeTargetAnchor(
-            homeTarget, homeLetter, letterAnchors,
-            fav = 0, hidden = hiddenHeaderIndex
-)?.let { anchor -> listState.scrollToItem(anchor, railFocusScrollOffsetPx(listState.layoutInfo.viewportSize.height)) } // v3 中上30%
-    }
 
     // 吸顶图标轨段表（Bob 2026-12-23 B 同材质连片＋字母入轨）：
     // 段序与列表一致（星标→未读→字母→折叠→隐藏），组标 index 与

@@ -86,7 +86,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -138,6 +137,7 @@ import com.bobot.ailauncher.ui.theme.AILauncherType
 import com.bobot.ailauncher.ui.theme.confirmHaptic
 import com.bobot.ailauncher.ui.theme.tickHaptic
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -2789,6 +2789,9 @@ internal fun BoxScope.AppCenterRailSection(
     onRailFocusChange: (RailItem?) -> Unit = {},
     // v3 一套状态机：列表滑动 focus 前段、波心随滚动进度插值
     listScrolling: Boolean = false,
+    // 对齐房子定位线下移量（px）与落位后夹尾部组回调
+    focusLinePx: Float = 0f,
+    onFocusLanded: (Int) -> Unit = {},
 ) {
     // 应用中心底部上滑已删除（Bob 2026-11-03：避免操作干扰）。
     // Rail：波浪字母导航（v0.24，学 Niagara/参考视频）——只做定位
@@ -2808,35 +2811,24 @@ internal fun BoxScope.AppCenterRailSection(
         var mirrorIndex by remember { mutableStateOf<Int?>(null) }
         // 左侧隐形区手指 y 镜像：右侧波心跟手指不跟字母中心
         var mirrorFingerRelYPx by remember { mutableStateOf<Float?>(null) }
-        // Niagara 做法：直接滚完整列表，不做内容过滤；松手时列表本来就在位置上，零位移
-        // v0.68.93（布局与交互 Loop 一批②）：落位改「最新目标合并」——旧实现每过一个
-        // 字母就 cancel 旧协程再新起一个：近字母 animateScrollToItem（动画扫过中间
-        // 内容）、远字母 scrollToItem（瞬跳），拖动中两者交替取消/重启，列表一帧
-        // 一变，肉眼就是刷新感/乱（Bob 真机点名）。主流桌面（iOS 通讯录/小米索引）
-        // 的拖动态只认最新字母：这里只记目标，单个 effect 等一帧把同帧内的多次
-        // 改向合并成一次瞬时落位，列表位置与手指字母严格对应，不再有动画扫掠
-        // 与重启风暴；点按字母同走此路（瞬时落位，与通讯录一致）。
-        var glideTarget by remember { mutableStateOf<Char?>(null) }
-        var latestGlideLetter by remember { mutableStateOf<Char?>(null) }
-        LaunchedEffect(glideTarget) {
-            val letter = glideTarget ?: return@LaunchedEffect
-            withFrameNanos { }
-            val anchor = resolveLetterAnchor(letter, letterAnchors)
-                ?.let { letterAnchors[it] } ?: return@LaunchedEffect
-            // v3：选中组滚到中上 30%（原列表落位，无覆盖层）；
-            // 松手不回跳，其他组原位淡回。
-            val offsetPx = railFocusScrollOffsetPx(
-                listState.layoutInfo.viewportSize.height
-            )
-            if (listState.firstVisibleItemIndex != anchor ||
-                listState.firstVisibleItemScrollOffset != offsetPx
-            ) {
-                listState.scrollToItem(anchor, offsetPx)
+        // Niagara 做法：直接滚完整列表，不做内容过滤；松手时列表本来就在位置上，零位移。
+        // 修闪（Bob 2027-01-01 录屏）：旧「记目标＋effect 等一帧＋负 offset」
+        // 跨组必然错帧（旧组已隐、新组未到、落位再跳）。改同帧直落：
+        // 字母变化当帧锚点滚到视口顶（offset 0 一帧量准），列表下移
+        // 对齐房子线由调用段同帧生效，跨组交叉淡化兜底。只认最新
+        // 字母、瞬时落位不变（v0.68.93 口径），点按同走此路。
+        val landAtAnchor: (Int) -> Unit = { anchor ->
+            scope.launch(Dispatchers.Main.immediate) {
+                listState.scrollToItem(anchor, 0)
+                onFocusLanded(
+                    listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == anchor }?.offset ?: 0
+                )
             }
         }
         val glideToLetter: (Char) -> Unit = { letter ->
-            latestGlideLetter = letter
-            glideTarget = letter
+            resolveLetterAnchor(letter, letterAnchors)
+                ?.let { letterAnchors[it] }?.let(landAtAnchor)
         }
         // v0.68.6（Bob）：房子停留确认——滑到房子后停留450ms才回首页，
         // v0.68.20（Bob）：手势驱动——拉拽进度替代停留时长
@@ -2850,24 +2842,8 @@ internal fun BoxScope.AppCenterRailSection(
         var lastHousePull by remember { mutableStateOf(0f) }
         var lastEyePull by remember { mutableStateOf(0f) }
         val stopGlide: () -> Unit = {
+            // 同帧直落后松手无待落位目标，下移收回由调用段状态机管
             onRailFocusChange(null)
-            // v0.68.93：松手收尾——最后一次改向的目标可能还差一帧没落位
-            // （effect 等帧期间松手），按最后记录的字母补一次瞬时落位，
-            // 已在位则无操作；下面的 pull 复位沿旧口径。
-            latestGlideLetter?.let { letter ->
-                val anchor = resolveLetterAnchor(letter, letterAnchors)
-                    ?.let { letterAnchors[it] }
-                if (anchor != null && listState.firstVisibleItemIndex != anchor) {
-                    scope.launch {
-                        listState.scrollToItem(
-                            anchor,
-                            railFocusScrollOffsetPx(
-                                listState.layoutInfo.viewportSize.height
-                            )
-                        )
-                    }
-                }
-            }
             if (!housePullCommitted) {
                 housePull = 0f
                 lastHousePull = 0f
@@ -2916,44 +2892,17 @@ internal fun BoxScope.AppCenterRailSection(
         }
         val onRailItem: (RailItem) -> Unit = { item ->
             onRailFocusChange(item)
-            // 466（Bob 2026-11-08 20:11 rail 滑不到收藏和未读）：非字母项
-            // 不是 glide——松手时 stopGlide 不许弹回任何字母。latestGlideLetter
-            // 只在字母路径（glideToLetter）赋值、从未清掉，滑过字母再到
-            // ★/✉ 时松手补位会把列表弹回上一个字母；这里清掉两者，松手
-            // 补位便不再触发。竞态：清 glideTarget 会取消 LaunchedEffect 里
-            // 待落位的字母（effect 重启后 glideTarget 为 null 即返回）；
-            // 若字母已落位，★/✉ 的 scrollToItem 在后发出、以 ★/✉ 为准。
-            // 字母路径不动（glideToLetter 重新记下），字母间拖动仍跟手。
-            if (item !is RailItem.Letter) {
-                latestGlideLetter = null
-                glideTarget = null
-            }
+            // 同帧直落：专位与字母同一落位（锚点到顶＋下移对齐
+            // 房子），后发为准，不再有待落位目标可弹回（466 口径）。
             when (item) {
                 // v0.68.20：房子不再用停留触发，改上拉手势（onHousePull）
                 is RailItem.House -> {}
-                // 应用中心升级：★/👁 改瞬时落位，与字母一致
-                // （此前动画滚动与字母瞬跳交替）
-                is RailItem.Star -> scope.launch { listState.scrollToItem(0) }
-                is RailItem.Eye -> scope.launch {
-                    listState.scrollToItem(
-                        hiddenHeaderIndex,
-                        railFocusScrollOffsetPx(listState.layoutInfo.viewportSize.height)
-                    )
-                }
+                is RailItem.Star -> landAtAnchor(0)
+                is RailItem.Eye -> landAtAnchor(hiddenHeaderIndex)
                 // 折叠组（419）：收纳盒专位 → 折叠组头锚点
-                is RailItem.Fold -> scope.launch {
-                    listState.scrollToItem(
-                        foldHeaderIndex,
-                        railFocusScrollOffsetPx(listState.layoutInfo.viewportSize.height)
-                    )
-                }
+                is RailItem.Fold -> landAtAnchor(foldHeaderIndex)
                 // 未读组：信封专位 → 未读首行锚点（464 起组头已删）
-                is RailItem.Unread -> scope.launch {
-                    listState.scrollToItem(
-                        unreadFirstIndex,
-                        railFocusScrollOffsetPx(listState.layoutInfo.viewportSize.height)
-                    )
-                }
+                is RailItem.Unread -> landAtAnchor(unreadFirstIndex)
                 is RailItem.Letter -> glideToLetter(item.char)
             }
         }

@@ -6,7 +6,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.exp
@@ -17,8 +21,14 @@ import kotlin.math.exp
  * 状态量（0 常态 → 0.35 列表滑动 → 1 按住字母）连续过渡，
  * 点按就是 focus 冲到 1 定格再回落，与滑动逐像素同形态。
  * 708 的聚焦覆盖层（另渲染一份列表）与点按 500ms 特例已删：
- * 聚焦＝原列表滚动到选中组（中上 30%）＋其他组原位淡出，
- * 松手其他组原位淡回、列表不跳位。
+ * 聚焦＝原列表滚动到选中组＋其他组原位淡出，松手其他组
+ * 原位淡回、列表不跳位。定位线（Bob 2027-01-01 拍板修闪
+ * 加对齐房子）：选中组组头中心与字母列房子槽中心同水平线，
+ * 由 rail 落位公式实时算，不写死百分比。落位不用负 offset
+ * （709 跨组闪根因：等一帧＋负 offset 两帧落位＋组间硬切）：
+ * 锚点滚到视口顶（offset 0，一帧量准）＋列表整体下移定位
+ * 线距离，松手下移量与滚动补偿同步收回、组头原地不动；
+ * 跨组约 80ms 交叉淡化兜底，仍同一 focus 状态机。
  *
  * 波浪力学不降：旧内鼓 24＋整列避让 40 并成峰值 64 的一条
  * 高斯波，整列避让/中心锚定/气泡这些与力学无关的整列位移
@@ -51,8 +61,11 @@ internal object RailWaveSpec {
     const val SCROLL_FOCUS = 0.35f
     const val CHROME_SCROLL_ALPHA = 0.2f
 
-    /** 选中组滚到容器中上 30%（视线聚焦），不是靠顶。 */
-    const val FOCUS_TOP_FRACTION = 0.30f
+    /** 跨组交叉淡化时长（ms）：旧组淡出、新组淡入兜底错帧。 */
+    const val CROSSFADE_MS = 80L
+
+    /** 松手下移收回时长（ms）：与 focus 弹簧约 180ms 同步。 */
+    const val RELEASE_MS = 180L
 
     /** focus 临界阻尼弹簧：ζ=1、k=1000，约 180ms 到位无过冲。 */
     const val SPRING_STIFFNESS = 1000f
@@ -249,12 +262,56 @@ internal fun railFocusItemFromHome(
 }
 
 /**
- * 选中组落位偏移（px）：scrollToItem 的负 offset 让组顶落在
- * 视口中上 30% 处；列表尾部内容不够时系统自动夹到最大滚动，
- * 组停在能到的最高处。纯函数单测锁。
+ * 房子槽中心 y（px，相对 rail 容器顶＝列表视口顶）：房子恒为
+ * 项目表首项、显示槽首槽（竖屏全字母/横屏凝缩同口径），中心
+ * ＝rail 落位顶边＋槽高一半。容器高/占比/槽数全由调用点按
+ * 实测几何传入，屏高与项目数变了自动跟，不写死百分比。
+ * 纯函数单测锁。
  */
-internal fun railFocusScrollOffsetPx(viewportHeightPx: Int): Int =
-    -(viewportHeightPx * RailWaveSpec.FOCUS_TOP_FRACTION).toInt()
+internal fun railHouseSlotCenterYPx(
+    containerHeightPx: Float,
+    fraction: Float,
+    slotCount: Int,
+    maxRowHeightPx: Float,
+): Float {
+    if (containerHeightPx <= 0f || slotCount <= 0) return 0f
+    val (topPx, heightPx) = railPlacement(
+        containerHeightPx, fraction, slotCount,
+        visible = true, maxRowHeightPx = maxRowHeightPx,
+    )
+    return topPx + heightPx / slotCount / 2f
+}
+
+/**
+ * 聚焦下移量（px）：锚点滚到视口顶后列表整体下移此量，组头
+ * 中心（锚点顶＋组头半高）与房子槽中心同线。尾部组滚不到
+ * 视口顶时锚点实际偏移为正，下移量相应减小直至 0，组停在
+ * 能到的最高处（行为不变）。纯函数单测锁。
+ */
+internal fun railFocusTranslationPx(
+    houseCenterYPx: Float,
+    headerHalfHeightPx: Float,
+    anchorOffsetPx: Int = 0,
+): Float = (houseCenterYPx - headerHalfHeightPx - anchorOffsetPx)
+    .coerceAtLeast(0f)
+
+/**
+ * 跨组交叉淡化倍率：新选中组 0.25→1、旧组 1→0，约 80ms；
+ * 其余组 1（由 focus 其他组淡出管）。纯函数单测锁。
+ */
+internal fun railCrossfadeAlpha(
+    progress: Float,
+    isSelected: Boolean,
+    isPrevious: Boolean,
+): Float {
+    val p = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 1f
+    return when {
+        isSelected && isPrevious -> 1f
+        isSelected -> 0.25f + 0.75f * p
+        isPrevious -> 1f - p
+        else -> 1f
+    }
+}
 
 /**
  * focus 状态机：临界阻尼弹簧 ζ=1、k=1000 驱动 0/0.35/1 三档，
@@ -292,6 +349,116 @@ internal fun rememberRailFocusValue(
     railPressed: Boolean,
     reduceMotion: Boolean,
 ): Float = rememberRailFocusState(scrolling, railPressed, reduceMotion).value
+
+/**
+ * 聚焦下移状态：按住时列表整体下移 [targetPx]（锚点在视口
+ * 顶、组头对齐房子线）；松手下移量在约 180ms 内收回，同时
+ * 以滚动补偿同量反向滚，组头原地不动、其他组原位淡回，
+ * 收完列表停在组头对齐房子线的自然滚动位置。全程无负
+ * offset 落位。translationPx 在 graphicsLayer 里读（绘制期），
+ * 不触发重组。
+ */
+internal class RailFocusTranslationState {
+    var translationPx by mutableFloatStateOf(0f)
+        internal set
+    internal var targetPx = 0f
+    internal var wasFocused = false
+    internal var lastHouseLinePx = 0f
+
+    /** 落位后按锚点实际偏移夹下移量（尾部组停最高处）。 */
+    fun onLanded(houseLinePx: Float, anchorOffsetPx: Int) {
+        targetPx = railFocusTranslationPx(houseLinePx, 0f, anchorOffsetPx)
+        if (wasFocused) translationPx = targetPx
+    }
+}
+
+@Composable
+internal fun rememberRailFocusTranslation(
+    focused: Boolean,
+    houseLinePx: Float,
+    scrollBy: suspend (Float) -> Unit,
+): RailFocusTranslationState {
+    val state = remember { RailFocusTranslationState() }
+    // 同帧生效：聚焦当帧下移量就到位，与 alpha 切换、锚点
+    // 落位同帧，不等 effect（709 空白帧根因之一）。
+    if (focused) {
+        if (!state.wasFocused || state.lastHouseLinePx != houseLinePx) {
+            state.targetPx = houseLinePx
+        }
+        state.translationPx = state.targetPx
+    }
+    state.wasFocused = focused
+    state.lastHouseLinePx = houseLinePx
+    LaunchedEffect(focused) {
+        if (focused) return@LaunchedEffect
+        var prev = state.translationPx
+        if (prev <= 0f) return@LaunchedEffect
+        val startPx = prev
+        var startNanos = 0L
+        while (prev > 0f) {
+            val frame = withFrameNanos { it }
+            if (startNanos == 0L) startNanos = frame
+            val t = ((frame - startNanos) / 1_000_000f /
+                RailWaveSpec.RELEASE_MS).coerceIn(0f, 1f)
+            val cur = startPx * (1f - t)
+            state.translationPx = cur
+            // 滚动补偿：下移收回多少，内容就反向滚多少，净位移 0
+            scrollBy(cur - prev)
+            prev = cur
+        }
+        state.translationPx = 0f
+    }
+    return state
+}
+
+/**
+ * 跨组交叉淡化状态：选中组一换，progress 当帧归零（组合期
+ * 检测，绘制期读），约 80ms 升回 1；首次进聚焦/松手不淡化。
+ */
+internal class RailGroupCrossfadeState {
+    var progress by mutableFloatStateOf(1f)
+        internal set
+    internal var current: RailItem? = null
+    internal var previous: RailItem? = null
+
+    /** 组透明度倍率（绘制期读 progress）。 */
+    fun alphaFor(section: RailItem?, base: Float): Float {
+        val p = progress
+        if (p >= 1f || previous == null) return base
+        return when (section) {
+            current -> base * railCrossfadeAlpha(p, true, false)
+            previous -> maxOf(base, railCrossfadeAlpha(p, false, true))
+            else -> base
+        }
+    }
+}
+
+@Composable
+internal fun rememberRailGroupCrossfade(
+    focusSection: RailItem?,
+    reduceMotion: Boolean,
+): RailGroupCrossfadeState {
+    val state = remember { RailGroupCrossfadeState() }
+    if (focusSection != state.current) {
+        state.previous = state.current
+        state.current = focusSection
+        state.progress =
+            if (!reduceMotion && focusSection != null &&
+                state.previous != null
+            ) 0f else 1f
+    }
+    LaunchedEffect(focusSection) {
+        if (state.progress >= 1f) return@LaunchedEffect
+        var startNanos = 0L
+        while (state.progress < 1f) {
+            val frame = withFrameNanos { it }
+            if (startNanos == 0L) startNanos = frame
+            state.progress = ((frame - startNanos) / 1_000_000f /
+                RailWaveSpec.CROSSFADE_MS).coerceIn(0f, 1f)
+        }
+    }
+    return state
+}
 
 /** 组淡出修饰：只改透明度，位置尺寸不动（不动清单）。 */
 internal fun Modifier.railGroupAlpha(alphaProvider: () -> Float): Modifier =

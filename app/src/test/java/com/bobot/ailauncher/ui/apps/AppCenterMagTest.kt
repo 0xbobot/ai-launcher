@@ -355,9 +355,50 @@ class AppCenterMagTest {
         assertEquals(1f, railOtherGroupAlpha(1f, isSelected = false, hasSelection = false), 0f)
         assertEquals(1f, railOtherGroupAlpha(0.35f, isSelected = false, hasSelection = true), 0f)
         assertEquals(0f, railOtherGroupAlpha(1f, isSelected = false, hasSelection = true), 0.001f)
-        // 选中组中上 30% 落位偏移；弹簧临界阻尼 k=1000
-        assertEquals(-300, railFocusScrollOffsetPx(1000))
-        assertEquals(0.30f, RailWaveSpec.FOCUS_TOP_FRACTION, 0f)
+        // 对齐房子定位线：房子槽中心由 rail 落位公式实时算。
+        // 竖屏容器 680（屏 800−底距 120）、占比 0.78、32 槽：
+        // rail 高 530.4、顶边 149.6、槽高 16.575，房子中心
+        // ≈157.9（约屏高 20%）；组头半高 16，下移量 ≈141.9。
+        val houseCenter = railHouseSlotCenterYPx(
+            containerHeightPx = 680f,
+            fraction = RAIL_FRACTION_PORTRAIT,
+            slotCount = 32,
+            maxRowHeightPx = 32f,
+        )
+        assertEquals(157.9f, houseCenter, 0.1f)
+        assertEquals(
+            141.9f,
+            railFocusTranslationPx(houseCenter, headerHalfHeightPx = 16f),
+            0.1f,
+        )
+        // 尾部组滚不到顶：锚点偏移越大下移越小，夹到 0 停最高处
+        assertEquals(
+            41.9f,
+            railFocusTranslationPx(houseCenter, 16f, anchorOffsetPx = 100),
+            0.1f,
+        )
+        assertEquals(
+            0f,
+            railFocusTranslationPx(houseCenter, 16f, anchorOffsetPx = 200),
+            0f,
+        )
+        // 横屏凝缩：容器 288（屏高 360−底距 72）、占比 0.84、
+        // 11 槽：rail 高 241.9、顶边 46.1、槽高 22，房子中心 ≈57.1
+        assertEquals(
+            57.1f,
+            railHouseSlotCenterYPx(288f, RAIL_FRACTION_LANDSCAPE, 11, 32f),
+            0.1f,
+        )
+        assertEquals(0f, railHouseSlotCenterYPx(0f, 0.78f, 32, 32f), 0f)
+        assertEquals(0f, railHouseSlotCenterYPx(680f, 0.78f, 0, 32f), 0f)
+        // 跨组交叉淡化约 80ms：新组 0.25→1、旧组 1→0
+        assertEquals(80L, RailWaveSpec.CROSSFADE_MS)
+        assertEquals(0.25f, railCrossfadeAlpha(0f, true, false), 0f)
+        assertEquals(1f, railCrossfadeAlpha(1f, true, false), 0f)
+        assertEquals(1f, railCrossfadeAlpha(0f, false, true), 0f)
+        assertEquals(0f, railCrossfadeAlpha(1f, false, true), 0f)
+        assertEquals(1f, railCrossfadeAlpha(0f, false, false), 0f)
+        // 弹簧临界阻尼 k=1000
         assertEquals(1000f, RailWaveSpec.SPRING_STIFFNESS, 0f)
         assertEquals(1f, RailWaveSpec.SPRING_DAMPING_RATIO, 0f)
         // 快滑震动节流 70ms

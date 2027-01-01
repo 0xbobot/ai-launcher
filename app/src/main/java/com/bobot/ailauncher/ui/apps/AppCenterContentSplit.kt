@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import com.bobot.ailauncher.data.SmartCardAction
 import com.bobot.ailauncher.data.createCalendarReminder
@@ -45,6 +46,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -760,12 +762,60 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
             azGroups.mapTo(mutableSetOf()) { it.first },
             hiddenUnlocked,
         )
+        // 修闪＋对齐房子：跨组交叉淡化；选中组组头中心与字母列
+        // 房子槽中心同线——锚点滚到视口顶＋列表整体下移定位线，
+        // 松手下移与滚动补偿同步收回（见 RailFocus.kt）。
+        val railCrossfade = rememberRailGroupCrossfade(
+            focusSection, reduceMotion
+        )
         fun groupAlpha(section: RailItem): () -> Float = {
-            railOtherGroupAlpha(
-                railFocusState.value,
-                isSelected = focusSection == section,
-                hasSelection = focusSection != null,
+            railCrossfade.alphaFor(
+                section,
+                railOtherGroupAlpha(
+                    railFocusState.value,
+                    isSelected = focusSection == section,
+                    hasSelection = focusSection != null,
+                ),
             )
+        }
+        var listBoxHeightPx by remember { mutableIntStateOf(0) }
+        val railSlotCount = remember(
+            dockApps, letters, hiddenApps, foldVisible, unreadVisible
+        ) {
+            buildRailItems(
+                dockApps.isNotEmpty(), letters, hiddenApps.isNotEmpty(),
+                hasFold = foldVisible, hasUnread = unreadVisible,
+            ).size
+        }
+        val focusLinePx = with(density) {
+            railHouseSlotCenterYPx(
+                containerHeightPx = (listBoxHeightPx -
+                    RAIL_BOTTOM_INSET_DP.dp.toPx()).coerceAtLeast(0f),
+                fraction = RAIL_FRACTION_PORTRAIT,
+                slotCount = railSlotCount,
+                maxRowHeightPx = 32.dp.toPx(),
+            ) - (AppCenterGroupHeaderHeightDp / 2).dp.toPx()
+        }
+        val railTranslation = rememberRailFocusTranslation(
+            focused = focusSection != null,
+            houseLinePx = focusLinePx,
+        ) { delta -> listState.scrollBy(delta) }
+        // 主屏 picker 落位（原 AppCenter.kt effect 搬入，与下移
+        // 状态同段才能夹尾部组）：锚点到视口顶＋下移对齐房子，
+        // 与应用中心 rail 同一套；横屏走横屏自己的 effect。
+        LaunchedEffect(homeTarget, homeLetter, letterAnchors, isLandscapeAc) {
+            if (isLandscapeAc) return@LaunchedEffect
+            resolveHomeTargetAnchor(
+                homeTarget, homeLetter, letterAnchors,
+                fav = 0, hidden = hiddenHeaderIndex,
+            )?.let { anchor ->
+                listState.scrollToItem(anchor, 0)
+                railTranslation.onLanded(
+                    focusLinePx,
+                    listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == anchor }?.offset ?: 0,
+                )
+            }
         }
         if (!isLandscapeAc) {
           Box(modifier = Modifier.graphicsLayer {
@@ -923,7 +973,10 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 )
                 // 字母导航等高（Bob 2026-10-25 追问）：列表容器实测高写给首页选择器
                 // 做等高来源；键盘弹出时刊头标题区隐藏、容器高会变，只在键盘收起时采。
-                .onSizeChanged { if (!imeVisible) UiPrefs.appCenterListHeightPx.value = it.height }
+                .onSizeChanged {
+                    listBoxHeightPx = it.height
+                    if (!imeVisible) UiPrefs.appCenterListHeightPx.value = it.height
+                }
         ) {
             LazyColumn(
                 state = listState,
@@ -933,7 +986,11 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                     .testTag("appcenter_list")
                     .fillMaxSize()
                     // 应用中心升级：composing 期间结果区降透明度至 0.6（Bob 定稿③）
-                    .graphicsLayer { alpha = if (composingDim) 0.6f else 1f }
+                    .graphicsLayer {
+                        alpha = if (composingDim) 0.6f else 1f
+                        // 聚焦下移对齐房子线（绘制期读，不重组）
+                        translationY = railTranslation.translationPx
+                    }
                     .nestedScroll(nested)
                     .nestedScroll(remember {
                         object : NestedScrollConnection {
@@ -1117,7 +1174,11 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 hiddenUnlocked = hiddenUnlocked,
                 onHeaderSwipeRight = { onHeaderSwipeRightState.value() },
                 onUnlockHiddenApps = unlockHiddenApps,
-                onRailFocusChange = { railFocusItem = it }
+                onRailFocusChange = { railFocusItem = it },
+                focusLinePx = focusLinePx,
+                onFocusLanded = { anchorOffsetPx ->
+                    railTranslation.onLanded(focusLinePx, anchorOffsetPx)
+                }
             )
         }
     }
