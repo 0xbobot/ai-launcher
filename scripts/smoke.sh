@@ -3195,6 +3195,29 @@ if [ "$UX_AC_OK" = 1 ]; then
     ng "ux-starred-drag"
     log "ux starred drag: fewer than 2 drag handles found"
   fi
+# --- 32j2. 字母导航安静版聚焦帧：按住 rail 只显示选中组（覆盖层节点）---
+  ux_dump ux_rail0
+  UX_RAIL=$(ux_node ux_rail0 rid appcenter_rail || true)
+  if [ -n "$UX_RAIL" ]; then
+    UX_RX=$(( ($(echo "$UX_RAIL" | cut -d' ' -f1) + $(echo "$UX_RAIL" | cut -d' ' -f3)) / 2 ))
+    UX_RY=$(( $(echo "$UX_RAIL" | cut -d' ' -f2) + ($(echo "$UX_RAIL" | cut -d' ' -f4) - $(echo "$UX_RAIL" | cut -d' ' -f2)) * 55 / 100 ))
+    log "ux rail focus: hold at ($UX_RX,$UX_RY) bounds=[$UX_RAIL]"
+    adb shell input swipe "$UX_RX" "$UX_RY" "$UX_RX" $(( UX_RY + 150 )) 16000 &
+    UX_HOLD_PID=$!
+    sleep 2
+    shot "rail-focus"
+    ux_dump ux_rail_focus
+    wait $UX_HOLD_PID || true
+    sleep 1
+    if grep -q 'resource-id="rail_focus_overlay"' "$OUT/ux_rail_focus.xml" 2> /dev/null; then
+      ok "ux-rail-focus"
+    else
+      ng "ux-rail-focus"
+    fi
+  else
+    ng "ux-rail-focus"
+    log "ux rail focus: appcenter_rail node missing"
+  fi
 # --- 32j. 意图输入与结果：点胶囊输 cal，结果行 + 清空钮落点 ---
   ux_dump ux_ac_intent0
   if ! grep -q 'resource-id="intent_input"' "$OUT/ux_ac_intent0.xml" 2> /dev/null; then

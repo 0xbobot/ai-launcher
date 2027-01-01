@@ -501,8 +501,8 @@ fun AppCenterContent(
         density = density
     )
     // rail scrub 聚焦项（聚焦窗）：rail 段上报，轨徽章同步金色强调
-    val railFocusItemState = remember { mutableStateOf<RailItem?>(null) }
-    var railFocusItem by railFocusItemState
+    val railFocusItemState = remember { mutableStateOf<RailItem?>(null) }; var railFocusItem by railFocusItemState
+    val landscapeScrollingState = remember { mutableStateOf(false) } // 安静版横屏滚动上报
     // 设置齿轮推走位移（Bob 2026-12-26）：基准为入场锚点
     // （未读组/A 组，搜索态列表顶），滚过即推走不吸顶。
     val settingsGearBaseline = if (searching) 0
@@ -748,7 +748,7 @@ fun AppCenterContent(
             searching = searching,
             displayResults = displayResults,
             reduceMotion = reduceMotion,
-            railFocusItemState = railFocusItemState,
+            railFocusItemState = railFocusItemState, landscapeScrollingState = landscapeScrollingState,
             launchApp = launchApp,
             listState = listState,
             settingsGearOffsetPx = settingsGearOffsetPx,

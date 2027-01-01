@@ -130,6 +130,7 @@ internal class AppCenterUiParams(
     val displayResults: List<AppInfo>?,
     val reduceMotion: Boolean,
     val railFocusItemState: MutableState<RailItem?>,
+    val landscapeScrollingState: MutableState<Boolean>,
     val launchApp: (AppInfo) -> Boolean,
     val listState: LazyListState,
     val settingsGearOffsetPx: Int,
@@ -744,7 +745,16 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
     ) {
         // 常驻细行（竖屏）：样式固定不闪，只更新徽章与图标轨内容；
         // 横屏不做轨（8 列网格一行滚过 8 个，轨立刻爆满）。
+        // 安静版聚焦两态：滑动弱化 20%、按住 rail 全隐藏，松手 180ms 回显
+        val effectiveRailFocus = railFocusItem
+            ?: railFocusItemFromHome(homeTarget, homeLetter)
+        val chromeAlpha = rememberRailChromeAlpha(
+            scrolling = listState.isScrollInProgress,
+            railPressed = effectiveRailFocus != null,
+            reduceMotion = reduceMotion,
+        )
         if (!isLandscapeAc) {
+          Box(modifier = Modifier.graphicsLayer { alpha = chromeAlpha }) {
             AppCenterStickyTrailRow(
                 trail = stickyTrail,
                 searching = searching,
@@ -758,6 +768,7 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 settingsGearOffsetPx = settingsGearOffsetPx,
                 onOpenSettings = onOpenSettings
             )
+          }
         }
 
         // C 方签融合：动词签移到底部与搜索同排（见底部栏），
@@ -844,6 +855,8 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 // 2026-12-03（主页触发横屏跟手）：主屏 picker 当前字母与 homeTarget 一起透传，
                 // 横屏 homeTarget effect 按它瞬时落位（竖屏 v0.67.13 同款）。
                 homeLetter = homeLetter,
+                onRailFocusChange = { railFocusItem = it },
+                onGridScrollingChange = { p.landscapeScrollingState.value = it },
                 // 反馈闭环（Bob 2026-11-06）：横屏空态重试提示——
                 // 与竖屏同一状态、同一触发口径、同一行。
                 showRetryPrompt = showRetryPrompt,
@@ -1055,6 +1068,16 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                         )
                     )
             )
+            // 安静版：按住只显示选中组（中上 30%），rail 在覆盖层之上
+            RailFocusOverlay(
+                content = railFocusContent(
+                    effectiveRailFocus, azGroups, dockApps, unreadApps,
+                    foldMembers, hiddenApps, hiddenUnlocked,
+                ),
+                isLandscape = false,
+                reduceMotion = reduceMotion,
+                onLaunch = { launchApp(it) },
+            )
             AppCenterRailSection(
                 listState = listState,
                 letters = letters,
@@ -1114,6 +1137,13 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
     // 兜底抬升真机仍被挡，改整栏挂顶部、框贴右上，键盘停哪
     // 都不挡；其余状态底部栏口径不变。
     val landscapeSearchTop = isLandscapeAc && !intentBarCollapsedEffective
+    // 安静版：分类签/搜索随滑动弱化、按住 rail 隐藏，松手 180ms 回显
+    val bottomChromeAlpha = rememberRailChromeAlpha(
+        scrolling = if (isLandscapeAc) p.landscapeScrollingState.value
+            else listState.isScrollInProgress,
+        railPressed = railFocusItem != null || homeTarget != null,
+        reduceMotion = reduceMotion,
+    )
     AppCenterIntentBottomBar(
             chip = intentChip,
             onChipClick = { chip ->
@@ -1203,6 +1233,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
             focusManager = focusManager,
             onOpenSettings = onOpenSettings,
             modifier = Modifier
+                .graphicsLayer { alpha = bottomChromeAlpha }
                 .align(
                     if (landscapeSearchTop) Alignment.TopCenter
                     else Alignment.BottomCenter

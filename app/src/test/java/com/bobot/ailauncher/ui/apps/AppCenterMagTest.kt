@@ -310,18 +310,35 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun railFocusWindow_alphaCurve() {
-        // 聚焦窗（Bob 2026-12-24 A＋气泡居中）：聚焦槽全亮，
-        // ±1 0.55、±2 0.28、其余 0.10；松手（focusSlot=-1）全亮
-        assertEquals(1f, railFocusAlpha(5, 5), 0f)
-        assertEquals(0.55f, railFocusAlpha(4, 5), 0f)
-        assertEquals(0.55f, railFocusAlpha(6, 5), 0f)
-        assertEquals(0.28f, railFocusAlpha(3, 5), 0f)
-        assertEquals(0.28f, railFocusAlpha(7, 5), 0f)
-        assertEquals(0.10f, railFocusAlpha(2, 5), 0f)
-        assertEquals(0.10f, railFocusAlpha(20, 5), 0f)
-        assertEquals(1f, railFocusAlpha(0, -1), 0f)
-        assertEquals(1f, railFocusAlpha(20, -1), 0f)
+    fun railQuiet_onlyFiveSlotsMove() {
+        // 安静版（Bob 2027-01-01 学 Niagara）：只动当前 ±2，
+        // 内移 10/4/1dp、原位略放大；其余静止，松手归零
+        assertEquals(10f, railQuietOffsetDp(5, 5), 0f)
+        assertEquals(4f, railQuietOffsetDp(4, 5), 0f)
+        assertEquals(4f, railQuietOffsetDp(6, 5), 0f)
+        assertEquals(1f, railQuietOffsetDp(3, 5), 0f)
+        assertEquals(1f, railQuietOffsetDp(7, 5), 0f)
+        assertEquals(0f, railQuietOffsetDp(2, 5), 0f)
+        assertEquals(0f, railQuietOffsetDp(20, 5), 0f)
+        assertEquals(0f, railQuietOffsetDp(5, -1), 0f)
+        assertEquals(1.3f, railQuietScale(5, 5), 0f)
+        assertEquals(1.1f, railQuietScale(6, 5), 0f)
+        assertEquals(1f, railQuietScale(7, 5), 0f)
+        assertEquals(1f, railQuietScale(5, -1), 0f)
+    }
+
+    @Test
+    fun railChrome_scrollingWeakens_pressedHides() {
+        assertEquals(1f, railChromeAlpha(scrolling = false, railPressed = false), 0f)
+        assertEquals(0.2f, railChromeAlpha(scrolling = true, railPressed = false), 0f)
+        assertEquals(0f, railChromeAlpha(scrolling = false, railPressed = true), 0f)
+        assertEquals(0f, railChromeAlpha(scrolling = true, railPressed = true), 0f)
+        assertEquals(180, RAIL_QUIET_RELEASE_MS)
+        assertEquals(0.30f, RAIL_FOCUS_TOP_FRACTION, 0f)
+        // 快滑震动节流
+        assertTrue(railShouldTick(1000L, 0L))
+        assertTrue(!railShouldTick(1050L, 1000L))
+        assertTrue(railShouldTick(1070L, 1000L))
     }
 
     @Test
@@ -348,36 +365,6 @@ class AppCenterMagTest {
         )
         assertTrue(railFocusSlotIndex(letterF, condensed) >
             railFocusSlotIndex(letterB, condensed))
-    }
-
-    @Test
-    fun railCenterAnchor_offsetCappedAtQuarterHeight() {
-        // B 中心锚定：聚焦槽向 rail 中心靠拢，偏移封顶 rail 高 25%
-        val h = 496f
-        val cap = h * RAIL_CENTER_ANCHOR_CAP_FRACTION
-        // 聚焦最上槽：想下移近半高，封顶 +25%
-        assertEquals(cap, railCenterAnchorOffsetPx(0, 29, h), 0.01f)
-        // 聚焦最下槽：封顶 -25%
-        assertEquals(-cap, railCenterAnchorOffsetPx(28, 29, h), 0.01f)
-        // 聚焦正中槽：偏移约 0
-        assertEquals(0f, railCenterAnchorOffsetPx(14, 29, h), 0.01f)
-        // 中间区域未触封顶：偏移 = 中心 - 聚焦槽中心
-        val slotH = h / 29
-        assertEquals(
-            h / 2f - 10.5f * slotH,
-            railCenterAnchorOffsetPx(10, 29, h), 0.01f
-        )
-        // 松手/无效输入归零
-        assertEquals(0f, railCenterAnchorOffsetPx(-1, 29, h), 0f)
-        assertEquals(0f, railCenterAnchorOffsetPx(3, 0, h), 0f)
-        assertEquals(0f, railCenterAnchorOffsetPx(3, 29, 0f), 0f)
-        // 任意聚焦槽偏移不超封顶（横屏凝缩槽数同理）
-        for (slotCount in listOf(11, 29, 32)) {
-            for (slot in 0 until slotCount) {
-                val offset = railCenterAnchorOffsetPx(slot, slotCount, h)
-                assertTrue(offset in -cap..cap)
-            }
-        }
     }
 
     @Test

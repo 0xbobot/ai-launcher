@@ -21,7 +21,7 @@ BASELINE = {
     ("app/src/main/java/com/bobot/ailauncher/ui/apps/PullUpDock.kt", "PullUpDock"): 1533,
     ("app/src/main/java/com/bobot/ailauncher/ui/apps/AppCenterLandscape.kt", "AppCenterLandscape"): 806,
     ("app/src/main/java/com/bobot/ailauncher/ui/apps/AppCenter.kt", "AppCenterContent"): 682,
-    ("app/src/main/java/com/bobot/ailauncher/ui/apps/WaveRail.kt", "WaveRail"): 648,
+    ("app/src/main/java/com/bobot/ailauncher/ui/apps/WaveRail.kt", "WaveRail"): 481,
     ("app/src/main/java/com/bobot/ailauncher/ui/home/BlindCapture.kt", "BlindCaptureFan"): 609,
 }
 

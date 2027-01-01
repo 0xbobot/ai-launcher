@@ -102,7 +102,7 @@ import kotlinx.coroutines.launch
  * - 应用区：竖排流——字母占首行位，一列排满往右续列（续列无头），不嵌套滚动
  */
 @Composable
-fun AppCenterLandscape(
+internal fun AppCenterLandscape(
     azGroups: List<Pair<Char, List<AppInfo>>>,
     // 筛选扁平应用（非 null 即筛选态）：平铺不按字母分割，
     // 8 列铺满；null 为初始分组网格。
@@ -202,6 +202,9 @@ fun AppCenterLandscape(
     filterTitle: String? = null,
     reduceMotion: Boolean = false,
     onListScrollDelta: (Float, Boolean) -> Unit = { _, _ -> },
+    // 安静版：rail 聚焦/网格滚动上报调用点（底栏弱化与竖屏同口径）
+    onRailFocusChange: (RailItem?) -> Unit = {},
+    onGridScrollingChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -210,6 +213,12 @@ fun AppCenterLandscape(
     val onPullDownToD2State = rememberUpdatedState(onPullDownToD2)
     val onHeaderSwipeRightState = rememberUpdatedState(onHeaderSwipeRight)
     val gridState = rememberLazyGridState()
+    var railFocusItem by remember { mutableStateOf<RailItem?>(null) }
+    val effectiveRailFocus = railFocusItem
+        ?: railFocusItemFromHome(homeTarget, homeLetter)
+    LaunchedEffect(gridState.isScrollInProgress) {
+        onGridScrollingChange(gridState.isScrollInProgress)
+    }
     // 下拉回 D2 与竖屏同口径（overscroll 余量累计，Bob 2026-12-27）：
     // 此前横屏只有已退场的顶栏下滑，网格到顶再拉不动。
     val pullDownConnection = rememberPullDownConnection(gridState) {
@@ -458,48 +467,14 @@ fun AppCenterLandscape(
                         }
                 )
                 }
-                // 横屏双手分工（Bob 2026-12-28）：顶部轨与竖屏同构——
-                // 星首槽、齿轮右端对称只看，滚动后星后随流推送、下滑
-                // 回顶星保留首槽（星保留同竖屏纯函数）；筛选/搜索态
-                // 轨让位标题完整词，同高互斥不跳。齿轮随滚动推走
-                // （位移同竖屏 settingsGearPushOffsetPx）。
-                if (filterTitle != null) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth()
-                            .height(AppCenterStickyTrailHeightDp.dp)
-                            .padding(start = 24.dp, end = 16.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Text(
-                            text = filterTitle,
-                            fontSize = AILauncherType.BodyLarge.fontSize,
-                            lineHeight = AILauncherType.BodyLarge.lineHeight,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AILauncherColors.current.Title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                } else {
-                    val trailSections = remember(gridItems) {
-                        landscapeStickySections(gridItems)
-                    }
-                    val trail = rememberLandscapeStickyTrail(gridState, trailSections)
-                    AppCenterStickyTrailRow(
-                        trail = trail,
-                        searching = false,
-                        searchCount = 0,
-                        reduceMotion = reduceMotion,
-                        onLaunchApp = { onLaunch(it) },
-                        onJumpToSection = { section ->
-                            scope.launch { gridState.scrollToItem(section.headerIndex) }
-                        },
-                        settingsGearOffsetPx = settingsGearOffsetPx,
-                        onOpenSettings = onOpenSettings,
-                        startDp = 24,
-                        endDp = 8
-                    )
-                }
+                LandscapeTrailChrome(
+                    filterTitle = filterTitle, gridItems = gridItems,
+                    gridState = gridState, reduceMotion = reduceMotion,
+                    railPressed = effectiveRailFocus != null,
+                    onLaunch = onLaunch, scope = scope,
+                    settingsGearOffsetPx = settingsGearOffsetPx,
+                    onOpenSettings = onOpenSettings,
+                )
                 // C 方签融合：顶部动词行退场，签在底部与搜索同排。
                 // 网格区（浮层搜索的宿主）：结果网格与普通网格同处一个 Box，
                 // 浮层搜索栏叠在两者上方（后画＝在上），网格本身不动。
@@ -842,6 +817,15 @@ fun AppCenterLandscape(
                             ) { }
                     )
                 }
+                RailFocusOverlay(
+                    content = railFocusContent(
+                        effectiveRailFocus, azGroups, favApps, unreadApps,
+                        foldApps, hiddenApps, hiddenUnlocked,
+                    ),
+                    isLandscape = true,
+                    reduceMotion = reduceMotion,
+                    onLaunch = { onLaunch(it) },
+                )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -878,6 +862,8 @@ fun AppCenterLandscape(
                 glideTarget = letter
             }
             val stopGlide: () -> Unit = {
+                railFocusItem = null
+                onRailFocusChange(null)
                 // 松手收尾——最后一次改向的目标可能还差一帧没落位（effect
                 // 等帧期间松手），按最后记录的字母补一次瞬时落位，已在位
                 // 则无操作；下面的 pull 复位沿 onRelease 旧口径。
@@ -911,6 +897,8 @@ fun AppCenterLandscape(
                     buildRailItems(favApps.isNotEmpty(), letters, hiddenApps.isNotEmpty(), hasFold = foldApps.isNotEmpty(), hasUnread = unreadApps.isNotEmpty())
                 },
                 onActiveItem = { item ->
+                    railFocusItem = item
+                    onRailFocusChange(item)
                     // 466（竖屏同款）：非字母项不是 glide——松手时 stopGlide
                     // 不许弹回任何字母。latestGlideLetter 只在字母路径
                     // （glideToLetter）赋值，滑过字母再到 ★/✉ 时清掉两者，
@@ -1010,6 +998,69 @@ fun AppCenterLandscape(
     }
 }
 
+
+/** 横屏顶部轨/筛选标题（安静版抽出，守函数规模棘轮）：滑动弱化、按住隐藏。 */
+@Composable
+private fun LandscapeTrailChrome(
+    filterTitle: String?,
+    gridItems: List<LandscapeGridItem>,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    reduceMotion: Boolean,
+    railPressed: Boolean,
+    onLaunch: (AppInfo) -> Boolean,
+    scope: kotlinx.coroutines.CoroutineScope,
+    settingsGearOffsetPx: Int,
+    onOpenSettings: () -> Unit,
+) {
+    // 横屏双手分工（Bob 2026-12-28）：顶部轨与竖屏同构——
+    // 星首槽、齿轮右端对称只看，滚动后星后随流推送、下滑
+    // 回顶星保留首槽（星保留同竖屏纯函数）；筛选/搜索态
+    // 轨让位标题完整词，同高互斥不跳。齿轮随滚动推走
+    // （位移同竖屏 settingsGearPushOffsetPx）。
+    val chromeAlpha = rememberRailChromeAlpha(
+        scrolling = gridState.isScrollInProgress,
+        railPressed = railPressed,
+        reduceMotion = reduceMotion,
+    )
+    Box(modifier = Modifier.graphicsLayer { alpha = chromeAlpha }) {
+    if (filterTitle != null) {
+        Box(
+            modifier = Modifier.fillMaxWidth()
+                .height(AppCenterStickyTrailHeightDp.dp)
+                .padding(start = 24.dp, end = 16.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = filterTitle,
+                fontSize = AILauncherType.BodyLarge.fontSize,
+                lineHeight = AILauncherType.BodyLarge.lineHeight,
+                fontWeight = FontWeight.SemiBold,
+                color = AILauncherColors.current.Title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    } else {
+        val trailSections = remember(gridItems) {
+            landscapeStickySections(gridItems)
+        }
+        val trail = rememberLandscapeStickyTrail(gridState, trailSections)
+        AppCenterStickyTrailRow(
+            trail = trail,
+            searching = false,
+            searchCount = 0,
+            reduceMotion = reduceMotion,
+            onLaunchApp = { onLaunch(it) },
+            onJumpToSection = { section ->
+                scope.launch { gridState.scrollToItem(section.headerIndex) }
+            },
+            settingsGearOffsetPx = settingsGearOffsetPx,
+            onOpenSettings = onOpenSettings,
+            startDp = 24,
+            endDp = 8
+        )
+    }
+    }}
 
 /**
  * 横屏搜索行（Bob 2026-11-26 晚：浮层搜索与顶栏 in-flow 共用同一行）：

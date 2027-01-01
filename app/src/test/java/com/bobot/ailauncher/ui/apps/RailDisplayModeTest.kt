@@ -145,16 +145,6 @@ class RailDisplayModeTest {
         }
     }
 
-    @Test
-    fun `wave sigma keeps absolute width across slot heights`() {
-        // 凝缩槽约 32dp → sigma 约 1.6 槽（599 现状）
-        assertEquals(1.62f, railWaveSigmaSlots(32f), 0.05f)
-        // 全字母槽 20dp → sigma 约 2.6 槽，绝对宽度同为约 51.8dp
-        assertEquals(2.59f, railWaveSigmaSlots(20f), 0.05f)
-        // 极端槽高夹紧
-        assertEquals(4.5f, railWaveSigmaSlots(8f), 0.001f)
-        assertEquals(1.2f, railWaveSigmaSlots(80f), 0.001f)
-    }
 }
 
 /**
@@ -167,7 +157,6 @@ class RailGlyphGeometryTest {
     @Test
     fun `rail icons are fixed square sizes independent of slot height`() {
         assertEquals(14.dp, RAIL_ICON_SIZE)
-        assertEquals(32.dp, RAIL_BUBBLE_ICON_SIZE)
     }
 
     @Test
