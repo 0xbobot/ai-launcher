@@ -795,7 +795,10 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 fraction = RAIL_FRACTION_PORTRAIT,
                 slotCount = railSlotCount,
                 maxRowHeightPx = 32.dp.toPx(),
-            ) - (AppCenterGroupHeaderHeightDp / 2).dp.toPx()
+            ) - (AppCenterGroupHeaderHeightDp / 2).dp.toPx() -
+                // 锚点落视口顶时组头还隔着列表顶部内边距，
+                // 不减组头中心会低一截（冒烟量像素差 8.6dp 实证）
+                AppCenterListTopPaddingDp.dp.toPx()
         }
         val railTranslation = rememberRailFocusTranslation(
             focused = focusSection != null,
