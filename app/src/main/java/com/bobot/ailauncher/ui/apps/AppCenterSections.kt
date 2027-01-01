@@ -2898,7 +2898,7 @@ internal fun BoxScope.AppCenterRailSection(
             dockApps, unreadVisible, unreadFirstIndex, letterAnchors,
             foldVisible, foldHeaderIndex, hiddenApps, hiddenHeaderIndex
         ) {
-            buildList {
+            buildList<Pair<RailItem, Float>> {
                 if (dockApps.isNotEmpty()) add(RailItem.Star to 0f)
                 if (unreadVisible) add(RailItem.Unread to unreadFirstIndex.toFloat())
                 letterAnchors.entries.sortedBy { it.value }.forEach { (letter, anchor) ->

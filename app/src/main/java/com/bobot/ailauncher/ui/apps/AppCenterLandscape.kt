@@ -1397,7 +1397,7 @@ internal fun landscapeScrollWaveCenter(
 ): RailScrollWaveCenter? {
     if (items.isEmpty()) return null
     val rows = landscapeGridItemRows(items)
-    val starts = buildList {
+    val starts = buildList<Pair<RailItem, Float>> {
         items.forEachIndexed { index, item ->
             val railItem = when (item) {
                 is LandscapeGridItem.GroupLabel -> landscapeTitleRailItem(item.title)
