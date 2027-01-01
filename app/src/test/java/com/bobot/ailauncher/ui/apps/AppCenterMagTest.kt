@@ -310,35 +310,74 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun railQuiet_onlyFiveSlotsMove() {
-        // 安静版（Bob 2027-01-01 学 Niagara）：只动当前 ±2，
-        // 内移 10/4/1dp、原位略放大；其余静止，松手归零
-        assertEquals(10f, railQuietOffsetDp(5, 5), 0f)
-        assertEquals(4f, railQuietOffsetDp(4, 5), 0f)
-        assertEquals(4f, railQuietOffsetDp(6, 5), 0f)
-        assertEquals(1f, railQuietOffsetDp(3, 5), 0f)
-        assertEquals(1f, railQuietOffsetDp(7, 5), 0f)
-        assertEquals(0f, railQuietOffsetDp(2, 5), 0f)
-        assertEquals(0f, railQuietOffsetDp(20, 5), 0f)
-        assertEquals(0f, railQuietOffsetDp(5, -1), 0f)
-        assertEquals(1.3f, railQuietScale(5, 5), 0f)
-        assertEquals(1.1f, railQuietScale(6, 5), 0f)
-        assertEquals(1f, railQuietScale(7, 5), 0f)
-        assertEquals(1f, railQuietScale(5, -1), 0f)
+    fun railWave_peak64_sigma_physicalDistance() {
+        // v3（Bob 拍板峰值并到 64）：位移=64×focus×exp(-dy²/2σ²)，
+        // σ=51.75dp 绝对宽，dy 手指物理距离；纯位移不放大。
+        assertEquals(64f, RailWaveSpec.PEAK_DP, 0f)
+        assertEquals(51.75f, RailWaveSpec.SIGMA_DP, 0f)
+        assertEquals(64f, railWaveOffsetDp(0f, 1f), 0.001f)
+        // dy=σ 时 64×exp(-0.5)≈38.8；dy=2σ 时 64×exp(-2)≈8.7
+        assertEquals(38.82f, railWaveOffsetDp(51.75f, 1f), 0.05f)
+        assertEquals(38.82f, railWaveOffsetDp(-51.75f, 1f), 0.05f)
+        assertEquals(8.66f, railWaveOffsetDp(103.5f, 1f), 0.05f)
+        // 列表滑动 focus 0.35：峰值 22.4；常态归零；远处不动
+        assertEquals(22.4f, railWaveOffsetDp(0f, 0.35f), 0.001f)
+        assertEquals(0f, railWaveOffsetDp(0f, 0f), 0f)
+        assertTrue(railWaveOffsetDp(200f, 1f) < 0.1f)
+        assertEquals(0f, railWaveOffsetDp(Float.MAX_VALUE, 1f), 0f)
+        // 纵向散开旧 8dp/槽物理换算：dy=σ 峰值约 14dp、封顶 16
+        assertEquals(0f, railWaveSpreadDp(0f, 1f), 0f)
+        assertEquals(13.97f, railWaveSpreadDp(51.75f, 1f), 0.05f)
+        assertEquals(-13.97f, railWaveSpreadDp(-51.75f, 1f), 0.05f)
+        assertTrue(railWaveSpreadDp(18f, 1f) > 0f)
+        assertEquals(0f, railWaveSpreadDp(Float.MAX_VALUE, 1f), 0f)
+        // 聚焦淡出按 dy 连续：常态 0.55、波心 1、远处 0.10
+        assertEquals(0.55f, railWaveAlpha(0f, 0f), 0.001f)
+        assertEquals(1f, railWaveAlpha(0f, 1f), 0.001f)
+        assertEquals(0.10f, railWaveAlpha(200f, 1f), 0.01f)
+        assertTrue(railWaveAlpha(18f, 1f) > railWaveAlpha(36f, 1f))
     }
 
     @Test
-    fun railChrome_scrollingWeakens_pressedHides() {
-        assertEquals(1f, railChromeAlpha(scrolling = false, railPressed = false), 0f)
-        assertEquals(0.2f, railChromeAlpha(scrolling = true, railPressed = false), 0f)
-        assertEquals(0f, railChromeAlpha(scrolling = false, railPressed = true), 0f)
-        assertEquals(0f, railChromeAlpha(scrolling = true, railPressed = true), 0f)
-        assertEquals(180, RAIL_QUIET_RELEASE_MS)
-        assertEquals(0.30f, RAIL_FOCUS_TOP_FRACTION, 0f)
-        // 快滑震动节流
+    fun railFocus_oneStateMachine_threeEntries() {
+        // 一套设计：点按/滑动/列表滑动同一 focus（0/0.35/1）
+        assertEquals(0f, railFocusTarget(scrolling = false, railPressed = false), 0f)
+        assertEquals(0.35f, railFocusTarget(scrolling = true, railPressed = false), 0f)
+        assertEquals(1f, railFocusTarget(scrolling = false, railPressed = true), 0f)
+        assertEquals(1f, railFocusTarget(scrolling = true, railPressed = true), 0f)
+        // chrome 只改透明度：0→全显、0.35→20%、1→全隐，连续插值
+        assertEquals(1f, railChromeAlphaForFocus(0f), 0.001f)
+        assertEquals(0.2f, railChromeAlphaForFocus(0.35f), 0.001f)
+        assertEquals(0f, railChromeAlphaForFocus(1f), 0.001f)
+        assertTrue(railChromeAlphaForFocus(0.17f) in 0.2f..1f)
+        // 其他组原位淡出：选中恒全显、无选中全显、focus=1 非选中全隐
+        assertEquals(1f, railOtherGroupAlpha(1f, isSelected = true, hasSelection = true), 0f)
+        assertEquals(1f, railOtherGroupAlpha(1f, isSelected = false, hasSelection = false), 0f)
+        assertEquals(1f, railOtherGroupAlpha(0.35f, isSelected = false, hasSelection = true), 0f)
+        assertEquals(0f, railOtherGroupAlpha(1f, isSelected = false, hasSelection = true), 0.001f)
+        // 选中组中上 30% 落位偏移；弹簧临界阻尼 k=1000
+        assertEquals(-300, railFocusScrollOffsetPx(1000))
+        assertEquals(0.30f, RailWaveSpec.FOCUS_TOP_FRACTION, 0f)
+        assertEquals(1000f, RailWaveSpec.SPRING_STIFFNESS, 0f)
+        assertEquals(1f, RailWaveSpec.SPRING_DAMPING_RATIO, 0f)
+        // 快滑震动节流 70ms
         assertTrue(railShouldTick(1000L, 0L))
         assertTrue(!railShouldTick(1050L, 1000L))
         assertTrue(railShouldTick(1070L, 1000L))
+    }
+
+    @Test
+    fun railFocusSection_emptyLetterNearest_semanticsKept() {
+        val letters = setOf('A', 'C', 'P')
+        assertEquals(RailItem.Letter('C'), railFocusSection(RailItem.Letter('B'), letters, false))
+        assertEquals(RailItem.Letter('P'), railFocusSection(RailItem.Letter('Z'), letters, false))
+        assertEquals(RailItem.Star, railFocusSection(RailItem.Star, letters, false))
+        assertEquals(RailItem.Unread, railFocusSection(RailItem.Unread, letters, false))
+        assertEquals(RailItem.Fold, railFocusSection(RailItem.Fold, letters, false))
+        assertEquals(null, railFocusSection(RailItem.Eye, letters, false))
+        assertEquals(RailItem.Eye, railFocusSection(RailItem.Eye, letters, true))
+        assertEquals(null, railFocusSection(RailItem.House, letters, true))
+        assertEquals(null, railFocusSection(null, letters, true))
     }
 
     @Test

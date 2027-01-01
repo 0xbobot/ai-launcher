@@ -1,122 +1,177 @@
 package com.bobot.ailauncher.ui.apps
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.bobot.ailauncher.data.AppInfo
-import com.bobot.ailauncher.ui.components.AppIconImage
-import com.bobot.ailauncher.ui.theme.AILauncherColors
-import com.bobot.ailauncher.ui.theme.AILauncherType
-import com.bobot.ailauncher.ui.theme.pageTextureBackground
-import kotlin.math.abs
+import kotlin.math.exp
 
 /**
- * 字母导航安静版（Bob 2027-01-01 学 Niagara）：反馈只在手指旁。
- * - 删中央气泡、整列避让/中心锚定/非聚焦淡出，只动当前 ±2 共 5 个槽；
- * - 上下滑动列表时无关元素（轨迹/分类签/搜索）弱化到 20%；
- * - 按住点选字母时只显示选中字母应用、落在中上约 30% 处，其他全隐藏；
- * - 松手各元素 180ms 回显，与字母回弹同一条时间线。
- * 四表面（应用中心竖/横、首页选择器竖/横）共用本文件参数与覆盖层。
+ * 字母导航 v3（Bob 2027-01-01 拍板「峰值并到 64 再开工」）：
+ * 点按、字母滑动、应用中心列表滑动共用同一套设计——一个 focus
+ * 状态量（0 常态 → 0.35 列表滑动 → 1 按住字母）连续过渡，
+ * 点按就是 focus 冲到 1 定格再回落，与滑动逐像素同形态。
+ * 708 的聚焦覆盖层（另渲染一份列表）与点按 500ms 特例已删：
+ * 聚焦＝原列表滚动到选中组（中上 30%）＋其他组原位淡出，
+ * 松手其他组原位淡回、列表不跳位。
+ *
+ * 波浪力学不降：旧内鼓 24＋整列避让 40 并成峰值 64 的一条
+ * 高斯波，整列避让/中心锚定/气泡这些与力学无关的整列位移
+ * 不再有。跟手第一：波心严格等于手指 y，逐帧直算（见
+ * WaveRail），不走 tween、不量化到字母中心。
+ * 不动清单：远处字母/轨迹/齿轮/分类签/搜索/列表其他组/首页
+ * hero·卡片·程序坞位置尺寸全不动，只许透明度；唯一在动的
+ * 位置只有字母波浪位移与列表滚动本身。
+ * 四表面（应用中心竖/横、首页选择器竖/横）共用本文件一份
+ * [RailWaveSpec]，调用点只传容器几何；横屏凝缩仅字母密度不同。
  */
-internal const val RAIL_QUIET_RELEASE_MS = 180
-internal const val RAIL_CHROME_SCROLL_ALPHA = 0.2f
-internal const val RAIL_FOCUS_TOP_FRACTION = 0.30f
+internal object RailWaveSpec {
+    /** 波浪峰值位移（dp）：旧内鼓 24＋避让 40 并入，不降幅。 */
+    const val PEAK_DP = 64f
 
-/** 当前槽内移（dp）：当前 10、±1 为 4、±2 为 1，其余静止。纯函数单测锁。 */
-internal fun railQuietOffsetDp(slotIndex: Int, focusSlot: Int): Float {
-    if (focusSlot < 0) return 0f
-    return when (abs(slotIndex - focusSlot)) {
-        0 -> 10f
-        1 -> 4f
-        2 -> 1f
+    /** 波宽 σ（dp，绝对物理宽，四表面同宽）。 */
+    const val SIGMA_DP = 51.75f
+
+    /** 纵向散开旧值（dp/槽），按参考槽高换算成物理距离公式。 */
+    const val SPREAD_DP_PER_SLOT = 8f
+    const val SPREAD_REF_SLOT_DP = 18f
+    const val SPREAD_CAP_DP = 16f
+
+    /** 聚焦淡出按物理距离连续：当前 1、远处 0.10。 */
+    const val ALPHA_SIGMA_DP = 20f
+    const val REST_ALPHA = 0.55f
+    const val FAR_ALPHA = 0.10f
+
+    /** 列表滑动时 focus 停在前段，chrome 弱化到 20%。 */
+    const val SCROLL_FOCUS = 0.35f
+    const val CHROME_SCROLL_ALPHA = 0.2f
+
+    /** 选中组滚到容器中上 30%（视线聚焦），不是靠顶。 */
+    const val FOCUS_TOP_FRACTION = 0.30f
+
+    /** focus 临界阻尼弹簧：ζ=1、k=1000，约 180ms 到位无过冲。 */
+    const val SPRING_STIFFNESS = 1000f
+    const val SPRING_DAMPING_RATIO = 1f
+
+    /**
+     * 点按定格：按下即进 focus，松手后等弹簧冲到 1 再回落，
+     * 总时长约 210ms（k=1000 临界阻尼到 99% 约 209ms）。
+     * 这不是特例时序——与滑动同一条弹簧，只是手指先松了。
+     */
+    const val TAP_FOCUS_HOLD_MS = 210L
+
+    /** 快滑震动节流（ms）。 */
+    const val TICK_THROTTLE_MS = 70L
+}
+
+/** 高斯波形：dy 为字母中心到波心（手指 y）的物理距离（dp）。 */
+internal fun railWaveGaussian(dyDp: Float): Float {
+    val s = RailWaveSpec.SIGMA_DP
+    return exp(-(dyDp * dyDp) / (2f * s * s))
+}
+
+/** 波浪横向位移（dp）：64×focus×高斯，纯位移不放大。纯函数单测锁。 */
+internal fun railWaveOffsetDp(dyDp: Float, focus: Float): Float =
+    if (!dyDp.isFinite() || kotlin.math.abs(dyDp) > 1000f) 0f
+    else RailWaveSpec.PEAK_DP * focus.coerceIn(0f, 1f) * railWaveGaussian(dyDp)
+
+/**
+ * 纵向散开（dp）：旧 8dp/槽按参考槽高 18dp 换算成物理距离
+ * 公式 8×(dy/18)×高斯，四表面一致；峰值在 dy=σ 处约 14dp，
+ * 与旧竖屏全字母峰值一致，封顶 16dp。纯函数单测锁。
+ */
+internal fun railWaveSpreadDp(dyDp: Float, focus: Float): Float =
+    if (!dyDp.isFinite() || kotlin.math.abs(dyDp) > 1000f) 0f
+    else (focus.coerceIn(0f, 1f) * RailWaveSpec.SPREAD_DP_PER_SLOT *
+        (dyDp / RailWaveSpec.SPREAD_REF_SLOT_DP) * railWaveGaussian(dyDp))
+        .coerceIn(-RailWaveSpec.SPREAD_CAP_DP, RailWaveSpec.SPREAD_CAP_DP)
+
+/**
+ * 字母透明度：常态全列 0.55；focus 升起后按物理距离连续
+ * 淡出（当前 1、远处 0.10），由 focus 插值。纯函数单测锁。
+ */
+internal fun railWaveAlpha(dyDp: Float, focus: Float): Float {
+    val s = RailWaveSpec.ALPHA_SIGMA_DP
+    val focused = RailWaveSpec.FAR_ALPHA +
+        (1f - RailWaveSpec.FAR_ALPHA) * exp(-(dyDp * dyDp) / (2f * s * s))
+    val f = focus.coerceIn(0f, 1f)
+    return RailWaveSpec.REST_ALPHA + (focused - RailWaveSpec.REST_ALPHA) * f
+}
+
+/** focus 目标：按住字母 1、列表滑动 0.35、常态 0。同一状态机三入口。 */
+internal fun railFocusTarget(scrolling: Boolean, railPressed: Boolean): Float =
+    when {
+        railPressed -> 1f
+        scrolling -> RailWaveSpec.SCROLL_FOCUS
         else -> 0f
     }
-}
 
-/** 当前槽原位略放大：当前 1.3、±1 为 1.1，其余 1。纯函数单测锁。 */
-internal fun railQuietScale(slotIndex: Int, focusSlot: Int): Float {
-    if (focusSlot < 0) return 1f
-    return when (abs(slotIndex - focusSlot)) {
-        0 -> 1.3f
-        1 -> 1.1f
-        else -> 1f
+/**
+ * 无关元素（chrome）透明度，由 focus 插值：0→全显，
+ * 0.35（列表滑动）→20%，1（按住）→全隐。位置不动，只改透明度。
+ */
+internal fun railChromeAlphaForFocus(focus: Float): Float {
+    val f = focus.coerceIn(0f, 1f)
+    return if (f <= RailWaveSpec.SCROLL_FOCUS) {
+        1f - (1f - RailWaveSpec.CHROME_SCROLL_ALPHA) *
+            (f / RailWaveSpec.SCROLL_FOCUS)
+    } else {
+        RailWaveSpec.CHROME_SCROLL_ALPHA *
+            (1f - (f - RailWaveSpec.SCROLL_FOCUS) /
+                (1f - RailWaveSpec.SCROLL_FOCUS))
     }
 }
 
-/** 无关元素透明度：按住 rail 全隐藏，滑动列表弱化 20%，常态全显。 */
-internal fun railChromeAlpha(scrolling: Boolean, railPressed: Boolean): Float =
-    when {
-        railPressed -> 0f
-        scrolling -> RAIL_CHROME_SCROLL_ALPHA
-        else -> 1f
-    }
+/**
+ * 列表其他组透明度：选中组恒全显；非选中组只在 focus 越过
+ * 列表滑动段（0.35）后原位淡出，focus=1 时全隐。无选中组
+ * （常态/列表滑动/房子）全显。位置不动、不重排版。纯函数单测锁。
+ */
+internal fun railOtherGroupAlpha(
+    focus: Float,
+    isSelected: Boolean,
+    hasSelection: Boolean,
+): Float {
+    if (!hasSelection || isSelected) return 1f
+    val f = focus.coerceIn(0f, 1f)
+    if (f <= RailWaveSpec.SCROLL_FOCUS) return 1f
+    return 1f - (f - RailWaveSpec.SCROLL_FOCUS) /
+        (1f - RailWaveSpec.SCROLL_FOCUS)
+}
 
 /** 快滑震动节流：距上次震动不足 70ms 不连震。 */
 internal fun railShouldTick(nowMs: Long, lastTickMs: Long): Boolean =
-    lastTickMs == 0L || nowMs - lastTickMs >= 70L
-
-/** 聚焦覆盖层内容：标题（字母/组名）＋该组应用。 */
-internal data class RailFocusContent(val title: String, val apps: List<AppInfo>)
+    lastTickMs == 0L || nowMs - lastTickMs >= RailWaveSpec.TICK_THROTTLE_MS
 
 /**
- * 按住项 → 只显示的那一组。空字母落最近有应用组（与列表落点
- * resolveLetterAnchor 同口径，标题报实际组）；房子无组返回 null
- * （上拉回首页手势不进聚焦层）。纯函数单测锁。
+ * 按住项 → 选中组（原列表里淡出其他组的那一组）。空字母落
+ * 最近有应用组（resolveLetterAnchor 同口径）；房子无组；
+ * 眼睛未解锁无组（下拉解锁手势不进聚焦）。纯函数单测锁。
  */
-internal fun railFocusContent(
+internal fun railFocusSection(
     item: RailItem?,
-    azGroups: List<Pair<Char, List<AppInfo>>>,
-    dockApps: List<AppInfo>,
-    unreadApps: List<AppInfo>,
-    foldApps: List<AppInfo>,
-    hiddenApps: List<AppInfo>,
+    azLetters: Set<Char>,
     hiddenUnlocked: Boolean,
-): RailFocusContent? = when (item) {
+): RailItem? = when (item) {
     null, RailItem.House -> null
-    RailItem.Star -> RailFocusContent("常用应用", dockApps)
-    RailItem.Unread -> RailFocusContent("未读", unreadApps)
-    RailItem.Fold -> RailFocusContent("不常用", foldApps)
-    RailItem.Eye -> if (hiddenUnlocked) RailFocusContent("已隐藏", hiddenApps) else null
+    RailItem.Star, RailItem.Unread, RailItem.Fold -> item
+    RailItem.Eye -> if (hiddenUnlocked) item else null
     is RailItem.Letter -> {
-        val byLetter = azGroups.toMap()
         val resolved = if (item.char == '#') {
-            if (byLetter.containsKey('#')) '#' else null
+            if ('#' in azLetters) '#' else null
         } else {
-            resolveLetterAnchor(item.char, byLetter.keys.associateWith { 0 })
+            resolveLetterAnchor(item.char, azLetters.associateWith { 0 })
         }
-        resolved?.let { RailFocusContent(it.toString(), byLetter[it].orEmpty()) }
+        resolved?.let { RailItem.Letter(it) }
     }
 }
 
-/** 首页选择器按住态 → 聚焦项（与应用中心 rail 同一聚焦层）。 */
+/** 首页选择器按住态 → 聚焦项（与应用中心 rail 同一状态机）。 */
 internal fun railFocusItemFromHome(
     target: com.bobot.ailauncher.data.UiPrefs.HomeRailTarget?,
     letter: Char?,
@@ -128,131 +183,51 @@ internal fun railFocusItemFromHome(
     com.bobot.ailauncher.data.UiPrefs.HomeRailTarget.HIDDEN -> RailItem.Eye
 }
 
-/** 无关元素透明度动画：180ms 与字母回弹同步；减动态贴合。 */
+/**
+ * 选中组落位偏移（px）：scrollToItem 的负 offset 让组顶落在
+ * 视口中上 30% 处；列表尾部内容不够时系统自动夹到最大滚动，
+ * 组停在能到的最高处。纯函数单测锁。
+ */
+internal fun railFocusScrollOffsetPx(viewportHeightPx: Int): Int =
+    -(viewportHeightPx * RailWaveSpec.FOCUS_TOP_FRACTION).toInt()
+
+/**
+ * focus 状态机：临界阻尼弹簧 ζ=1、k=1000 驱动 0/0.35/1 三档，
+ * 按下/滑动/列表滚动/松手全走这一条；减动态贴合。
+ * 返回当前 focus 值（读它即订阅，波浪/chrome/其他组共用）。
+ */
 @Composable
-internal fun rememberRailChromeAlpha(
+internal fun rememberRailFocusState(
     scrolling: Boolean,
     railPressed: Boolean,
     reduceMotion: Boolean,
-): Float {
-    val alpha by animateFloatAsState(
-        targetValue = railChromeAlpha(scrolling, railPressed),
-        animationSpec = tween(if (reduceMotion) 0 else RAIL_QUIET_RELEASE_MS),
-        label = "railChromeAlpha",
-    )
-    return alpha
-}
-
-/**
- * 聚焦覆盖层：按住时盖住列表区（rail 在其上层），只留选中组应用，
- * 组顶落在容器中上约 30% 处对齐视线；松手 180ms 淡出、内容保留到
- * 淡完不闪空。竖屏行式、横屏网格，与各自列表形态一致。
- */
-@Composable
-internal fun RailFocusOverlay(
-    content: RailFocusContent?,
-    isLandscape: Boolean,
-    reduceMotion: Boolean,
-    onLaunch: (AppInfo) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var lastContent by remember { mutableStateOf<RailFocusContent?>(null) }
-    if (content != null) lastContent = content
-    val shown = content ?: lastContent
-    val alpha by animateFloatAsState(
-        targetValue = if (content != null) 1f else 0f,
-        animationSpec = tween(if (reduceMotion) 0 else RAIL_QUIET_RELEASE_MS),
-        label = "railFocusOverlay",
-    )
-    if (shown == null || alpha <= 0.01f) return
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer { this.alpha = alpha }
-            .pageTextureBackground(alpha = 1f, bottomLift = true)
-            // 实底覆盖层吞点按，不透传到下层列表行（行自身 clickable 优先）
-            .clickable(
-                indication = null,
-                interactionSource = remember {
-                    androidx.compose.foundation.interaction.MutableInteractionSource()
-                }
-            ) {}
-            .testTag("rail_focus_overlay")
-    ) {
-        val topPad = maxHeight * RAIL_FOCUS_TOP_FRACTION
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = topPad, start = 24.dp, end = 64.dp)
-        ) {
-            Text(
-                text = shown.title,
-                fontSize = AILauncherType.Title.fontSize,
-                fontWeight = FontWeight.SemiBold,
-                color = AILauncherColors.current.AccentDeep,
+): State<Float> {
+    val target = railFocusTarget(scrolling, railPressed)
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(target, reduceMotion) {
+        if (reduceMotion) {
+            anim.snapTo(target)
+        } else {
+            anim.animateTo(
+                target,
+                spring(
+                    dampingRatio = RailWaveSpec.SPRING_DAMPING_RATIO,
+                    stiffness = RailWaveSpec.SPRING_STIFFNESS,
+                )
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            if (isLandscape) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(6),
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                ) {
-                    shown.apps.forEach { app ->
-                        item(key = app.packageName) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onLaunch(app) }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp)
-                            ) {
-                                AppIconImage(
-                                    drawable = app.icon,
-                                    contentDescription = app.label.toString(),
-                                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = app.label.toString(),
-                                    fontSize = AILauncherType.Footnote.fontSize,
-                                    color = AILauncherColors.current.Title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    shown.apps.forEach { app ->
-                        item(key = app.packageName) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onLaunch(app) }
-                                    .padding(vertical = 8.dp, horizontal = 8.dp)
-                            ) {
-                                AppIconImage(
-                                    drawable = app.icon,
-                                    contentDescription = app.label.toString(),
-                                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                                )
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Text(
-                                    text = app.label.toString(),
-                                    fontSize = AILauncherType.BodyLarge.fontSize,
-                                    color = AILauncherColors.current.Title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
+    return remember { derivedStateOf { anim.value } }
 }
+
+/** focus 当前值版（波浪逐帧算位移用，读值即订阅重组）。 */
+@Composable
+internal fun rememberRailFocusValue(
+    scrolling: Boolean,
+    railPressed: Boolean,
+    reduceMotion: Boolean,
+): Float = rememberRailFocusState(scrolling, railPressed, reduceMotion).value
+
+/** 组淡出修饰：只改透明度，位置尺寸不动（不动清单）。 */
+internal fun Modifier.railGroupAlpha(alphaProvider: () -> Float): Modifier =
+    graphicsLayer { alpha = alphaProvider() }

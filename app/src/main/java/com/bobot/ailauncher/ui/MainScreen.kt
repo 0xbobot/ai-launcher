@@ -56,6 +56,9 @@ import com.bobot.ailauncher.ui.apps.AppRail
 import com.bobot.ailauncher.ui.apps.RAIL_FRACTION_LANDSCAPE
 import com.bobot.ailauncher.ui.apps.RAIL_FRACTION_PORTRAIT
 import com.bobot.ailauncher.ui.apps.buildRailItems
+import com.bobot.ailauncher.ui.apps.railChromeAlphaForFocus
+import com.bobot.ailauncher.ui.apps.rememberRailFocusState
+import com.bobot.ailauncher.ui.theme.rememberReduceMotion
 import com.bobot.ailauncher.ui.apps.railLettersFromVisibleApps
 import com.bobot.ailauncher.ui.apps.PullUpDock
 import com.bobot.ailauncher.ui.glass.GlassBackdropState
@@ -290,6 +293,15 @@ private fun HomeHost(
         animationSpec = tween(PetMotion.FadeHandoff),
         label = "dockAlpha",
     )
+    // v3 一套状态机：首页 picker 按住时 hero/卡片/程序坞只淡
+    // 不移（不动清单），与应用中心 chrome 同一 focus 弹簧；
+    // D3 打开后应用中心接管，程序坞层不再淡（列表在里面）。
+    var pickerActive by remember { mutableStateOf(false) }
+    val pickerFocusState = rememberRailFocusState(
+        scrolling = false,
+        railPressed = pickerActive,
+        reduceMotion = rememberReduceMotion(),
+    )
 
     // 玻璃试点批（docs/GLASS_DESIGN.md §9）：背景源 + 玻璃状态宿主。
     // 背景层（内绘系统壁纸 + 罩纱）整体录入图层，供 Dock / TODAY 卡取材；
@@ -351,6 +363,12 @@ private fun HomeHost(
         // v0.68.6：cleanHome 传入 HomeScreen——D3 应用中心打开时取消右边缘
         // 系统手势豁免，让系统返回手势正常工作（之前漏传，恒为 true，
         // 豁免在应用中心也生效，吃掉了系统返回）
+        Box(
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                alpha = if (dockState == DockState.D3) 1f
+                    else railChromeAlphaForFocus(pickerFocusState.value)
+            }
+        ) {
         HomeScreen(
             onOpenAppDrawer = onOpenAppDrawer,
             cleanHome = dockState != DockState.D3,
@@ -375,6 +393,7 @@ private fun HomeHost(
                 else -> 0f
             },
         )
+        }
         // 上拉 Dock（常驻）：悬浮卡 D1/D2 + 全屏 D3 应用中心，手势切换
         // v0.68.32：扇形展开时 Dock 淡出到 0.3（视觉让位）
         PullUpDock(
@@ -382,7 +401,10 @@ private fun HomeHost(
             onStateChange = onStateChange,
             onD3SwipeRight = onD3SwipeRight,
             homeResetSignal = homeResetSignal,
-            modifier = Modifier.graphicsLayer { alpha = dockAlpha },
+            modifier = Modifier.graphicsLayer {
+                alpha = dockAlpha * if (dockState == DockState.D3) 1f
+                    else railChromeAlphaForFocus(pickerFocusState.value)
+            },
             // v0.68.169（盲操扇形找回）：Dock bounds 改由单元回调上报——
             // 旧外层 modifier 的 onGloballyPositioned 挂在 fillMaxSize 根上，
             // 捕获的是整屏矩形，致仲裁全屏排除、扇形失效。D3 显式 null
@@ -397,7 +419,6 @@ private fun HomeHost(
         // 长按震动后选择器浮现；手指一动就由应用中心接管（D3 淡入）；picker 会话在 D3 打开后
         // 继续存活（手势不断），手指不松开可继续滑动；松手后 picker 撤下，D3 自己的 rail 接管
         val hapticView = LocalView.current
-        var pickerActive by remember { mutableStateOf(false) }
         var pickerIndex by remember { mutableIntStateOf(-1) }
         // 451：卡片叠层带（根坐标上下缘 px），传给首页 picker 断带用；无卡为 null。
         val cardStackBandPx by UiPrefs.cardStackBandPx.collectAsState()

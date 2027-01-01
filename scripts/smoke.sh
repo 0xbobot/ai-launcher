@@ -3195,7 +3195,7 @@ if [ "$UX_AC_OK" = 1 ]; then
     ng "ux-starred-drag"
     log "ux starred drag: fewer than 2 drag handles found"
   fi
-# --- 32j2. 字母导航安静版聚焦帧：按住 rail 只显示选中组（覆盖层节点）---
+# --- 32j2. 字母导航 v3 聚焦帧：按住 rail 原列表聚焦（无覆盖层）---
   ux_dump ux_rail0
   UX_RAIL=$(ux_node ux_rail0 rid appcenter_rail || true)
   if [ -n "$UX_RAIL" ]; then
@@ -3209,10 +3209,24 @@ if [ "$UX_AC_OK" = 1 ]; then
     ux_dump ux_rail_focus
     wait $UX_HOLD_PID || true
     sleep 1
-    if grep -q 'resource-id="rail_focus_overlay"' "$OUT/ux_rail_focus.xml" 2> /dev/null; then
+    # 一套设计断言：聚焦标记在场 + 原列表在场 + 无覆盖层节点
+    if grep -q 'resource-id="rail_wave_focus"' "$OUT/ux_rail_focus.xml" 2> /dev/null \
+        && grep -q 'resource-id="appcenter_list"' "$OUT/ux_rail_focus.xml" 2> /dev/null \
+        && ! grep -q 'resource-id="rail_focus_overlay"' "$OUT/ux_rail_focus.xml" 2> /dev/null; then
       ok "ux-rail-focus"
     else
       ng "ux-rail-focus"
+    fi
+    # 点按与滑动同形态：点按 rail 后仍是原列表、无覆盖层
+    adb shell input tap "$UX_RX" "$UX_RY" || true
+    sleep 1
+    shot "rail-tap-focus"
+    ux_dump ux_rail_tap
+    if grep -q 'resource-id="appcenter_list"' "$OUT/ux_rail_tap.xml" 2> /dev/null \
+        && ! grep -q 'resource-id="rail_focus_overlay"' "$OUT/ux_rail_tap.xml" 2> /dev/null; then
+      ok "ux-rail-tap-same-form"
+    else
+      ng "ux-rail-tap-same-form"
     fi
   else
     ng "ux-rail-focus"

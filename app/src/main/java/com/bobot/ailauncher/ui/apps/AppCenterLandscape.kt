@@ -216,6 +216,25 @@ internal fun AppCenterLandscape(
     var railFocusItem by remember { mutableStateOf<RailItem?>(null) }
     val effectiveRailFocus = railFocusItem
         ?: railFocusItemFromHome(homeTarget, homeLetter)
+    // v3 一套状态机（与竖屏同一份 RailWaveSpec）：网格滑动
+    // focus 0.35、按住字母 focus 1，其他组原位淡出无覆盖层。
+    val railFocusState = rememberRailFocusState(
+        scrolling = gridState.isScrollInProgress,
+        railPressed = effectiveRailFocus != null,
+        reduceMotion = reduceMotion,
+    )
+    val focusSection = railFocusSection(
+        effectiveRailFocus,
+        azGroups.mapTo(mutableSetOf()) { it.first },
+        hiddenUnlocked,
+    )
+    fun groupAlpha(section: RailItem?): () -> Float = {
+        railOtherGroupAlpha(
+            railFocusState.value,
+            isSelected = section != null && focusSection == section,
+            hasSelection = focusSection != null,
+        )
+    }
     LaunchedEffect(gridState.isScrollInProgress) {
         onGridScrollingChange(gridState.isScrollInProgress)
     }
@@ -238,14 +257,6 @@ internal fun AppCenterLandscape(
     val contentStartExtra = (cutoutLeft - 16.dp).coerceAtLeast(0.dp)
     // 横屏 rail 房子上拉（Bob 2026-10-24：与竖屏一致补房子项）：进度由
     // WaveRail 拖动回调驱动，≥1 提交一次回首页；松手后复位（见 onRelease）。
-    var housePull by remember { mutableStateOf(0f) }
-    var housePullCommitted by remember { mutableStateOf(false) }
-    // 横屏隐藏补齐（竖屏同款 eyePull 语义）：👁下拉进度由 WaveRail 拖动
-    // 回调驱动，≥1 提交一次生物识别解锁；松手后复位并重新武装。
-    var eyePull by remember { mutableStateOf(0f) }
-    var eyePullCommitted by remember { mutableStateOf(false) }
-    var eyePullArmed by remember { mutableStateOf(true) }
-    var lastEyePull by remember { mutableStateOf(0f) }
     val onUnlockHiddenAppsState = rememberUpdatedState(onUnlockHiddenApps)
     val hapticView = LocalView.current
     // 初始从 A 开始（Bob 2026-10-24）：首次进入且非搜索态时定位一次。
@@ -396,7 +407,10 @@ internal fun AppCenterLandscape(
             resolveHomeTargetAnchor(
                 homeTarget, homeLetter, anchors.letters, anchors.fav, anchors.hidden
             )?.let { anchor ->
-                gridState.scrollToItem(anchor)
+                gridState.scrollToItem(
+                    anchor,
+                    railFocusScrollOffsetPx(gridState.layoutInfo.viewportSize.height)
+                )
             }
         }
 
@@ -615,7 +629,21 @@ internal fun AppCenterLandscape(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    var currentSection: RailItem? = null
                     gridItems.forEachIndexed { index, gridItem ->
+                        when (gridItem) {
+                            is LandscapeGridItem.GroupLabel ->
+                                currentSection = landscapeTitleRailItem(gridItem.title)
+                            is LandscapeGridItem.FoldHeader,
+                            is LandscapeGridItem.FoldFooter ->
+                                currentSection = RailItem.Fold
+                            is LandscapeGridItem.UnlockHidden ->
+                                currentSection = RailItem.Eye
+                            else -> {}
+                        }
+                        val itemSection =
+                            if (gridItem is LandscapeGridItem.App && gridItem.isUnread)
+                                RailItem.Unread else currentSection
                         when (gridItem) {
                             is LandscapeGridItem.GroupLabel -> {
                                 // 组标回行上方整行小字（双手分工稿）：不再
@@ -629,7 +657,9 @@ internal fun AppCenterLandscape(
                                         text = gridItem.title,
                                         style = AILauncherType.Title,
                                         color = AILauncherColors.current.Title,
-                                        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
+                                        modifier = Modifier
+                                            .railGroupAlpha(groupAlpha(itemSection))
+                                            .padding(top = 10.dp, bottom = 2.dp)
                                     )
                                 }
                             }
@@ -643,7 +673,10 @@ internal fun AppCenterLandscape(
                                 // 横屏图标网格：不常用行占满一行，放在网格最下方
                                 // （稿子里的“不常用 · N 个”＋分隔线，字色弱化）。
                                 item(key = "fold-header", span = { GridItemSpan(maxLineSpan) }) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth()
+                                            .railGroupAlpha(groupAlpha(itemSection))
+                                    ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -686,6 +719,7 @@ internal fun AppCenterLandscape(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .railGroupAlpha(groupAlpha(itemSection))
                                             .padding(start = 16.dp, end = 8.dp)
                                     ) {
                                         TextButton(onClick = { onUnfold() }) {
@@ -703,7 +737,10 @@ internal fun AppCenterLandscape(
                                 // 图标区放指纹图标（竖屏锁定行同款）；点按触发指纹/面部解锁，
                                 // 生物识别本身归真机验收。
                                 item(key = "hidden-unlock") {
-                                    UnlockHiddenCell(onUnlock = { onUnlockHiddenAppsState.value() })
+                                    UnlockHiddenCell(
+                                        onUnlock = { onUnlockHiddenAppsState.value() },
+                                        modifier = Modifier.railGroupAlpha(groupAlpha(itemSection))
+                                    )
                                 }
                             }
                             is LandscapeGridItem.App -> {
@@ -715,6 +752,7 @@ internal fun AppCenterLandscape(
                                 item(key = "app:$index:$pkg") {
                                     if (gridItem.isUnread) {
                                         LandscapeGridAppCell(
+                                            modifier = Modifier.railGroupAlpha(groupAlpha(itemSection)),
                                             app = gridItem.app,
                                             // 置顶图钉（Bob 2026-12-20）：横屏未读格与
                                             // 竖屏未读行同款，置顶才画（格内判）。
@@ -728,6 +766,7 @@ internal fun AppCenterLandscape(
                                         )
                                     } else {
                                         LandscapeGridAppCell(
+                                            modifier = Modifier.railGroupAlpha(groupAlpha(itemSection)),
                                             app = gridItem.app,
                                             // Unit 适配（同搜索行）：包一层 lambda 丢返回值。
                                             onLaunch = { onLaunch(it) }
@@ -817,15 +856,7 @@ internal fun AppCenterLandscape(
                             ) { }
                     )
                 }
-                RailFocusOverlay(
-                    content = railFocusContent(
-                        effectiveRailFocus, azGroups, favApps, unreadApps,
-                        foldApps, hiddenApps, hiddenUnlocked,
-                    ),
-                    isLandscape = true,
-                    reduceMotion = reduceMotion,
-                    onLaunch = { onLaunch(it) },
-                )
+                // v3：无覆盖层——聚焦就是原网格滚动＋其他组原位淡出
                 }
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -839,159 +870,24 @@ internal fun AppCenterLandscape(
             // 否则进场手势未松手时首页 picker rail 与本 rail 同时在场）
             // Bob 2026-11-03：搜索后隐藏字母导航（同竖屏门）
             if (homeTarget == null && searchResults == null && !filterActive) {
-            // 横屏 glide（2026-12-03，问题 1：竖屏 v0.68.93 同款搬过来）——
-            // 旧 scrollToLetter 每换一个字母就新起一个 animateScrollToItem，
-            // 拖动中互相取消/重启，网格到不了目标（Bob 2026-12-03 录像：
-            // 气泡 F→G→H→N 跟手、网格 6 秒一格没动）。只记最新目标，单个
-            // effect 等一帧把同帧多次改向合并成一次瞬时落位，网格位置与
-            // 手指字母严格对应；点按字母同走此路（瞬时落位）。
-            var glideTarget by remember { mutableStateOf<Char?>(null) }
-            var latestGlideLetter by remember { mutableStateOf<Char?>(null) }
-            LaunchedEffect(glideTarget) {
-                val letter = glideTarget ?: return@LaunchedEffect
-                withFrameNanos { }
-                val anchor = anchors.letters[letter] ?: return@LaunchedEffect
-                if (gridState.firstVisibleItemIndex != anchor ||
-                    gridState.firstVisibleItemScrollOffset != 0
-                ) {
-                    gridState.scrollToItem(anchor)
-                }
-            }
-            val glideToLetter: (Char) -> Unit = { letter ->
-                latestGlideLetter = letter
-                glideTarget = letter
-            }
-            val stopGlide: () -> Unit = {
-                railFocusItem = null
-                onRailFocusChange(null)
-                // 松手收尾——最后一次改向的目标可能还差一帧没落位（effect
-                // 等帧期间松手），按最后记录的字母补一次瞬时落位，已在位
-                // 则无操作；下面的 pull 复位沿 onRelease 旧口径。
-                latestGlideLetter?.let { letter ->
-                    val anchor = anchors.letters[letter]
-                    if (anchor != null && gridState.firstVisibleItemIndex != anchor) {
-                        scope.launch { gridState.scrollToItem(anchor) }
-                    }
-                }
-                housePull = 0f
-                housePullCommitted = false
-                eyePull = 0f
-                eyePullCommitted = false
-                eyePullArmed = true
-            }
-            // 右侧挖孔：rail 整块左让 cutoutRight（无右侧挖孔时为 0，
-            // 布局不变）；不要只修左不修右。
-            // 字母导航底端止于搜索钮上方（双手分工稿）：右拇指沿弧
-            // scrub 不与右下搜索钮抢位；底部留 72dp（钮 48＋底距）。
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .padding(end = cutoutRight, bottom = 72.dp)
-            ) {
-            AppRail(
-                // 字母导航完全统一（Bob 2026-10-25 追问）：项目表走三处共用的
-                // buildRailItems（RailItems.kt），构造与此前逐字一致，仅换调用；
-                // letters 即调用点按 azGroups 派生的有应用字母集（与竖屏同源）。
-                // Bob 2026-11-03 回滚：👁 门回 409 加过滤前——只看隐藏分区非空
-                items = remember(favApps, hiddenApps, letters, foldApps, unreadApps) {
-                    buildRailItems(favApps.isNotEmpty(), letters, hiddenApps.isNotEmpty(), hasFold = foldApps.isNotEmpty(), hasUnread = unreadApps.isNotEmpty())
-                },
-                onActiveItem = { item ->
-                    railFocusItem = item
-                    onRailFocusChange(item)
-                    // 466（竖屏同款）：非字母项不是 glide——松手时 stopGlide
-                    // 不许弹回任何字母。latestGlideLetter 只在字母路径
-                    // （glideToLetter）赋值，滑过字母再到 ★/✉ 时清掉两者，
-                    // 松手补位便不再触发。
-                    if (item !is RailItem.Letter) {
-                        latestGlideLetter = null
-                        glideTarget = null
-                    }
-                    when (item) {
-                        // 竖屏同口径：点房子本身不跳转，回首页走上拉手势。
-                        is RailItem.House -> {}
-                        is RailItem.Star -> {
-                            scope.launch { gridState.scrollToItem(anchors.fav ?: 0) }
-                        }
-                        // 横屏隐藏补齐（竖屏同款）：未解锁时点 👁触发生物
-                        // 识别解锁；解锁后点 👁滚到隐藏列。
-                        is RailItem.Eye -> {
-                            if (!hiddenUnlocked) {
-                                onUnlockHiddenAppsState.value()
-                            } else {
-                                anchors.hidden?.let { idx ->
-                                    scope.launch { gridState.scrollToItem(idx) }
-                                }
-                            }
-                        }
-                        is RailItem.Letter -> {
-                            // 找该字母或之后最近有应用的字母（过滤后一般直
-                            // 中，兜底保留作保险），走 glide（瞬时落位）。
-                            resolveLetterAnchor(item.char, anchors.letters)?.let { c ->
-                                glideToLetter(c)
-                            }
-                        }
-                        // 折叠组（419）：收纳盒专位 → 折叠区头所在项
-                        is RailItem.Fold -> {
-                            anchors.fold?.let { idx ->
-                                scope.launch { gridState.scrollToItem(idx) }
-                            }
-                        }
-                        // 未读组：信封专位 → 未读应用所在项（464 起区头已删）
-                        is RailItem.Unread -> {
-                            anchors.unread?.let { idx ->
-                                scope.launch { gridState.scrollToItem(idx) }
-                            }
-                        }
-                        else -> {}
-                    }
-                },
-                // 房子上拉回首页：与竖屏 housePull 语义一致（≥1 提交一次）。
-                housePull = housePull,
-                onHousePull = { p ->
-                    if (!housePullCommitted && p >= 1f) {
-                        housePullCommitted = true
-                        hapticView.confirmHaptic()
-                        onHeaderSwipeRightState.value()
-                    }
-                    housePull = p.coerceIn(0f, 1f)
-                },
-                // 👁下拉解锁：与竖屏 eyePull 语义一致（≥1 提交一次生物
-                // 识别；未解锁时才生效，解锁后下拉不再触发）。
-                eyePull = eyePull,
-                onEyePull = { p ->
-                    if (!eyePullCommitted && eyePullArmed && !hiddenUnlocked) {
-                        val cp = p.coerceIn(0f, 1f)
-                        eyePull = cp
-                        if (cp >= 0.5f && lastEyePull < 0.5f) {
-                            hapticView.tickHaptic()
-                        }
-                        if (cp >= 1f) {
-                            eyePullCommitted = true
-                            eyePullArmed = false
-                            hapticView.confirmHaptic()
-                            onUnlockHiddenAppsState.value()
-                            eyePull = 0f
-                            lastEyePull = 0f
-                            eyePullCommitted = false
-                        }
-                        lastEyePull = cp
-                    }
-                },
-                onRelease = stopGlide,
-                // Rail 高度跟随容器（Bob 2026-10-24）：不再写死 400dp（横屏
-                // 屏高不足时上下裁字母），占比 0.95；段标签走 RailLabel token，
-                // 全字母/凝缩按尺寸自适应。对比度拉满——透明度 1.0；触控列宽与竖屏同为 48dp
-                // （此前默认 44dp，modifier 上 56dp 被列宽覆盖、属于死码，
-                // 随之删除）。
-                railHeight = null,
-                railFraction = RAIL_FRACTION_LANDSCAPE,
-                letterAlpha = 1f,
-                railWidth = 48.dp,
-                modifier = Modifier
-                    .fillMaxHeight()
-            )
-            }  // Box：右侧挖孔让位结束
+                LandscapeRailSection(
+                    gridState = gridState,
+                    gridItems = gridItems,
+                    anchors = anchors,
+                    favApps = favApps,
+                    hiddenApps = hiddenApps,
+                    letters = letters,
+                    foldApps = foldApps,
+                    unreadApps = unreadApps,
+                    hiddenUnlocked = hiddenUnlocked,
+                    cutoutRight = cutoutRight,
+                    onRailFocusChange = { item ->
+                        railFocusItem = item
+                        onRailFocusChange(item)
+                    },
+                    onUnlockHiddenApps = { onUnlockHiddenAppsState.value() },
+                    onHeaderSwipeRight = { onHeaderSwipeRightState.value() },
+                )
             }  // Rail 隐藏门结束（搜索态 / 键盘弹出 / 主屏 picker 会话）
         }
         // 应用中心底部上滑已删除（Bob 2026-11-03：避免操作干扰）。
@@ -999,7 +895,223 @@ internal fun AppCenterLandscape(
 }
 
 
-/** 横屏顶部轨/筛选标题（安静版抽出，守函数规模棘轮）：滑动弱化、按住隐藏。 */
+/**
+ * 横屏 rail 段（v3 抽出守函数规模棘轮）：glide 落位（选中组
+ * 中上 30%）+ AppRail，参数与竖屏同一份 RailWaveSpec。
+ */
+@Composable
+private fun LandscapeRailSection(
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    gridItems: List<LandscapeGridItem>,
+    anchors: LandscapeGridAnchors,
+    favApps: List<AppInfo>,
+    hiddenApps: List<AppInfo>,
+    letters: List<Char>,
+    foldApps: List<AppInfo>,
+    unreadApps: List<AppInfo>,
+    hiddenUnlocked: Boolean,
+    cutoutRight: androidx.compose.ui.unit.Dp,
+    onRailFocusChange: (RailItem?) -> Unit,
+    onUnlockHiddenApps: () -> Unit,
+    onHeaderSwipeRight: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val hapticView = LocalView.current
+    var housePull by remember { mutableStateOf(0f) }
+    var housePullCommitted by remember { mutableStateOf(false) }
+    var eyePull by remember { mutableStateOf(0f) }
+    var eyePullCommitted by remember { mutableStateOf(false) }
+    var eyePullArmed by remember { mutableStateOf(true) }
+    var lastEyePull by remember { mutableStateOf(0f) }
+        // 横屏 glide（2026-12-03，问题 1：竖屏 v0.68.93 同款搬过来）——
+        // 旧 scrollToLetter 每换一个字母就新起一个 animateScrollToItem，
+        // 拖动中互相取消/重启，网格到不了目标（Bob 2026-12-03 录像：
+        // 气泡 F→G→H→N 跟手、网格 6 秒一格没动）。只记最新目标，单个
+        // effect 等一帧把同帧多次改向合并成一次瞬时落位，网格位置与
+        // 手指字母严格对应；点按字母同走此路（瞬时落位）。
+        var glideTarget by remember { mutableStateOf<Char?>(null) }
+        var latestGlideLetter by remember { mutableStateOf<Char?>(null) }
+        LaunchedEffect(glideTarget) {
+            val letter = glideTarget ?: return@LaunchedEffect
+            withFrameNanos { }
+            val anchor = anchors.letters[letter] ?: return@LaunchedEffect
+            val offsetPx = railFocusScrollOffsetPx(
+                gridState.layoutInfo.viewportSize.height
+            )
+            if (gridState.firstVisibleItemIndex != anchor ||
+                gridState.firstVisibleItemScrollOffset != offsetPx
+            ) {
+                gridState.scrollToItem(anchor, offsetPx)
+            }
+        }
+        val glideToLetter: (Char) -> Unit = { letter ->
+            latestGlideLetter = letter
+            glideTarget = letter
+        }
+        val stopGlide: () -> Unit = {
+            onRailFocusChange(null)
+            // 松手收尾——最后一次改向的目标可能还差一帧没落位（effect
+            // 等帧期间松手），按最后记录的字母补一次瞬时落位，已在位
+            // 则无操作；下面的 pull 复位沿 onRelease 旧口径。
+            latestGlideLetter?.let { letter ->
+                val anchor = anchors.letters[letter]
+                if (anchor != null && gridState.firstVisibleItemIndex != anchor) {
+                    scope.launch {
+                        gridState.scrollToItem(
+                            anchor,
+                            railFocusScrollOffsetPx(
+                                gridState.layoutInfo.viewportSize.height
+                            )
+                        )
+                    }
+                }
+            }
+            housePull = 0f
+            housePullCommitted = false
+            eyePull = 0f
+            eyePullCommitted = false
+            eyePullArmed = true
+        }
+        // 右侧挖孔：rail 整块左让 cutoutRight（无右侧挖孔时为 0，
+        // 布局不变）；不要只修左不修右。
+        // 字母导航底端止于搜索钮上方（双手分工稿）：右拇指沿弧
+        // scrub 不与右下搜索钮抢位；底部留 72dp（钮 48＋底距）。
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(end = cutoutRight, bottom = 72.dp)
+        ) {
+        AppRail(
+            // 字母导航完全统一（Bob 2026-10-25 追问）：项目表走三处共用的
+            // buildRailItems（RailItems.kt），构造与此前逐字一致，仅换调用；
+            // letters 即调用点按 azGroups 派生的有应用字母集（与竖屏同源）。
+            // Bob 2026-11-03 回滚：👁 门回 409 加过滤前——只看隐藏分区非空
+            items = remember(favApps, hiddenApps, letters, foldApps, unreadApps) {
+                buildRailItems(favApps.isNotEmpty(), letters, hiddenApps.isNotEmpty(), hasFold = foldApps.isNotEmpty(), hasUnread = unreadApps.isNotEmpty())
+            },
+            onActiveItem = { item ->
+                onRailFocusChange(item)
+                // 466（竖屏同款）：非字母项不是 glide——松手时 stopGlide
+                // 不许弹回任何字母。latestGlideLetter 只在字母路径
+                // （glideToLetter）赋值，滑过字母再到 ★/✉ 时清掉两者，
+                // 松手补位便不再触发。
+                if (item !is RailItem.Letter) {
+                    latestGlideLetter = null
+                    glideTarget = null
+                }
+                when (item) {
+                    // 竖屏同口径：点房子本身不跳转，回首页走上拉手势。
+                    is RailItem.House -> {}
+                    is RailItem.Star -> {
+                        scope.launch { gridState.scrollToItem(anchors.fav ?: 0) }
+                    }
+                    // 横屏隐藏补齐（竖屏同款）：未解锁时点 👁触发生物
+                    // 识别解锁；解锁后点 👁滚到隐藏列。
+                    is RailItem.Eye -> {
+                        if (!hiddenUnlocked) {
+                            onUnlockHiddenApps()
+                        } else {
+                            anchors.hidden?.let { idx ->
+                                scope.launch {
+                                    gridState.scrollToItem(
+                                        idx,
+                                        railFocusScrollOffsetPx(
+                                            gridState.layoutInfo.viewportSize.height
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    is RailItem.Letter -> {
+                        // 找该字母或之后最近有应用的字母（过滤后一般直
+                        // 中，兜底保留作保险），走 glide（瞬时落位）。
+                        resolveLetterAnchor(item.char, anchors.letters)?.let { c ->
+                            glideToLetter(c)
+                        }
+                    }
+                    // 折叠组（419）：收纳盒专位 → 折叠区头所在项
+                    is RailItem.Fold -> {
+                        anchors.fold?.let { idx ->
+                            scope.launch {
+                                gridState.scrollToItem(
+                                    idx,
+                                    railFocusScrollOffsetPx(
+                                        gridState.layoutInfo.viewportSize.height
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    // 未读组：信封专位 → 未读应用所在项（464 起区头已删）
+                    is RailItem.Unread -> {
+                        anchors.unread?.let { idx ->
+                            scope.launch {
+                                gridState.scrollToItem(
+                                    idx,
+                                    railFocusScrollOffsetPx(
+                                        gridState.layoutInfo.viewportSize.height
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    else -> {}
+                }
+            },
+            // 房子上拉回首页：与竖屏 housePull 语义一致（≥1 提交一次）。
+            housePull = housePull,
+            onHousePull = { p ->
+                if (!housePullCommitted && p >= 1f) {
+                    housePullCommitted = true
+                    hapticView.confirmHaptic()
+                    onHeaderSwipeRight()
+                }
+                housePull = p.coerceIn(0f, 1f)
+            },
+            // 👁下拉解锁：与竖屏 eyePull 语义一致（≥1 提交一次生物
+            // 识别；未解锁时才生效，解锁后下拉不再触发）。
+            eyePull = eyePull,
+            onEyePull = { p ->
+                if (!eyePullCommitted && eyePullArmed && !hiddenUnlocked) {
+                    val cp = p.coerceIn(0f, 1f)
+                    eyePull = cp
+                    if (cp >= 0.5f && lastEyePull < 0.5f) {
+                        hapticView.tickHaptic()
+                    }
+                    if (cp >= 1f) {
+                        eyePullCommitted = true
+                        eyePullArmed = false
+                        hapticView.confirmHaptic()
+                        onUnlockHiddenApps()
+                        eyePull = 0f
+                        lastEyePull = 0f
+                        eyePullCommitted = false
+                    }
+                    lastEyePull = cp
+                }
+            },
+            onRelease = stopGlide,
+            // Rail 高度跟随容器（Bob 2026-10-24）：不再写死 400dp（横屏
+            // 屏高不足时上下裁字母），占比 0.95；段标签走 RailLabel token，
+            // 全字母/凝缩按尺寸自适应。对比度拉满——透明度 1.0；触控列宽与竖屏同为 48dp
+            // （此前默认 44dp，modifier 上 56dp 被列宽覆盖、属于死码，
+            // 随之删除）。
+            railHeight = null,
+            railFraction = RAIL_FRACTION_LANDSCAPE,
+            letterAlpha = 1f,
+            railWidth = 48.dp,
+            listScrolling = gridState.isScrollInProgress,
+            scrollCenterItem = landscapeScrollCenterItem(
+                gridItems, gridState.firstVisibleItemIndex
+            ),
+            modifier = Modifier
+                .fillMaxHeight()
+        )
+        }  // Box：右侧挖孔让位结束
+}
+
+/** 横屏顶部轨/筛选标题（抽出守函数规模棘轮）：随同一 focus 弱化/隐藏。 */
 @Composable
 private fun LandscapeTrailChrome(
     filterTitle: String?,
@@ -1017,12 +1129,14 @@ private fun LandscapeTrailChrome(
     // 回顶星保留首槽（星保留同竖屏纯函数）；筛选/搜索态
     // 轨让位标题完整词，同高互斥不跳。齿轮随滚动推走
     // （位移同竖屏 settingsGearPushOffsetPx）。
-    val chromeAlpha = rememberRailChromeAlpha(
+    val focusState = rememberRailFocusState(
         scrolling = gridState.isScrollInProgress,
         railPressed = railPressed,
         reduceMotion = reduceMotion,
     )
-    Box(modifier = Modifier.graphicsLayer { alpha = chromeAlpha }) {
+    Box(modifier = Modifier.graphicsLayer {
+        alpha = railChromeAlphaForFocus(focusState.value)
+    }) {
     if (filterTitle != null) {
         Box(
             modifier = Modifier.fillMaxWidth()
@@ -1233,6 +1347,36 @@ internal sealed interface LandscapeGridItem {
     data object FoldFooter : LandscapeGridItem
     /** 隐藏组锁定态第一格「解锁查看」：按应用格样式，点按触发解锁 */
     data object UnlockHidden : LandscapeGridItem
+}
+
+/** 组标签标题 → rail 项（v3 组淡出/波峰跟随用，纯函数）。 */
+internal fun landscapeTitleRailItem(title: String): RailItem? = when (title) {
+    "收藏" -> RailItem.Star
+    "未读" -> RailItem.Unread
+    "已隐藏" -> RailItem.Eye
+    else -> title.singleOrNull()?.takeIf { it in 'A'..'Z' }
+        ?.let { RailItem.Letter(it) }
+}
+
+/** 网格滑动时首组 rail 项：首个可见项往前最近的组标签。纯函数单测锁。 */
+internal fun landscapeScrollCenterItem(
+    items: List<LandscapeGridItem>,
+    firstVisibleIndex: Int,
+): RailItem? {
+    if (items.isEmpty()) return null
+    var section: RailItem? = null
+    for (i in 0..firstVisibleIndex.coerceIn(0, items.lastIndex)) {
+        when (val item = items[i]) {
+            is LandscapeGridItem.GroupLabel ->
+                section = landscapeTitleRailItem(item.title)
+            is LandscapeGridItem.FoldHeader -> section = RailItem.Fold
+            is LandscapeGridItem.UnlockHidden -> section = RailItem.Eye
+            is LandscapeGridItem.App ->
+                if (item.isUnread) section = RailItem.Unread
+            else -> {}
+        }
+    }
+    return section
 }
 
 /**

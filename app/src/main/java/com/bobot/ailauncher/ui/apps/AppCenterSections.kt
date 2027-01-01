@@ -611,6 +611,23 @@ internal data class AppCenterStickyTrailState(
     val nextEntry: AppCenterStickyTrailEntry?,
 )
 
+/** 轨段 → rail 项（v3 列表滑动波峰跟随首组用）。 */
+internal fun stickySectionRailItem(section: AppCenterStickySection): RailItem? =
+    when (section.badge) {
+        AppCenterStickyBadge.Dock -> RailItem.Star
+        AppCenterStickyBadge.Unread -> RailItem.Unread
+        AppCenterStickyBadge.Letter -> section.letter?.let { RailItem.Letter(it) }
+        AppCenterStickyBadge.Fold -> RailItem.Fold
+        AppCenterStickyBadge.Hidden -> RailItem.Eye
+    }
+
+/** 当前首组 rail 项：下一个待收段即视口首组，无则最后已滚过段。 */
+internal fun stickyTrailCurrentRailItem(
+    trail: AppCenterStickyTrailState,
+): RailItem? =
+    (trail.nextEntry?.section ?: trail.passedEntries.lastOrNull()?.section)
+        ?.let { stickySectionRailItem(it) }
+
 /** 轨容量 9 格：可见窗口是最近 9 个，左→右最新→最旧。 */
 internal const val AppCenterStickyTrailCapacity = 9
 
@@ -1872,6 +1889,8 @@ fun LazyListScope.AppCenterDockSection(
     // 常驻太吵；行长按弹窗不变。
     dockEditMode: Boolean = false,
     onToggleDockEditMode: () -> Unit = {},
+    // v3 聚焦：非选中组原位淡出（只改透明度，位置不动）
+    groupAlpha: () -> Float = { 1f },
 ) {
     // v0.25.7：去掉"全部应用"标题（Bob）
     // v0.41.31（Bob）：Dock 分区——A 之前，像隐藏分区一样；
@@ -1882,6 +1901,7 @@ fun LazyListScope.AppCenterDockSection(
             AppCenterGroupHeader(
                 icon = Icons.Filled.Star,
                 modifier = Modifier.appCenterEntrance(0, actions.entranceEnabled)
+                    .railGroupAlpha(groupAlpha)
                     .testTag("appcenter_star_header"),
                 onLongClick = onToggleDockEditMode
             )
@@ -1905,6 +1925,7 @@ fun LazyListScope.AppCenterDockSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .railGroupAlpha(groupAlpha)
                     .appCenterEntrance(index + 1, actions.entranceEnabled)
                     .zIndex(if (isDockDragging) 1f else 0f)
                     .offset { IntOffset(0, if (isDockDragging) dockDragOffsetY.roundToInt() else 0) }
@@ -2073,6 +2094,7 @@ fun LazyListScope.AppCenterUnreadSection(
     // 改版限三行折叠：展开态由调用点持有（锚点占位随之算）。
     unreadExpanded: Boolean = false,
     onToggleUnreadExpanded: () -> Unit = {},
+    groupAlpha: () -> Float = { 1f },
 ) {
     // 未读组（Bob 2026-11-07 晚）：A 组之前最优先；始终展开、不折叠；
     // 464 起组头已删（Bob 2026-11-08 18:37：“未读 · N 个”没那么重要，
@@ -2089,6 +2111,7 @@ fun LazyListScope.AppCenterUnreadSection(
         itemsIndexed(visibleApps, key = { _, app -> "u:${app.packageName}" }) { index, app ->
             Box(
                 modifier = Modifier.fillMaxWidth().clipToBounds()
+                    .railGroupAlpha(groupAlpha)
                     .appCenterEntrance(entranceBase + index + 1, actions.entranceEnabled)
             ) {
                 // 左滑清理（Bob 2026-11-08）：有在用通知的行可左滑取消通知；
@@ -2207,6 +2230,7 @@ fun LazyListScope.AppCenterUnreadSection(
                     maxLines = 1,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .railGroupAlpha(groupAlpha)
                         .height(40.dp)
                         .clickable { onToggleUnreadExpanded() }
                         .padding(
@@ -2230,6 +2254,8 @@ fun LazyListScope.AppCenterLetterGroupsSection(
     isLandscapeAc: Boolean,
     actions: AppCenterRowActions,
     entranceBase: Int = 0,
+    // v3 聚焦：按字母给组淡出（选中组全显、其他组原位淡出）
+    groupAlphaFor: (Char) -> () -> Float = { { 1f } },
 ) {
     var entranceOrder = entranceBase
     azGroups.forEach { (letter, apps) ->
@@ -2241,6 +2267,7 @@ fun LazyListScope.AppCenterLetterGroupsSection(
             AppCenterGroupHeader(
                 label = letter.toString(),
                 modifier = Modifier.appCenterEntrance(headerOrder, actions.entranceEnabled)
+                    .railGroupAlpha(groupAlphaFor(letter))
             )
         }
         itemsIndexed(apps, key = { _, app -> "a:${app.packageName}" }) { index, app ->
@@ -2249,6 +2276,7 @@ fun LazyListScope.AppCenterLetterGroupsSection(
             // 字母不侵入上下行（字号不动）
             Box(
                 modifier = Modifier.fillMaxWidth().clipToBounds()
+                    .railGroupAlpha(groupAlphaFor(letter))
                     .appCenterEntrance(headerOrder + index + 1, actions.entranceEnabled)
             ) {
                 // v0.68.53（Bob）：生长式
@@ -2435,6 +2463,7 @@ fun LazyListScope.AppCenterFoldSection(
     onFoldLastDeclinedNChange: (Int) -> Unit,
     inactiveTargets: List<AppInfo>,
     actions: AppCenterRowActions,
+    groupAlpha: () -> Float = { 1f },
 ) {
     // 折叠组（421 安静版）：主列表末尾、A-Z 之后、隐藏区之前；平时只占
     // 组头一行（“不常用 · N 个”＋收展 chevron），展开时组内为正常
@@ -2450,6 +2479,7 @@ fun LazyListScope.AppCenterFoldSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .railGroupAlpha(groupAlpha)
                     .height(48.dp)
                     .clickable {
                         val next = !foldExpandedState
@@ -2476,7 +2506,7 @@ fun LazyListScope.AppCenterFoldSection(
         }
         if (foldExpandedState) {
             itemsIndexed(foldMembers, key = { _, app -> "f:${app.packageName}" }) { _, app ->
-                Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
+                Box(modifier = Modifier.fillMaxWidth().clipToBounds().railGroupAlpha(groupAlpha)) {
                     // 折叠组内无幽灵字母（不是字母组）；行结构与 A-Z 行一致
                     val isPopupExpandedX = actions.popupApp?.packageName == app.packageName
                     Column(
@@ -2534,6 +2564,7 @@ fun LazyListScope.AppCenterFoldSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .railGroupAlpha(groupAlpha)
                         .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -2567,6 +2598,7 @@ fun LazyListScope.AppCenterHiddenSection(
     onUnlockHiddenApps: () -> Unit,
     onUnhideApp: (AppInfo) -> Unit,
     actions: AppCenterRowActions,
+    groupAlpha: () -> Float = { 1f },
 ) {
     // v0.41.18（Bob）：隐藏分组——主列表末尾，像 ABCD 分组一样；
     // v0.41.20（Bob）：不显示"已隐藏"标题文字，只留幽灵图标。
@@ -2576,7 +2608,7 @@ fun LazyListScope.AppCenterHiddenSection(
     if (hiddenApps.isNotEmpty() || inactiveTargets.isNotEmpty()) {
         // 隐藏组标行（只留眼图标）
         item(key = "gh:hidden") {
-            AppCenterGroupHeader(icon = Icons.Filled.VisibilityOff)
+            AppCenterGroupHeader(icon = Icons.Filled.VisibilityOff, modifier = Modifier.railGroupAlpha(groupAlpha))
         }
         // v0.41.32（Bob）：幽灵眼与第一行同行，不单独占行
         // 智能 v3：隐藏为空时不画锁占位（否则 N>0 且无隐藏时会冒出
@@ -2586,7 +2618,7 @@ fun LazyListScope.AppCenterHiddenSection(
             // v0.41.21（Bob）：锁定占位按应用行样式——40dp 圆角锁图标 + 15sp 文字，
             // 与上方应用行视觉统一；点按整行触发面部/指纹解锁。
             item(key = "hidden-locked") {
-                Box(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.fillMaxWidth().railGroupAlpha(groupAlpha)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2626,7 +2658,7 @@ fun LazyListScope.AppCenterHiddenSection(
             // 解锁后：隐藏应用像正常应用一样直接打开
             // v0.41.32：幽灵眼与第一行同行
             itemsIndexed(hiddenApps, key = { _, app -> "h:${app.packageName}" }) { index, app ->
-                Box(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.fillMaxWidth().railGroupAlpha(groupAlpha)) {
                     // v0.68.53（Bob）：生长式
                     val isPopupExpandedX = actions.popupApp?.packageName == app.packageName
                     Column(
@@ -2701,6 +2733,7 @@ fun LazyListScope.AppCenterHiddenSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .railGroupAlpha(groupAlpha)
                         .padding(start = AppCenterRowStartDp.dp, end = AppCenterRowEndDp.dp, top = 8.dp, bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -2769,8 +2802,11 @@ internal fun BoxScope.AppCenterRailSection(
     hiddenUnlocked: Boolean,
     onHeaderSwipeRight: () -> Unit,
     onUnlockHiddenApps: () -> Unit,
-    // 聚焦窗：scrub 聚焦项上报（轨徽章同步强调），松手 null
+    // scrub 聚焦项上报（轨徽章同步强调+focus 状态机），松手 null
     onRailFocusChange: (RailItem?) -> Unit = {},
+    // v3 一套状态机：列表滑动 focus 前段、波峰跟随首组
+    listScrolling: Boolean = false,
+    scrollCenterItem: RailItem? = null,
 ) {
     // 应用中心底部上滑已删除（Bob 2026-11-03：避免操作干扰）。
     // Rail：波浪字母导航（v0.24，学 Niagara/参考视频）——只做定位
@@ -2788,6 +2824,8 @@ internal fun BoxScope.AppCenterRailSection(
     if ((letters.isNotEmpty() || foldVisible || unreadVisible) && homeTarget == null && searchResults == null && !filterActive) {
         // 左侧隐形区触发时，右侧可见 rail 跟随显示波浪
         var mirrorIndex by remember { mutableStateOf<Int?>(null) }
+        // 左侧隐形区手指 y 镜像：右侧波心跟手指不跟字母中心
+        var mirrorFingerRelYPx by remember { mutableStateOf<Float?>(null) }
         // Niagara 做法：直接滚完整列表，不做内容过滤；松手时列表本来就在位置上，零位移
         // v0.68.93（布局与交互 Loop 一批②）：落位改「最新目标合并」——旧实现每过一个
         // 字母就 cancel 旧协程再新起一个：近字母 animateScrollToItem（动画扫过中间
@@ -2803,10 +2841,15 @@ internal fun BoxScope.AppCenterRailSection(
             withFrameNanos { }
             val anchor = resolveLetterAnchor(letter, letterAnchors)
                 ?.let { letterAnchors[it] } ?: return@LaunchedEffect
+            // v3：选中组滚到中上 30%（原列表落位，无覆盖层）；
+            // 松手不回跳，其他组原位淡回。
+            val offsetPx = railFocusScrollOffsetPx(
+                listState.layoutInfo.viewportSize.height
+            )
             if (listState.firstVisibleItemIndex != anchor ||
-                listState.firstVisibleItemScrollOffset != 0
+                listState.firstVisibleItemScrollOffset != offsetPx
             ) {
-                listState.scrollToItem(anchor)
+                listState.scrollToItem(anchor, offsetPx)
             }
         }
         val glideToLetter: (Char) -> Unit = { letter ->
@@ -2833,7 +2876,14 @@ internal fun BoxScope.AppCenterRailSection(
                 val anchor = resolveLetterAnchor(letter, letterAnchors)
                     ?.let { letterAnchors[it] }
                 if (anchor != null && listState.firstVisibleItemIndex != anchor) {
-                    scope.launch { listState.scrollToItem(anchor) }
+                    scope.launch {
+                        listState.scrollToItem(
+                            anchor,
+                            railFocusScrollOffsetPx(
+                                listState.layoutInfo.viewportSize.height
+                            )
+                        )
+                    }
                 }
             }
             if (!housePullCommitted) {
@@ -2885,11 +2935,26 @@ internal fun BoxScope.AppCenterRailSection(
                 // 应用中心升级：★/👁 改瞬时落位，与字母一致
                 // （此前动画滚动与字母瞬跳交替）
                 is RailItem.Star -> scope.launch { listState.scrollToItem(0) }
-                is RailItem.Eye -> scope.launch { listState.scrollToItem(hiddenHeaderIndex) }
+                is RailItem.Eye -> scope.launch {
+                    listState.scrollToItem(
+                        hiddenHeaderIndex,
+                        railFocusScrollOffsetPx(listState.layoutInfo.viewportSize.height)
+                    )
+                }
                 // 折叠组（419）：收纳盒专位 → 折叠组头锚点
-                is RailItem.Fold -> scope.launch { listState.scrollToItem(foldHeaderIndex) }
+                is RailItem.Fold -> scope.launch {
+                    listState.scrollToItem(
+                        foldHeaderIndex,
+                        railFocusScrollOffsetPx(listState.layoutInfo.viewportSize.height)
+                    )
+                }
                 // 未读组：信封专位 → 未读首行锚点（464 起组头已删）
-                is RailItem.Unread -> scope.launch { listState.scrollToItem(unreadFirstIndex) }
+                is RailItem.Unread -> scope.launch {
+                    listState.scrollToItem(
+                        unreadFirstIndex,
+                        railFocusScrollOffsetPx(listState.layoutInfo.viewportSize.height)
+                    )
+                }
                 is RailItem.Letter -> glideToLetter(item.char)
             }
         }
@@ -2953,6 +3018,9 @@ internal fun BoxScope.AppCenterRailSection(
             forceFullLetters = true,
             letterAlpha = 1f,
             railWidth = 48.dp,
+            listScrolling = listScrolling,
+            scrollCenterItem = scrollCenterItem,
+            forcedWaveCenterRelYPx = mirrorFingerRelYPx,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(bottom = RAIL_BOTTOM_INSET_DP.dp)
@@ -2967,6 +3035,7 @@ internal fun BoxScope.AppCenterRailSection(
                 onRailItem(item)
             },
             onRelease = { mirrorIndex = null; onRailFocusChange(null) },
+            onFingerRelY = { mirrorFingerRelYPx = it },
             // 人体工学同步：隐形触发区与可见 rail 同占比同底距，
             // 触摸映射严格对齐（此前整高 0.85、顶边差约 11dp）
             railFraction = RAIL_FRACTION_PORTRAIT,

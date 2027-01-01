@@ -477,7 +477,7 @@ fun AppCenterContent(
         resolveHomeTargetAnchor(
             homeTarget, homeLetter, letterAnchors,
             fav = 0, hidden = hiddenHeaderIndex
-        )?.let { anchor -> listState.scrollToItem(anchor) }
+)?.let { anchor -> listState.scrollToItem(anchor, railFocusScrollOffsetPx(listState.layoutInfo.viewportSize.height)) } // v3 中上30%
     }
 
     // 吸顶图标轨段表（Bob 2026-12-23 B 同材质连片＋字母入轨）：

@@ -1,6 +1,5 @@
 package com.bobot.ailauncher.ui.apps
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -344,11 +343,12 @@ internal fun railLetterFontFamily(): FontFamily =
     AILauncherType.RailLabel.fontFamily ?: FontFamily.SansSerif
 
 /**
- * 字母导航安静版（Bob 2027-01-01 学 Niagara，取代波浪/气泡/中心锚定）：
- * 右侧可见 rail + 左侧隐形触发区；拖动只动当前 ±2 共 5 个槽（内移
- * 10/4/1dp、原位略放大变实），整列静止、无气泡；聚焦组应用由
- * RailFocusOverlay 只显示该组（中上 30%），松手 180ms 同步回显。
- * 房子上拉/眼睛下拉、凝缩索引、卡带断带等既有手势不变。
+ * 字母导航 v3（Bob 2027-01-01 拍板）：一套 focus 状态机走
+ * 点按/字母滑动/列表滑动（见 RailFocus.kt RailWaveSpec）；
+ * 波浪力学不降、峰值 64dp 高斯波，波心严格等于手指 y 逐帧
+ * 直算跟手，纯位移不放大，无气泡无整列避让/锚定。右侧可见
+ * rail + 左侧隐形触发区；房子上拉/眼睛下拉、凝缩索引、卡带
+ * 断带等既有手势不变。
  */
 @Composable
 internal fun WaveRail(
@@ -389,7 +389,15 @@ internal fun WaveRail(
     letterAlpha: Float = 0.6f,
     // 竖屏强制全字母不折叠（Bob 2026-12-24）；横屏 false 维持凝缩
     forceFullLetters: Boolean = false,
-    // 字母导航单色安静版：常态淡、当前槽变实，不靠变色报字。
+    // v3 一套状态机：列表滑动时 focus 停 0.35、波峰跟随首组
+    // （scrollCenterItem 为当前首组对应的 rail 项）；按住字母
+    // focus=1 由内部触摸态驱动，四表面同一份 RailWaveSpec。
+    listScrolling: Boolean = false,
+    scrollCenterItem: RailItem? = null,
+    // 左侧隐形区手指位置（相对 rail 顶 px）镜像给右侧可见 rail，
+    // 波心跟手指不跟字母中心；隐形区经 onFingerRelY 上报。
+    forcedWaveCenterRelYPx: Float? = null,
+    onFingerRelY: (Float?) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val hapticView = LocalView.current
@@ -400,12 +408,19 @@ internal fun WaveRail(
     // 右侧 rail：波浪/气泡往左（向内）；左侧 rail：往右（向内）
     val dirSign = if (side == RailSide.RIGHT) -1f else 1f
     var activeIndex by remember { mutableIntStateOf(-1) }
+    // v3 跟手：手指 y（相对 rail 顶 px，连续坐标不量化）；
+    // 松手保留最后位置供 focus 弹簧回落，波浪原地收回不跳。
+    var fingerRelYPx by remember { mutableStateOf<Float?>(null) }
+    // 点按定格中（手指已松、focus 还在冲 1）与拖动接管标记：
+    // 点按与滑动同一形态，拖动接管时点按协程不许抢先 release。
+    var tapHold by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
     // 451：rail 顶在根坐标里的 y（卡带换算用；onGloballyPositioned 写）。
     var railTopInRoot by remember { mutableStateOf(0f) }
     // 2026-12-01：rail 左缘在根坐标里的 x（卡带横向重叠换算用；同上写）。
     var railLeftInRoot by remember { mutableStateOf(0f) }
-    // v0.41.1：点按后的延迟收波浪任务——点按不能立刻 onRelease，
-    // 否则右侧 rail 的 stopGlide 会把刚启动的 animateScrollToItem 直接掐掉
+    // 点按定格任务：松手后等 focus 弹簧冲到 1 再 onRelease
+    // （与滑动同一条弹簧，见 RailWaveSpec.TAP_FOCUS_HOLD_MS）
     var tapReleaseJob by remember { mutableStateOf<Job?>(null) }
     fun cancelPendingTapRelease() {
         tapReleaseJob?.cancel()
@@ -413,6 +428,13 @@ internal fun WaveRail(
     }
     // 外部驱动优先（左侧隐形区触发时），否则用内部触摸状态
     val displayIndex = forcedActiveIndex ?: activeIndex
+    // v3 一套状态机：按住（含点按定格）focus→1，列表滑动
+    // focus→0.35，常态→0；临界阻尼弹簧，松手同弹簧回落。
+    val railFocus = rememberRailFocusValue(
+        scrolling = listScrolling,
+        railPressed = displayIndex >= 0 || tapHold,
+        reduceMotion = reduceMotion,
+    )
     // 显示槽在 BoxWithConstraints 内按实测可用高度判模式后派生
     // （全字母/凝缩自适应，见 railDisplayMode），触摸/回调仍以
     // 项目表精确字母为准。
@@ -434,7 +456,7 @@ internal fun WaveRail(
     fun emitItem(i: Int) {
         if (i == activeIndex) return
         activeIndex = i
-        // 安静版：最轻一档、快滑不连震（70ms 节流）
+        // 最轻一档、快滑不连震（70ms 节流）
         val nowMs = android.os.SystemClock.uptimeMillis()
         if (railShouldTick(nowMs, lastTickMs)) {
             lastTickMs = nowMs
@@ -511,8 +533,16 @@ internal fun WaveRail(
             return railItemIndexAt(y, railTopPx, railHpx, slots)
         }
 
+        // v3 跟手：手指 y 连续上报（相对 rail 顶），波心逐帧直算；
+        // 选中判定仍离散（死区滞后），只管列表滚到哪组，不管波心。
+        fun reportFingerY(y: Float) {
+            fingerRelYPx = y - railTopPx
+            onFingerRelY(fingerRelYPx)
+        }
+
         // v0.68.23：抽取拖拽处理，长按/普通两种模式共用
         fun handleDragY(y: Float) {
+            reportFingerY(y)
             // 行中线 + 4dp 死区滞后——手指在触摸区边界附近晃动时不反复
             // 切字母，须越过边界 4dp 才换（点按路径不走这里，不受影响）；
             // 凝缩索引后边界按精确字母触摸区顶边算（railItemTopY）。
@@ -579,6 +609,8 @@ internal fun WaveRail(
                             hapticView.confirmHaptic()
                             onLongPressStart()
                             cancelPendingTapRelease()
+                            dragging = true
+                            reportFingerY(railTouchY(offset.y, yOffsetPx))
                             emitItem(indexAt(railTouchY(offset.y, yOffsetPx)))
                         },
                         onDrag = { change, _ ->
@@ -586,29 +618,41 @@ internal fun WaveRail(
                             handleDragY(railTouchY(change.position.y, yOffsetPx))
                         },
                         onDragEnd = {
+                            dragging = false
                             activeIndex = -1
                             onRelease()
                         },
                         onDragCancel = {
+                            dragging = false
                             activeIndex = -1
                             onRelease()
                         }
                     )
                 } else {
-                    detectTapGestures(onTap = { offset ->
-                        // 点按：直接跳转
-                        val i = indexAt(railTouchY(offset.y, yOffsetPx))
+                    // 点按＝滑动的定格（v3 一套设计）：按下即进
+                    // focus 并落组（与滑动同形态），松手后等弹簧
+                    // 冲到 1 定格再回落；拖动接管时本协程被取消、
+                    // 不抢先 release，滑动路径接管同一 focus。
+                    detectTapGestures(onPress = { offset ->
+                        val y = railTouchY(offset.y, yOffsetPx)
                         cancelPendingTapRelease()
+                        tapHold = true
+                        reportFingerY(y)
                         activeIndex = -1 // 允许点按重复触发同一字母
-                        emitItem(i)
-                        // v0.41.1：等滚动落定再收波浪——立刻 onRelease 的话，
-                        // 右侧 rail 的 stopGlide 会把刚启动的 animateScrollToItem
-                        // （近距离字母）直接掐掉，导致列表不动、波浪卡住；
-                        // 左侧 rail 的 onRelease 只清 mirrorIndex 不掐任务，所以左侧正常
-                        tapReleaseJob = scope.launch {
-                            delay(500)
-                            activeIndex = -1
-                            onRelease()
+                        emitItem(indexAt(y))
+                        val pressStartMs = android.os.SystemClock.uptimeMillis()
+                        val released = tryAwaitRelease()
+                        if (released && !dragging) {
+                            val remainMs = RailWaveSpec.TAP_FOCUS_HOLD_MS -
+                                (android.os.SystemClock.uptimeMillis() - pressStartMs)
+                            tapReleaseJob = scope.launch {
+                                if (remainMs > 0) delay(remainMs)
+                                tapHold = false
+                                activeIndex = -1
+                                onRelease()
+                            }
+                        } else {
+                            tapHold = false
                         }
                     })
                 }
@@ -617,15 +661,20 @@ internal fun WaveRail(
                 if (!requireLongPress) {
                     detectVerticalDragGestures(
                         onDragStart = { offset ->
-                            // 点按后立刻转拖动：掐掉点按的延迟收波浪，拖动接管
+                            // 按下转拖动：掐掉点按定格，拖动接管同一 focus
                             cancelPendingTapRelease()
+                            tapHold = false
+                            dragging = true
+                            reportFingerY(railTouchY(offset.y, yOffsetPx))
                             emitItem(indexAt(railTouchY(offset.y, yOffsetPx)))
                         },
                         onDragEnd = {
+                            dragging = false
                             activeIndex = -1
                             onRelease()
                         },
                         onDragCancel = {
+                            dragging = false
                             activeIndex = -1
                             onRelease()
                         },
@@ -698,15 +747,25 @@ internal fun WaveRail(
             }
         }
 
-        // 安静版（Bob 2027-01-01 学 Niagara）：只动当前 ±2 共 5 个槽，
-        // 整列不避让、不中心锚定、非聚焦不淡出、无中央气泡。
-        val focusSlot = railFocusSlotIndex(displayIndex, slots)
+        // v3 波浪：波心严格等于手指 y（连续坐标逐帧直算，不走
+        // tween、不量化到字母中心，跟手延迟≤1帧）；列表滑动时
+        // 波心跟随首组槽中心、focus 停 0.35；松手保留最后波心，
+        // focus 弹簧回落波浪原地收回。远处字母位移趋零不动。
+        val scrollCenterIndex = scrollCenterItem?.let { items.indexOf(it) }
+            ?.takeIf { it >= 0 }
+        val waveCenterRelYPx = when {
+            displayIndex >= 0 || tapHold ->
+                forcedWaveCenterRelYPx ?: fingerRelYPx
+                    ?: railItemCenterY(displayIndex, 0f, railHpx, slots)
+            listScrolling && scrollCenterIndex != null ->
+                railItemCenterY(scrollCenterIndex, 0f, railHpx, slots)
+            else -> forcedWaveCenterRelYPx ?: fingerRelYPx
+        }
 
         // 锚点列：紧凑靠下，常显（visible=false 的隐形触发区不绘制）。
         // 凝缩索引（Bob 2026-12-05）：静止只画图标槽＋段锚点槽（段标签
-        // 「A–D」全尺寸不裁），精确字母靠触摸比例落点＋气泡报字；
-        // 波浪中心对准精确字母触摸区中心，锚点按距中心的高斯衰减鼓出，
-        // 纯位移不放大（Bob 2026-10-25 定方向不变）。
+        // 「A–D」全尺寸不裁），精确字母靠触摸比例落点；波浪按手指
+        // 物理距离高斯鼓出，纯位移不放大（Bob 2026-10-25 定方向）。
         if (visible) {
         Column(
             modifier = Modifier
@@ -716,159 +775,124 @@ internal fun WaveRail(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             slots.forEachIndexed { s, slot ->
-                // 安静版：只动当前 ±2（内移 10/4/1dp、原位略放大），
-                // 其余完全静止；按下 60ms 跟手、松手 180ms 回弹，
-                // 与无关元素回显同一条时间线。减动态贴合。
-                val quietMs = when {
-                    reduceMotion -> 0
-                    displayIndex >= 0 -> 60
-                    else -> RAIL_QUIET_RELEASE_MS
-                }
-                val quietOffsetDp by animateFloatAsState(
-                    targetValue = railQuietOffsetDp(s, focusSlot),
-                    animationSpec = tween(quietMs),
-                    label = "railQuietOffset"
-                )
-                val quietScale by animateFloatAsState(
-                    targetValue = railQuietScale(s, focusSlot),
-                    animationSpec = tween(quietMs),
-                    label = "railQuietScale"
-                )
-                val isFocusSlot = s == focusSlot
-                Box(
+                val slotCenterRelYPx = (s + 0.5f) * slotHpx
+                val dyDp = if (waveCenterRelYPx == null) Float.MAX_VALUE
+                    else (slotCenterRelYPx - waveCenterRelYPx) / density.density
+                RailWaveSlot(
+                    slot = slot,
+                    showDivider = s > 0 && slot is RailDisplaySlot.Segment &&
+                        slots[s - 1] is RailDisplaySlot.Icon,
+                    displayMode = displayMode,
+                    slotHeightDp = slotHpx / density.density,
+                    dirSign = dirSign,
+                    offsetDp = railWaveOffsetDp(dyDp, railFocus),
+                    spreadDp = railWaveSpreadDp(dyDp, railFocus),
+                    alpha = railWaveAlpha(dyDp, railFocus),
+                    pulseScale = if (slot is RailDisplaySlot.Icon &&
+                        slot.item == pulseItem && pulseTick > 0
+                    ) pulseScale.value else 1f,
                     modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    // 改版：符号区与字母区细线分开（首个字母槽顶边一线，
-                    // 不占槽高、触摸映射不变）。
-                    if (s > 0 && slot is RailDisplaySlot.Segment &&
-                        slots[s - 1] is RailDisplaySlot.Icon
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .width(16.dp)
-                                .height(1.dp)
-                                .background(
-                                    AILauncherColors.current.Divider
-                                        .copy(alpha = 0.8f)
-                                )
-                        )
-                    }
-                    when (slot) {
-                        is RailDisplaySlot.Segment -> {
-                            // 显式 trim + 关 fontPadding：spike 实测现行默认
-                            // 段落盒已是 trim 后字体度量高（16.38dp@14sp），
-                            // 显式写死防 Compose 版本漂移，盒高不变、无视觉
-                            // 变化；门槛 RAIL_GLYPH_NEEDED_SP 与此绘制一致。
-                            // 凝缩段标签与全字母共用此绘制，两模式同风格。
-                            // 全字母字号随槽高适配不裁（railLabelFontSp）；
-                            // 凝缩段标签槽高大、保持 14sp
-                            val labelFontSp = if (displayMode == RailDisplayMode.FULL) {
-                                railLabelFontSp(slotHpx / density.density)
-                            } else 14f
-                            val labelStyle = AILauncherType.RailLabel.copy(
-                                fontSize = labelFontSp.sp,
-                                lineHeightStyle = LineHeightStyle(
-                                    alignment =
-                                        LineHeightStyle.Alignment.Proportional,
-                                    trim = LineHeightStyle.Trim.Both,
-                                ),
-                                platformStyle = PlatformTextStyle(
-                                    includeFontPadding = false,
-                                ),
-                            )
-                            // 单色安静版：常态淡、当前槽原位变实，
-                            // 不靠变色报字（覆盖层标题报字母）。
-                            val segColor = AILauncherColors.current.Title
-                                .copy(alpha = if (isFocusSlot) 1f else 0.55f)
-                            // 固定字号绘制：LocalDensity fontScale 钉 1.0，
-                            // 与模式判定同口径，系统字体放大不撑盒不裁字
-                            CompositionLocalProvider(
-                                LocalDensity provides androidx.compose.ui.unit.Density(
-                                    density.density,
-                                    RAIL_LABEL_FONT_SCALE,
-                                )
-                            ) {
-                            Text(
-                                text = slot.label,
-                                style = labelStyle,
-                                color = segColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                // 显式高度沿 566 口径保留不动：凝缩槽 32dp 起、
-                                // 全字母槽 ≥ 门槛 17.4dp，固定字号段落盒
-                                // 16.38dp 都装得下，
-                                // 字形完整不被裁（spike 渲染验证）；改此高度
-                                // 会挪动已认可的凝缩段标签纵向位置。
-                                modifier = Modifier
-                                    .height((labelFontSp * 1.17f).dp)
-                                    .graphicsLayer {
-                                        translationX = dirSign *
-                                            with(density) { quietOffsetDp.dp.toPx() }
-                                        scaleX = quietScale
-                                        scaleY = quietScale
-                                    }
-                            )
-                            }
-                        }
-                        is RailDisplaySlot.Icon -> {
-                            val item = slot.item
-                            // v0.67.13：脉冲项额外放大（收藏/隐藏闪烁反馈，
-                            // 不属波浪放大）
-                            val pulse = if (item == pulseItem && pulseTick > 0) {
-                                pulseScale.value
-                            } else {
-                                1f
-                            }
-                            val waveMod = Modifier
-                                .size(RAIL_ICON_SIZE)
-                                .graphicsLayer {
-                                    translationX = dirSign *
-                                        with(density) { quietOffsetDp.dp.toPx() }
-                                    scaleX = quietScale * pulse
-                                    scaleY = quietScale * pulse
-                                }
-                            val iconColor = AILauncherColors.current.Title
-                                .copy(alpha = if (isFocusSlot) 1f else 0.55f)
-                            when (item) {
-                                // v0.68.6：精致版 HouseGlyph（细描边+圆角+门洞）
-                                RailItem.House -> HouseGlyph(
-                                    color = iconColor,
-                                    modifier = waveMod
-                                )
-                                // v0.68.8：线条风，与房子同款描边
-                                RailItem.Star -> StarGlyph(
-                                    color = iconColor,
-                                    modifier = waveMod
-                                )
-                                RailItem.Eye -> EyeOffGlyph(
-                                    color = iconColor,
-                                    modifier = waveMod
-                                )
-                                // 折叠组（419）：收纳盒，同款细描边
-                                RailItem.Fold -> FoldGlyph(
-                                    color = iconColor,
-                                    modifier = waveMod
-                                )
-                                // 未读组：信封，同款细描边
-                                RailItem.Unread -> UnreadGlyph(
-                                    color = iconColor,
-                                    modifier = waveMod
-                                )
-                                // 字母走段槽绘制、不进图标槽，此分支仅为穷尽
-                                is RailItem.Letter -> StarGlyph(
-                                    color = iconColor,
-                                    modifier = waveMod
-                                )
-                            }
-                        }
-                    }
-                }
+                )
             }
         }
         } // if (visible)
 
+    }
+}
+
+/**
+ * rail 单槽绘制（v3 抽出守函数规模棘轮）：位移/散开/透明度
+ * 由调用点按 RailWaveSpec 公式算好传入，纯位移不放大
+ * （pulseScale 仅收藏/隐藏脉冲反馈，不属波浪）。
+ */
+@Composable
+private fun RailWaveSlot(
+    slot: RailDisplaySlot,
+    showDivider: Boolean,
+    displayMode: RailDisplayMode,
+    slotHeightDp: Float,
+    dirSign: Float,
+    offsetDp: Float,
+    spreadDp: Float,
+    alpha: Float,
+    pulseScale: Float,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        // 符号区与字母区细线分开（首个字母槽顶边一线，不占槽高）。
+        if (showDivider) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .width(16.dp)
+                    .height(1.dp)
+                    .background(AILauncherColors.current.Divider.copy(alpha = 0.8f))
+            )
+        }
+        val waveLayer = Modifier.graphicsLayer {
+            translationX = dirSign * with(density) { offsetDp.dp.toPx() }
+            translationY = with(density) { spreadDp.dp.toPx() }
+        }
+        when (slot) {
+            is RailDisplaySlot.Segment -> {
+                // 显式 trim + 关 fontPadding 防 Compose 版本漂移；
+                // 全字母字号随槽高适配不裁，凝缩段标签保持 14sp。
+                val labelFontSp = if (displayMode == RailDisplayMode.FULL) {
+                    railLabelFontSp(slotHeightDp)
+                } else 14f
+                val labelStyle = AILauncherType.RailLabel.copy(
+                    fontSize = labelFontSp.sp,
+                    lineHeightStyle = LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Proportional,
+                        trim = LineHeightStyle.Trim.Both,
+                    ),
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                )
+                // 单色：常态淡、波心处变实、远处连续淡出，不靠变色报字。
+                val segColor = AILauncherColors.current.Title.copy(alpha = alpha)
+                // 固定字号绘制：LocalDensity fontScale 钉 1.0，
+                // 系统字体放大不撑盒不裁字。
+                CompositionLocalProvider(
+                    LocalDensity provides androidx.compose.ui.unit.Density(
+                        density.density,
+                        RAIL_LABEL_FONT_SCALE,
+                    )
+                ) {
+                    Text(
+                        text = slot.label,
+                        style = labelStyle,
+                        color = segColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        // 显式高度沿 566 口径：槽高装得下固定字号
+                        // 段落盒，字形完整不被裁。
+                        modifier = Modifier
+                            .height((labelFontSp * 1.17f).dp)
+                            .then(waveLayer)
+                    )
+                }
+            }
+            is RailDisplaySlot.Icon -> {
+                val iconColor = AILauncherColors.current.Title.copy(alpha = alpha)
+                val waveMod = Modifier
+                    .size(RAIL_ICON_SIZE)
+                    .then(waveLayer)
+                    .graphicsLayer {
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                    }
+                when (slot.item) {
+                    RailItem.House -> HouseGlyph(color = iconColor, modifier = waveMod)
+                    RailItem.Star -> StarGlyph(color = iconColor, modifier = waveMod)
+                    RailItem.Eye -> EyeOffGlyph(color = iconColor, modifier = waveMod)
+                    RailItem.Fold -> FoldGlyph(color = iconColor, modifier = waveMod)
+                    RailItem.Unread -> UnreadGlyph(color = iconColor, modifier = waveMod)
+                    // 字母走段槽绘制、不进图标槽，此分支仅为穷尽
+                    is RailItem.Letter -> StarGlyph(color = iconColor, modifier = waveMod)
+                }
+            }
+        }
     }
 }
 
@@ -907,6 +931,11 @@ internal fun AppRail(
     // 字母导航统一样式（Bob 2026-10-25）：触控列宽统一 48dp——
     // 应用中心竖屏/横屏与首页选择器三处同值，不再各走默认
     railWidth: Dp = 48.dp,
+    // v3 一套状态机透传（见 WaveRail）：列表滑动 focus 前段、
+    // 波峰跟随首组、左侧手指位置镜像。
+    listScrolling: Boolean = false,
+    scrollCenterItem: RailItem? = null,
+    forcedWaveCenterRelYPx: Float? = null,
     modifier: Modifier = Modifier
 ) {
     WaveRail(
@@ -929,6 +958,9 @@ internal fun AppRail(
         letterAlpha = letterAlpha,
         forceFullLetters = forceFullLetters,
         railWidth = railWidth,
+        listScrolling = listScrolling,
+        scrollCenterItem = scrollCenterItem,
+        forcedWaveCenterRelYPx = forcedWaveCenterRelYPx,
         // 应用中心升级：rail 根节点挂 testTag，供 layout_check 做几何断言
         // （在屏 + 与胶囊不相交；节点缺失时断言侧 INFO 跳过）
         modifier = (if (railHeight != null) modifier.height(railHeight) else modifier)

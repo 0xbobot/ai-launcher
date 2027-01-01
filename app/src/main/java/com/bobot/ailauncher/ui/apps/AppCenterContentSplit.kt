@@ -745,16 +745,32 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
     ) {
         // 常驻细行（竖屏）：样式固定不闪，只更新徽章与图标轨内容；
         // 横屏不做轨（8 列网格一行滚过 8 个，轨立刻爆满）。
-        // 安静版聚焦两态：滑动弱化 20%、按住 rail 全隐藏，松手 180ms 回显
+        // v3 一套状态机：列表滑动 focus 0.35（chrome 弱化 20%）、
+        // 按住字母 focus 1（chrome 全隐、其他组原位淡出），
+        // 点按同形态；位置全不动，只改透明度。
         val effectiveRailFocus = railFocusItem
             ?: railFocusItemFromHome(homeTarget, homeLetter)
-        val chromeAlpha = rememberRailChromeAlpha(
+        val railFocusState = rememberRailFocusState(
             scrolling = listState.isScrollInProgress,
             railPressed = effectiveRailFocus != null,
             reduceMotion = reduceMotion,
         )
+        val focusSection = railFocusSection(
+            effectiveRailFocus,
+            azGroups.mapTo(mutableSetOf()) { it.first },
+            hiddenUnlocked,
+        )
+        fun groupAlpha(section: RailItem): () -> Float = {
+            railOtherGroupAlpha(
+                railFocusState.value,
+                isSelected = focusSection == section,
+                hasSelection = focusSection != null,
+            )
+        }
         if (!isLandscapeAc) {
-          Box(modifier = Modifier.graphicsLayer { alpha = chromeAlpha }) {
+          Box(modifier = Modifier.graphicsLayer {
+              alpha = railChromeAlphaForFocus(railFocusState.value)
+          }) {
             AppCenterStickyTrailRow(
                 trail = stickyTrail,
                 searching = searching,
@@ -900,6 +916,11 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 .fillMaxWidth()
                 .weight(1f)
                 .clipToBounds()
+                // 冒烟锚点：按住 rail 聚焦中（原列表，无覆盖层）
+                .then(
+                    if (effectiveRailFocus != null)
+                        Modifier.testTag("rail_wave_focus") else Modifier
+                )
                 // 字母导航等高（Bob 2026-10-25 追问）：列表容器实测高写给首页选择器
                 // 做等高来源；键盘弹出时刊头标题区隐藏、容器高会变，只在键盘收起时采。
                 .onSizeChanged { if (!imeVisible) UiPrefs.appCenterListHeightPx.value = it.height }
@@ -980,6 +1001,7 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 item { Spacer(modifier = Modifier.height(16.dp)) }
                 } else {
                 AppCenterDockSection(
+                    groupAlpha = groupAlpha(RailItem.Star),
                     dockApps = dockApps,
                     dockOrder = dockOrder,
                     draggingDockPkg = draggingDockPkg,
@@ -1011,6 +1033,7 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                     }
                 }
                 AppCenterUnreadSection(
+                    groupAlpha = groupAlpha(RailItem.Unread),
                     unreadApps = unreadApps,
                     unreadPreviews = unreadPreviews,
                     unreadDisplayNames = unreadDisplayNames,
@@ -1024,12 +1047,14 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                     onToggleUnreadExpanded = { unreadExpanded = !unreadExpanded }
                 )
                 AppCenterLetterGroupsSection(
+                    groupAlphaFor = { letter -> groupAlpha(RailItem.Letter(letter)) },
                     azGroups = azGroups,
                     isLandscapeAc = isLandscapeAc,
                     actions = rowActions,
                     entranceBase = dockSectionSize + unreadSectionSize
                 )
                 AppCenterFoldSection(
+                    groupAlpha = groupAlpha(RailItem.Fold),
                     foldMembers = foldMembers,
                     foldVisible = foldVisible,
                     foldExpandedState = foldExpandedState,
@@ -1039,6 +1064,7 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                     actions = rowActions
                 )
                 AppCenterHiddenSection(
+                    groupAlpha = groupAlpha(RailItem.Eye),
                     hiddenApps = hiddenApps,
                     hiddenUnlocked = hiddenUnlocked,
                     inactiveTargets = inactiveTargets,
@@ -1068,17 +1094,10 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                         )
                     )
             )
-            // 安静版：按住只显示选中组（中上 30%），rail 在覆盖层之上
-            RailFocusOverlay(
-                content = railFocusContent(
-                    effectiveRailFocus, azGroups, dockApps, unreadApps,
-                    foldMembers, hiddenApps, hiddenUnlocked,
-                ),
-                isLandscape = false,
-                reduceMotion = reduceMotion,
-                onLaunch = { launchApp(it) },
-            )
+            // v3：无覆盖层——聚焦就是原列表滚动＋其他组原位淡出
             AppCenterRailSection(
+                listScrolling = listState.isScrollInProgress,
+                scrollCenterItem = stickyTrailCurrentRailItem(stickyTrail),
                 listState = listState,
                 letters = letters,
                 letterAnchors = letterAnchors,
@@ -1137,8 +1156,8 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
     // 兜底抬升真机仍被挡，改整栏挂顶部、框贴右上，键盘停哪
     // 都不挡；其余状态底部栏口径不变。
     val landscapeSearchTop = isLandscapeAc && !intentBarCollapsedEffective
-    // 安静版：分类签/搜索随滑动弱化、按住 rail 隐藏，松手 180ms 回显
-    val bottomChromeAlpha = rememberRailChromeAlpha(
+    // v3：分类签/搜索随同一 focus 弱化/隐藏，位置不动不收起
+    val bottomFocusState = rememberRailFocusState(
         scrolling = if (isLandscapeAc) p.landscapeScrollingState.value
             else listState.isScrollInProgress,
         railPressed = railFocusItem != null || homeTarget != null,
@@ -1233,7 +1252,9 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
             focusManager = focusManager,
             onOpenSettings = onOpenSettings,
             modifier = Modifier
-                .graphicsLayer { alpha = bottomChromeAlpha }
+                .graphicsLayer {
+                    alpha = railChromeAlphaForFocus(bottomFocusState.value)
+                }
                 .align(
                     if (landscapeSearchTop) Alignment.TopCenter
                     else Alignment.BottomCenter
