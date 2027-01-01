@@ -189,9 +189,8 @@ object UiPrefs {
             .edit().putBoolean(KEY_DOCK_AI_PEEK_SHOWN, true).apply()
     }
 
-    // 多任务浮窗（Bob 2026-12-30）：开关默认关；纵向位置记住（px，-1 表默认位）
+    // 多任务手势（Bob 2026-12-30）：开关默认关
     private const val KEY_RECENTS_FLOAT_ENABLED = "recents_float_enabled"
-    private const val KEY_RECENTS_FLOAT_Y = "recents_float_y"
 
     fun isRecentsFloatEnabled(context: Context): Boolean {
         return prefs(context)
@@ -201,14 +200,5 @@ object UiPrefs {
     fun setRecentsFloatEnabled(context: Context, enabled: Boolean) {
         prefs(context)
             .edit().putBoolean(KEY_RECENTS_FLOAT_ENABLED, enabled).apply()
-    }
-
-    fun getRecentsFloatY(context: Context): Int {
-        return prefs(context).getInt(KEY_RECENTS_FLOAT_Y, -1)
-    }
-
-    fun setRecentsFloatY(context: Context, yPx: Int) {
-        prefs(context)
-            .edit().putInt(KEY_RECENTS_FLOAT_Y, yPx).apply()
     }
 }

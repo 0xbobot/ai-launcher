@@ -27,11 +27,8 @@ data class PetItem(
     val packageName: String,
     val isCalendar: Boolean = false,
     val isBatchSummary: Boolean = false,
-    val batchItems: List<PetItem> = emptyList(),
     // v0.60.0：通知的 contentIntent，点击直达具体会话窗口（null 则 fallback 打开 App）
     val pendingIntent: android.app.PendingIntent? = null,
-    // v0.64.0：十万火急标记，触发红色动效（跳动+呼吸+光带）
-    val isUrgent: Boolean = false,
     // v0.67.2：通知 key，用于 onNotificationRemoved 精确匹配清除
     val notifKey: String = "",
     // v0.67.4：未接来电号码，用于显示+一键回拨

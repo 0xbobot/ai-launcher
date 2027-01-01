@@ -12,7 +12,6 @@ data class PrivacyDescriptor(
     val purpose: String,
     val dataScope: String,
     val storage: String,
-    val optional: Boolean = true,
 )
 
 private val PRIVACY_DESCRIPTORS = listOf(
