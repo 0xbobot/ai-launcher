@@ -293,20 +293,62 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun stickyTrail_animCalm_batchSnaps() {
-        // 单步进出柔和 360ms；批量跳过/减动态直接贴合，不抢焦
-        assertEquals(360, stickyTrailAnimDurationMs(1, false))
-        assertEquals(360, stickyTrailAnimDurationMs(-1, false))
-        assertEquals(360, stickyTrailAnimDurationMs(0, false))
-        assertEquals(0, stickyTrailAnimDurationMs(2, false))
-        assertEquals(0, stickyTrailAnimDurationMs(-5, false))
-        assertEquals(0, stickyTrailAnimDurationMs(1, true))
-        // 快速 fling 逐帧单步：变化间隔过短整排贴合，不积压错位；
-        // 停稳后（间隔够长）单步恢复柔和动画
-        assertEquals(0, stickyTrailAnimDurationMs(1, false, 16L))
-        assertEquals(0, stickyTrailAnimDurationMs(-1, false, 179L))
-        assertEquals(360, stickyTrailAnimDurationMs(1, false, 180L))
-        assertEquals(360, stickyTrailAnimDurationMs(-1, false, 1000L))
+    fun stickyTrail_entryContinuous_neighborWave_exitLag() {
+        // 入轨映射：行中心距切断边 56→0dp 进度 0→1 线性连续，
+        // 倒滚原路回；图标 40→22、下移 56→0 同步。
+        assertEquals(0f, stickyTrailEntryProgress(56f), 0.001f)
+        assertEquals(0.5f, stickyTrailEntryProgress(28f), 0.001f)
+        assertEquals(1f, stickyTrailEntryProgress(0f), 0.001f)
+        assertEquals(1f, stickyTrailEntryProgress(-10f), 0.001f)
+        assertEquals(0f, stickyTrailEntryProgress(100f), 0.001f)
+        assertEquals(0f, stickyTrailEntryProgress(Float.NaN), 0.001f)
+        assertEquals(40f, stickyTrailEntryIconDp(0f), 0.001f)
+        assertEquals(31f, stickyTrailEntryIconDp(0.5f), 0.001f)
+        assertEquals(22f, stickyTrailEntryIconDp(1f), 0.001f)
+        assertEquals(56f, stickyTrailEntrySinkDp(0f), 0.001f)
+        assertEquals(0f, stickyTrailEntrySinkDp(1f), 0.001f)
+        // 邻居让位：逐格延迟 12ms、振幅 0.85^n 衰减
+        assertEquals(0L, stickyTrailNeighborDelayMs(0))
+        assertEquals(12L, stickyTrailNeighborDelayMs(1))
+        assertEquals(96L, stickyTrailNeighborDelayMs(8))
+        assertEquals(1f, stickyTrailNeighborAmplitude(0), 0.001f)
+        assertEquals(0.85f, stickyTrailNeighborAmplitude(1), 0.001f)
+        assertEquals(0.85f * 0.85f, stickyTrailNeighborAmplitude(2), 0.001f)
+        assertTrue(stickyTrailNeighborAmplitude(8) < 0.3f)
+        // 落槽弹簧/出轨规格
+        assertEquals(0.9f, StickyTrailSpringDamping, 0f)
+        assertEquals(420f, StickyTrailSpringStiffness, 0f)
+        assertEquals(0.88f, StickyTrailExitScale, 0f)
+        assertEquals(160, StickyTrailExitMs)
+        // 快滑滞后上限 1 格（28dp），停稳追平不积压
+        assertEquals(28f, stickyTrailClampLagDp(0f, 56f), 0.001f)
+        assertEquals(84f, stickyTrailClampLagDp(112f, 56f), 0.001f)
+        assertEquals(50f, stickyTrailClampLagDp(50f, 56f), 0.001f)
+    }
+
+    @Test
+    fun bottomCollapse_focusDriven_chipsThenSearch() {
+        // 方签：0→0.35 下沉 0→28 淡出，之后完全沉出（半收起定格）
+        assertEquals(0f, bottomChipsCollapse(0f).sinkDp, 0.001f)
+        assertEquals(1f, bottomChipsCollapse(0f).alpha, 0.001f)
+        assertEquals(14f, bottomChipsCollapse(0.175f).sinkDp, 0.001f)
+        assertEquals(0.5f, bottomChipsCollapse(0.175f).alpha, 0.001f)
+        assertEquals(28f, bottomChipsCollapse(0.35f).sinkDp, 0.001f)
+        assertEquals(0f, bottomChipsCollapse(0.35f).alpha, 0.001f)
+        assertEquals(28f, bottomChipsCollapse(1f).sinkDp, 0.001f)
+        // 搜索竖屏：0.35 前只淡到 0.2 不位移，之后下沉淡出
+        assertEquals(0f, bottomSearchCollapse(0.35f, false).sinkDp, 0.001f)
+        assertEquals(0.2f, bottomSearchCollapse(0.35f, false).alpha, 0.001f)
+        assertEquals(14f, bottomSearchCollapse(0.675f, false).sinkDp, 0.001f)
+        assertEquals(0.1f, bottomSearchCollapse(0.675f, false).alpha, 0.001f)
+        assertEquals(28f, bottomSearchCollapse(1f, false).sinkDp, 0.001f)
+        assertEquals(0f, bottomSearchCollapse(1f, false).alpha, 0.001f)
+        // 横屏搜索只淡不沉
+        assertEquals(0f, bottomSearchCollapse(1f, true).sinkDp, 0.001f)
+        assertEquals(0.2f, bottomSearchCollapse(0.35f, true).alpha, 0.001f)
+        assertEquals(0f, bottomSearchCollapse(1f, true).alpha, 0.001f)
+        // 轨迹 focus 上移规格
+        assertEquals(6f, RailWaveSpec.TRAIL_FOCUS_LIFT_DP, 0f)
     }
 
     @Test

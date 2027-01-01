@@ -13,8 +13,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,12 +77,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -140,7 +141,9 @@ import com.bobot.ailauncher.ui.theme.tickHaptic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -198,25 +201,64 @@ internal fun stickyTrailSlotXDp(position: Int): Int =
     position * AppCenterStickyTrailSlotDp
 
 /**
- * 轨动画时长（Bob 2026-12-23 晚：动画不要明显、让步垂直滚动、
- * 不要抢焦）：慢滚单步进出 360ms 柔和缓动；一次跳过多个元素
- * （rail 跳转）直接贴合；减动态贴合。快速 fling 时元素是一个
- * 一个逐帧越过切断边的，每步 delta 都只是 1，只看 delta 不贴合，
- * 360ms 动画被反复改目标、元素积压在半路，间距错乱还带淡入
- * 残影（658 真机录屏）——所以再看频率：距上次变化不足
- * [StickyTrailFastStepMs] 就判定在快速滚动，整排贴合到槽位，
- * 不逐个演。停稳后的下一步恢复柔和动画。
+ * 置顶轨迹动效重设计（Bob 2027-01-02 拍板设计稿）：离散槽位
+ * →滚动连续。入轨由滚动偏移连续驱动（行中心距切断边
+ * 56→0dp，图标 40→22dp 逐帧直算，手指停它停、倒滚原路回）；
+ * 落槽弹簧 ζ=0.9、k=420 继承滚动速度约 220ms 收尾，邻居
+ * 逐格延迟 12ms、振幅 0.85^n 让位成波纹不齐步；出轨右端
+ * 缩放 0.88＋淡出 160ms；快滑不切换模式，滞后上限 1 格、
+ * 停稳弹簧追平；减动态贴合。与波心跟手指同一种「位置由
+ * 输入决定、弹簧只收尾」。
  */
-internal const val StickyTrailFastStepMs = 180L
+internal const val StickyTrailEntryDistanceDp = 56f
+internal const val StickyTrailEntryFromIconDp = 40f
+internal const val StickyTrailSpringDamping = 0.9f
+internal const val StickyTrailSpringStiffness = 420f
+internal const val StickyTrailNeighborDelayMs = 12L
+internal const val StickyTrailNeighborDecay = 0.85f
+internal const val StickyTrailExitScale = 0.88f
+internal const val StickyTrailExitMs = 160
 
-internal fun stickyTrailAnimDurationMs(
-    passedDelta: Int,
-    reduceMotion: Boolean,
-    msSinceLastPassedChange: Long = Long.MAX_VALUE,
-): Int =
-    if (reduceMotion || kotlin.math.abs(passedDelta) > 1 ||
-        msSinceLastPassedChange < StickyTrailFastStepMs
-    ) 0 else 360
+/**
+ * 入轨进度（纯函数单测锁）：待收行中心距切断边（列表视口顶）
+ * 56dp 时 0、到边 0dp 时 1，线性连续；越过边（已入轨）夹 1，
+ * 还远夹 0。倒滚距离变大进度原路减小。
+ */
+internal fun stickyTrailEntryProgress(centerDistanceDp: Float): Float =
+    if (!centerDistanceDp.isFinite()) 0f
+    else (1f - centerDistanceDp / StickyTrailEntryDistanceDp)
+        .coerceIn(0f, 1f)
+
+/** 入轨图标边长（dp，纯函数）：40→22 随进度线性，落槽即轨规格。 */
+internal fun stickyTrailEntryIconDp(progress: Float): Float {
+    val p = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    return StickyTrailEntryFromIconDp +
+        (AppCenterStickyTrailIconDp - StickyTrailEntryFromIconDp) * p
+}
+
+/** 入轨下移量（dp，纯函数）：进度 0 时在轨行下方 56dp，落槽归零。 */
+internal fun stickyTrailEntrySinkDp(progress: Float): Float {
+    val p = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    return StickyTrailEntryDistanceDp * (1f - p)
+}
+
+/** 邻居让位延迟（ms，纯函数）：逐格 12ms，首槽不等。 */
+internal fun stickyTrailNeighborDelayMs(slotIndex: Int): Long =
+    slotIndex.coerceAtLeast(0) * StickyTrailNeighborDelayMs
+
+/** 邻居让位振幅（纯函数）：0.85^n 衰减，越远越柔（弹簧刚度同乘）。 */
+internal fun stickyTrailNeighborAmplitude(slotIndex: Int): Float =
+    StickyTrailNeighborDecay.pow(slotIndex.coerceAtLeast(0).toFloat())
+
+/**
+ * 快滑滞后上限（纯函数）：显示位置与目标差夹在 1 格内，
+ * 弹簧再慢也不积压错位；停稳后弹簧把剩下 ≤1 格追平。
+ */
+internal fun stickyTrailClampLagDp(displayDp: Float, targetDp: Float): Float =
+    displayDp.coerceIn(
+        targetDp - AppCenterStickyTrailSlotDp,
+        targetDp + AppCenterStickyTrailSlotDp,
+    )
 
 /** 整页入场位移（A 分区托盘，Bob 2026-12-26）：内容已就位、
  * 整页从下方 40dp 滑入，透明度恒 1——砍逐行级联，进页面
@@ -333,6 +375,8 @@ internal fun AppCenterVerbChipsRow(
     aiSelected: Boolean = false,
     onSelectAi: () -> Unit = {},
     reduceMotion: Boolean = false,
+    // 点选收起后签不可点（隐形占位不拦触摸），见 bottomChipsCollapse
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (presentVerbs.isEmpty() && !aiPresent) return
@@ -407,6 +451,7 @@ internal fun AppCenterVerbChipsRow(
                     label = "AI",
                     selected = aiSelected,
                     gold = true,
+                    enabled = enabled,
                     onClick = onSelectAi
                 )
             }
@@ -415,6 +460,7 @@ internal fun AppCenterVerbChipsRow(
             VerbChip(
                 label = verb.label,
                 selected = selected == verb,
+                enabled = enabled,
                 onClick = { onSelect(if (selected == verb) null else verb) }
             )
         }
@@ -427,6 +473,7 @@ private fun VerbChip(
     label: String,
     selected: Boolean,
     gold: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Box(
@@ -437,7 +484,8 @@ private fun VerbChip(
             // 关掉 indication，选中态墨底本身就是反馈。
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                enabled = enabled
             ) { onClick() },
         // 审计全修：视觉左缘对齐图标左轴，不在触控框内居中漂移
         contentAlignment = Alignment.CenterStart
@@ -608,8 +656,14 @@ internal data class AppCenterStickyTrailEntry(
 internal data class AppCenterStickyTrailState(
     /** 全部已滚过的流元素（时间序，旧→新）。 */
     val passedEntries: List<AppCenterStickyTrailEntry>,
-    /** 下一个待收的元素（渲染候选槽，进出动画用），没有时 null。 */
+    /** 下一个待收的元素（入轨连续渲染用），没有时 null。 */
     val nextEntry: AppCenterStickyTrailEntry?,
+    /**
+     * 待收元素入轨进度 0→1（滚动偏移连续驱动，见
+     * [stickyTrailEntryProgress]）：已入轨元素随它逐格让位，
+     * 待收图标随它上移缩小落首槽。
+     */
+    val entryProgress: Float = 0f,
 )
 
 /** 轨容量 9 格：可见窗口是最近 9 个，左→右最新→最旧。 */
@@ -730,43 +784,119 @@ internal fun rememberAppCenterStickyTrail(
                 if (stickyEntryPassed(itemIndex, h, firstIdx, offset)) passedEnd++
                 else break
             }
+            // 入轨连续进度：待收行中心距切断边（视口顶＋顶部
+            // 内边距）56→0dp 映射 0→1；待收行不在可见区（还
+            // 在下方远处）进度 0。读 layoutInfo 逐帧跟随滚动。
+            val nextItemIndex = stream.getOrNull(passedEnd)?.first
+            val layout = listState.layoutInfo
+            val nextVisible = nextItemIndex?.let { idx ->
+                layout.visibleItemsInfo.firstOrNull { it.index == idx }
+            }
+            // 只在滚动中演入轨：静止时待收行停在切断边附近，
+            // 入轨图标会与行图标双影悬在轨下；停滚进度归 0，
+            // 轨行弹簧收尾（见 AppCenterStickyTrailRow）。
+            val entryProgress = if (nextVisible == null ||
+                !listState.isScrollInProgress
+            ) 0f else {
+                val centerDistPx = nextVisible.offset -
+                    layout.beforeContentPadding + nextVisible.size / 2f
+                stickyTrailEntryProgress(centerDistPx / density.density)
+            }
             AppCenterStickyTrailState(
                 passedEntries = stream.take(passedEnd).map { it.second },
                 nextEntry = stream.getOrNull(passedEnd)?.second,
+                entryProgress = entryProgress,
             )
         }
     }
     return state
 }
 
-/** 轨内单个槽位：固定 28dp 宽、34dp 高（触控用满细行高与槽宽），
- * 元素 22dp 方形居中。动画只动位移与透明度、缩放 0.94→1，
- * 不再收放槽宽（旧版槽宽随进度收放，滚动中宽度各异且抢焦）。
- * 不可见候选槽（待收/刚挤出）透明且不可点。 */
+/**
+ * 轨内单个槽位（动效重设计 Bob 2027-01-02）：固定 28dp 槽宽、
+ * 34dp 高，元素 22dp。落槽走弹簧 ζ=0.9、k=420（邻居刚度乘
+ * 0.85^n、逐格延迟 12ms 让位成波纹），重定向保留当前速度
+ * （继承滚动速度）；快滑不切换模式，显示滞后夹 1 格内。
+ * 入轨元素（entryProgress 非空）从轨行下方 56dp 连续上移、
+ * 图标 40→22dp 缩小落首槽，进度由滚动偏移直算；出轨元素
+ * 缩放 0.88＋160ms 淡出。减动态贴合。
+ */
 @Composable
 private fun StickyTrailSlot(
-    position: Int,
+    slotIndex: Int,
+    targetPosition: Float,
     visible: Boolean,
-    durationMs: Int,
+    exiting: Boolean,
+    entryProgress: Float?,
+    reduceMotion: Boolean,
     clickLabel: String,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val offsetDp by animateFloatAsState(
-        targetValue = stickyTrailSlotXDp(position).toFloat(),
-        animationSpec = tween(durationMs, easing = FastOutSlowInEasing),
-        label = "stickyTrailOffset"
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMs, easing = FastOutSlowInEasing),
-        label = "stickyTrailAlpha"
+    val density = LocalDensity.current
+    val targetXDp = targetPosition * AppCenterStickyTrailSlotDp
+    val animX = remember { Animatable(targetXDp) }
+    val targetState = rememberUpdatedState(targetXDp)
+    var prevSlot by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(slotIndex, reduceMotion) {
+        val slotChanged = prevSlot != null && prevSlot != slotIndex
+        prevSlot = slotIndex
+        if (reduceMotion) {
+            snapshotFlow { targetState.value }.collectLatest { animX.snapTo(it) }
+        } else {
+            // 邻居让位：换槽时逐格延迟再起弹簧，波纹不齐步；
+            // 延迟期间目标继续变（入轨进度），起跑后 snapshotFlow
+            // 逐帧重定向、速度继承，快滑滞后由绘制期夹 1 格。
+            if (slotChanged) delay(stickyTrailNeighborDelayMs(slotIndex))
+            snapshotFlow { targetState.value }.collectLatest { target ->
+                animX.animateTo(
+                    target,
+                    spring(
+                        dampingRatio = StickyTrailSpringDamping,
+                        stiffness = StickyTrailSpringStiffness *
+                            stickyTrailNeighborAmplitude(slotIndex),
+                    )
+                )
+            }
+        }
+    }
+    val exitAlpha by animateFloatAsState(
+        targetValue = if (exiting) 0f else 1f,
+        animationSpec = tween(
+            if (reduceMotion) 0 else StickyTrailExitMs,
+            easing = FastOutSlowInEasing
+        ),
+        label = "stickyTrailExitAlpha"
     )
     Box(
         modifier = Modifier
-            .offset(x = offsetDp.dp)
             .width(AppCenterStickyTrailSlotDp.dp)
             .height(AppCenterStickyTrailHeightDp.dp)
+            .graphicsLayer {
+                val displayX = stickyTrailClampLagDp(
+                    animX.value, targetState.value
+                )
+                translationX = with(density) { displayX.dp.toPx() }
+                val progress = entryProgress
+                if (progress != null) {
+                    // 入轨：下方 56dp 上移落槽，图标 40→22 缩小；
+                    // 进度 0 时透明（不与列表行图标双影）。
+                    translationY = with(density) {
+                        stickyTrailEntrySinkDp(progress).dp.toPx()
+                    }
+                    val scale = stickyTrailEntryIconDp(progress) /
+                        AppCenterStickyTrailIconDp
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = (progress * 3f).coerceIn(0f, 1f)
+                } else if (exiting) {
+                    alpha = exitAlpha
+                    val scale = StickyTrailExitScale +
+                        (1f - StickyTrailExitScale) * exitAlpha
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -779,14 +909,7 @@ private fun StickyTrailSlot(
         // 审计全修：轨图标左缘对齐应用图标左轴（槽内左对齐）
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(
-            modifier = Modifier.graphicsLayer {
-                this.alpha = alpha
-                val scale = 0.94f + 0.06f * alpha
-                scaleX = scale
-                scaleY = scale
-            }
-        ) { content() }
+        content()
     }
 }
 
@@ -795,6 +918,9 @@ private fun StickyTrailSlot(
  * 与下方应用行图标列左轴 52dp 对齐），滚动全程不重建不闪，只更新
  * 徽章与图标内容。搜索态同高显示「共 N 个」、无轨。迷你图标点按
  * 打开应用，徽章点按跳到该组。
+ * 动效重设计（Bob 2027-01-02）：入轨滚动连续、落槽弹簧邻居
+ * 让位、出轨缩放淡出；focus 时整轨上移 6dp＋弱化，与底部
+ * 收起同一 focus 插值；齿轮同弹簧与左侧星镜像对称。
  */
 @Composable
 internal fun AppCenterStickyTrailRow(
@@ -805,11 +931,13 @@ internal fun AppCenterStickyTrailRow(
     // rail scrub 聚焦项（聚焦窗，Bob 2026-12-24）：轨内对应徽章
     // 同步金色强调，松手 null 恢复；只动徽章配色，不动轨布局。
     railFocusItem: RailItem? = null,
+    // focus 状态量：整轨上移 6dp＋chrome 弱化，同一插值。
+    focusState: State<Float>? = null,
     onLaunchApp: (AppInfo) -> Unit,
     onJumpToSection: (AppCenterStickySection) -> Unit,
     // 设置齿轮（Bob 2026-12-26）：放原总览位靠右固定，随列表
     // 滚动被推走不吸顶（位移由调用点按滚动算，见
-    // settingsGearPushOffsetPx）；轨行 clip 裁掉推走的部分。
+    // settingsGearPushOffsetPx）；同轨弹簧收尾，轨行裁掉推走部分。
     settingsGearOffsetPx: Int = 0,
     onOpenSettings: () -> Unit = {},
     // 横屏双手分工稿：轨首槽左轴 24dp、齿轮右缘让 rail 后贴内容
@@ -821,28 +949,40 @@ internal fun AppCenterStickyTrailRow(
     // 被新元素逐格挤右、挤出窗口丢弃，回退时随流回来
     // （Bob 2026-12-27：信封固定在那怎么不一起往前推）。
     val passed = trail.passedEntries
-    // 批量跳过或快速 fling 逐帧单步（变化间隔过短）都贴合不逐个演，
-    // 否则 360ms 动画积压、轨元素半路错位（见 stickyTrailAnimDurationMs）。
-    var prevPassedCount by remember { mutableIntStateOf(passed.size) }
-    var lastPassedChangeMs by remember { mutableLongStateOf(0L) }
-    val passedDelta = passed.size - prevPassedCount
-    val nowMs = android.os.SystemClock.uptimeMillis()
-    val msSinceLastChange = if (passedDelta == 0 || lastPassedChangeMs == 0L) {
-        Long.MAX_VALUE
-    } else {
-        nowMs - lastPassedChangeMs
+    val density = LocalDensity.current
+    // 入轨显示进度：滚动中逐帧直跟原始进度（跟手、倒滚跟随）；
+    // 停滚原始进度归 0，这里同弹簧（ζ=0.9、k=420）收回，
+    // 入轨图标淡出下沉、邻居让位收回，不留双影。减动态贴合。
+    val entryDisplay = remember { Animatable(trail.entryProgress) }
+    LaunchedEffect(trail.entryProgress, reduceMotion) {
+        when {
+            reduceMotion || trail.entryProgress > 0f ->
+                entryDisplay.snapTo(trail.entryProgress)
+            entryDisplay.value > 0f -> entryDisplay.animateTo(
+                0f,
+                spring(
+                    dampingRatio = StickyTrailSpringDamping,
+                    stiffness = StickyTrailSpringStiffness,
+                )
+            )
+        }
     }
-    SideEffect {
-        if (passedDelta != 0) lastPassedChangeMs = nowMs
-        prevPassedCount = passed.size
-    }
-    val durationMs = stickyTrailAnimDurationMs(passedDelta, reduceMotion, msSinceLastChange)
+    val entryProgress = entryDisplay.value
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .height(AppCenterStickyTrailHeightDp.dp)
             .padding(start = startDp.dp, end = endDp.dp)
-            .clipToBounds(),
+            // 入轨图标从轨行下方升起，须画在列表之上且不被轨行
+            // 裁掉；齿轮推走的裁剪单独包在齿轮盒里。
+            .zIndex(1f)
+            .graphicsLayer {
+                val focus = focusState?.value ?: 0f
+                translationY = with(density) {
+                    (-RailWaveSpec.TRAIL_FOCUS_LIFT_DP * focus).dp.toPx()
+                }
+                alpha = railChromeAlphaForFocus(focus)
+            },
         contentAlignment = Alignment.CenterStart
     ) {
         // 容量按实测行宽铺满（横屏更宽，见 stickyTrailCapacityForWidthDp）；
@@ -850,22 +990,46 @@ internal fun AppCenterStickyTrailRow(
         val trailCapacity = stickyTrailCapacityForWidthDp(
             maxWidth.value.toInt() + startDp + endDp, startDp, endDp
         )
-        // 设置齿轮靠右固定在原总览位，随滚动上移被轨行裁走。
-        if (settingsGearOffsetPx < AppCenterStickyTrailHeightDp * 4) {
-            IconButton(
-                onClick = onOpenSettings,
+        // 设置齿轮靠右固定在原总览位，随滚动上移被裁走；位移
+        // 走与轨槽同一弹簧（ζ=0.9、k=420）收尾，与左侧星保留
+        // 首槽镜像对称，减动态贴合。
+        val gearTargetPx = settingsGearOffsetPx
+            .coerceIn(0, with(density) {
+                (AppCenterStickyTrailHeightDp * 2).dp.toPx().toInt()
+            })
+            .toFloat()
+        val gearOffsetPx by animateFloatAsState(
+            targetValue = gearTargetPx,
+            animationSpec = if (reduceMotion) tween(0) else spring(
+                dampingRatio = StickyTrailSpringDamping,
+                stiffness = StickyTrailSpringStiffness,
+            ),
+            label = "settingsGearSpring"
+        )
+        if (gearOffsetPx < AppCenterStickyTrailHeightDp * 4) {
+            Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .offset { IntOffset(0, -settingsGearOffsetPx) }
                     .size(width = 44.dp, height = AppCenterStickyTrailHeightDp.dp)
-                    .testTag("appcenter_settings")
+                    .clipToBounds()
             ) {
-                Icon(
-                    Icons.Filled.Settings,
-                    contentDescription = "设置",
-                    tint = AILauncherColors.current.Hint.copy(alpha = 0.85f),
-                    modifier = Modifier.size(18.dp)
-                )
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .offset { IntOffset(0, -gearOffsetPx.roundToInt()) }
+                        .size(
+                            width = 44.dp,
+                            height = AppCenterStickyTrailHeightDp.dp
+                        )
+                        .testTag("appcenter_settings")
+                ) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = "设置",
+                        tint = AILauncherColors.current.Hint.copy(alpha = 0.85f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
         // 搜索态轨行显示计数（刊头撤除后计数回轨行，保高不跳）。
@@ -878,21 +1042,38 @@ internal fun AppCenterStickyTrailRow(
             )
             return@BoxWithConstraints
         }
-        // 连续流渲染：可见窗口最近容量个（竖屏 9、横屏按宽铺满）（最新最左），另带上下各
-        // 一个候选槽（透明不可点），进出只动位移与透明度，其余
-        // 元素平移补位；槽宽恒定，宽度永不变化。信封在流中
-        // 同样被挤推/丢弃/回退，不占固定槽。唯一例外是回退到顶
-        // 的星保留首槽（Bob 2026-12-28，见 stickyTrailRetainsStarAtTop）：
-        // 上滑照旧可被挤出，下滑回顶不消失，与右侧齿轮对称。
+        // 连续流渲染：可见窗口最近容量个（竖屏 9、横屏按宽铺满，
+        // 最新最左），待收元素入轨连续升起落首槽、已入轨随
+        // 入轨进度逐格让位，刚挤出的一个在容量外缩放淡出。
+        // 信封在流中同样被挤推/丢弃/回退，不占固定槽。唯一例外
+        // 是回退到顶的星保留首槽（Bob 2026-12-28，见
+        // stickyTrailRetainsStarAtTop）：上滑照旧可被挤出，下滑
+        // 回顶不消失，与右侧齿轮对称；保留时星已落槽不演入轨。
+        val retainsStar = stickyTrailRetainsStarAtTop(passed.size, trail.nextEntry)
         val render = stickyTrailRenderSlots(passed.size, trail.nextEntry, trailCapacity)
         for ((index, position) in render) {
             val entry = if (index == passed.size) trail.nextEntry!! else passed[index]
             val app = entry.app
+            val isNext = index == passed.size
+            val entering = isNext && !retainsStar
+            val exiting = position >= trailCapacity
+            // 已入轨目标槽随入轨进度连续右移让位；待收落首槽；
+            // 保留星定首槽；出轨停容量槽淡出。
+            val targetPosition = when {
+                entering -> 0f
+                isNext -> 0f
+                exiting -> position.toFloat()
+                else -> position + entryProgress
+            }
             key(entry.id) {
                 StickyTrailSlot(
-                    position = position,
-                    visible = stickyTrailSlotVisible(position, trailCapacity),
-                    durationMs = durationMs,
+                    slotIndex = position.coerceAtLeast(0),
+                    targetPosition = targetPosition,
+                    visible = stickyTrailSlotVisible(position, trailCapacity) ||
+                        retainsStar && isNext,
+                    exiting = exiting,
+                    entryProgress = if (entering) entryProgress else null,
+                    reduceMotion = reduceMotion,
                     clickLabel = if (app != null) "打开${app.label}"
                         else "跳到${stickyBadgeLabel(entry.section)}",
                     onClick = {
@@ -1337,9 +1518,21 @@ internal fun AppCenterIntentBottomBar(
     onMorphButtonBoundsChange: (Rect) -> Unit,
     focusManager: FocusManager,
     onOpenSettings: () -> Unit,
+    // 点选收起底部（Bob 2027-01-02）：同一 focus 状态量驱动
+    // 方签/搜索下沉收起，绘制期读不重组；null 时不收起。
+    railFocusState: State<Float>? = null,
     modifier: Modifier = Modifier,
 ) {
     val query = queryField.text
+    val bottomDensity = LocalDensity.current
+    // 收起过半即不可点（隐形占位不拦列表/rail 触摸）；只在
+    // 跨阈值时重组，不逐帧。
+    val chipsEnabled by remember(railFocusState) {
+        derivedStateOf { (railFocusState?.value ?: 0f) < 0.2f }
+    }
+    val searchEnabled by remember(railFocusState) {
+        derivedStateOf { (railFocusState?.value ?: 0f) < 0.6f }
+    }
     val progress by animateFloatAsState(
         targetValue = if (collapsed) 1f else 0f,
         animationSpec = tween(
@@ -1377,7 +1570,11 @@ internal fun AppCenterIntentBottomBar(
                         .width(landscapeSearchInputWidthDp(containerWidthDp).dp)
                         .graphicsLayer {
                             translationY = -progress * 24.dp.toPx()
-                            alpha = 1f - progress
+                            // 横屏右上搜索只淡不沉（同 focus 弱化）
+                            alpha = (1f - progress) *
+                                railChromeAlphaForFocus(
+                                    railFocusState?.value ?: 0f
+                                )
                         }
                 ) {
                     IntentCapsuleField(
@@ -1454,7 +1651,10 @@ internal fun AppCenterIntentBottomBar(
                         // 展开随 progress 升入：从键盘方向上滑 24dp＋淡入，
                         // 与键盘升起同向，不另闪。
                         translationY = progress * 24.dp.toPx()
-                        alpha = 1f - progress
+                        alpha = (1f - progress) *
+                            railChromeAlphaForFocus(
+                                railFocusState?.value ?: 0f
+                            )
                     }
                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                     .background(topBarColor)
@@ -1551,7 +1751,18 @@ internal fun AppCenterIntentBottomBar(
                 Box(
                     modifier = Modifier
                         .height(IntentChipTouchHeightDp.dp)
-                        .clickable { onChipClick(chip) }
+                        .graphicsLayer {
+                            val c = bottomChipsCollapse(
+                                railFocusState?.value ?: 0f
+                            )
+                            translationY = with(bottomDensity) {
+                                c.sinkDp.dp.toPx()
+                            }
+                            alpha = c.alpha
+                        }
+                        .clickable(enabled = chipsEnabled) {
+                            onChipClick(chip)
+                        }
                         .padding(bottom = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1589,13 +1800,23 @@ internal fun AppCenterIntentBottomBar(
                     // 2026-12-27）：容器再收口到下一签半露处＋边缘
                     // 内容渐隐＋入场轻滑一次，见 AppCenterVerbChipsRow。
                     Box(
-                        modifier = if (isLandscape) {
+                        modifier = (if (isLandscape) {
                             // 签只占左拇指弧（双手分工稿），中下死区
-                            // 留空，搜索钮独守右下。
+                            // 留空，搜索钮独守右下。横屏签带同法下沉。
                             Modifier.width(
                                 landscapeVerbChipsWidthDp(containerWidthDp).dp
                             )
-                        } else Modifier.weight(1f)
+                        } else Modifier.weight(1f))
+                            .graphicsLayer {
+                                val c = bottomChipsCollapse(
+                                    railFocusState?.value ?: 0f
+                                )
+                                translationY = with(bottomDensity) {
+                                    c.sinkDp.dp.toPx()
+                                }
+                                alpha = c.alpha
+                            }
+                            .testTag("appcenter_bottom_chips")
                     ) {
                         AppCenterVerbChipsRow(
                             presentVerbs = verbPresent,
@@ -1605,6 +1826,7 @@ internal fun AppCenterIntentBottomBar(
                             aiSelected = aiSelected,
                             onSelectAi = onSelectAi,
                             reduceMotion = reduceMotion,
+                            enabled = chipsEnabled,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1617,6 +1839,16 @@ internal fun AppCenterIntentBottomBar(
                 Box(
                     modifier = Modifier
                         .size(IntentBarCollapsedSizeDp.dp)
+                        .graphicsLayer {
+                            val c = bottomSearchCollapse(
+                                railFocusState?.value ?: 0f, isLandscape
+                            )
+                            translationY = with(bottomDensity) {
+                                c.sinkDp.dp.toPx()
+                            }
+                            alpha = c.alpha
+                        }
+                        .testTag("appcenter_bottom_search")
                         // 选中后搜索/清除钮方形灰底（Bob 2026-12-27）：
                         // 触控框先裁圆，按压涟漪贴钮形不再是方框。
                         .clip(CircleShape)
@@ -1625,7 +1857,8 @@ internal fun AppCenterIntentBottomBar(
                         }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(bounded = true)
+                            indication = ripple(bounded = true),
+                            enabled = searchEnabled
                         ) {
                             if (filterActive) onClearFilterAndQuery()
                             else expandAndFocus()

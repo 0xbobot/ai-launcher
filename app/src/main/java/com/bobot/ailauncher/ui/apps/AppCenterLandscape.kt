@@ -1123,8 +1123,15 @@ private fun LandscapeTrailChrome(
         railPressed = railPressed,
         reduceMotion = reduceMotion,
     )
+    // focus 整轨上移 6dp＋弱化（同竖屏轨行，标题同行同量）；
+    // 轨行内部不再叠加 focus，避免双倍。
+    val trailDensity = LocalDensity.current
     Box(modifier = Modifier.graphicsLayer {
-        alpha = railChromeAlphaForFocus(focusState.value)
+        val focus = focusState.value
+        translationY = with(trailDensity) {
+            (-RailWaveSpec.TRAIL_FOCUS_LIFT_DP * focus).dp.toPx()
+        }
+        alpha = railChromeAlphaForFocus(focus)
     }) {
     if (filterTitle != null) {
         Box(
@@ -1648,9 +1655,25 @@ internal fun rememberLandscapeStickyTrail(
                 if (stickyEntryPassed(itemIndex, cellHeightPx, firstIdx, offset)) passedEnd++
                 else break
             }
+            // 入轨连续进度同竖屏：待收格中心距切断边 56→0dp。
+            val nextItemIndex = stream.getOrNull(passedEnd)?.first
+            val layout = gridState.layoutInfo
+            val nextVisible = nextItemIndex?.let { idx ->
+                layout.visibleItemsInfo.firstOrNull { it.index == idx }
+            }
+            // 同竖屏：只在滚动中演入轨，停滚归 0 弹簧收尾，
+            // 静止不留入轨图标与格图标双影。
+            val entryProgress = if (nextVisible == null ||
+                !gridState.isScrollInProgress
+            ) 0f else {
+                val centerDistPx = nextVisible.offset.y -
+                    layout.beforeContentPadding + nextVisible.size.height / 2f
+                stickyTrailEntryProgress(centerDistPx / density.density)
+            }
             AppCenterStickyTrailState(
                 passedEntries = stream.take(passedEnd).map { it.second },
-                nextEntry = stream.getOrNull(passedEnd)?.second
+                nextEntry = stream.getOrNull(passedEnd)?.second,
+                entryProgress = entryProgress
             )
         }
     }

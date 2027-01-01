@@ -34,9 +34,11 @@ import kotlin.math.exp
  * 高斯波，整列避让/中心锚定/气泡这些与力学无关的整列位移
  * 不再有。跟手第一：波心严格等于手指 y，逐帧直算（见
  * WaveRail），不走 tween、不量化到字母中心。
- * 不动清单：远处字母/轨迹/齿轮/分类签/搜索/列表其他组/首页
- * hero·卡片·程序坞位置尺寸全不动，只许透明度；唯一在动的
- * 位置只有字母波浪位移与列表滚动本身。
+ * 不动清单：远处字母/列表其他组/首页 hero·卡片·程序坞位置
+ * 尺寸全不动，只许透明度。例外（Bob 2027-01-02 拍板设计稿）：
+ * 点选收起底部——分类签/搜索随同一 focus 下沉收起（见
+ * [bottomChipsCollapse]）；置顶轨迹随 focus 上移 6dp 弱化、
+ * 入轨由滚动偏移连续驱动（见 AppCenterSections 轨段）。
  * 四表面（应用中心竖/横、首页选择器竖/横）共用本文件一份
  * [RailWaveSpec]，调用点只传容器几何；横屏凝缩仅字母密度不同。
  */
@@ -80,6 +82,57 @@ internal object RailWaveSpec {
 
     /** 快滑震动节流（ms）。 */
     const val TICK_THROTTLE_MS = 70L
+
+    /** 点选收起底部（Bob 2027-01-02）：下沉封顶 28dp，无缩放无回弹。 */
+    const val BOTTOM_COLLAPSE_SINK_DP = 28f
+
+    /** 置顶轨迹 focus 上移（dp）：与底部收起同一 focus 插值。 */
+    const val TRAIL_FOCUS_LIFT_DP = 6f
+}
+
+/** 底部收起量：下沉位移（dp）＋透明度，由 focus 插值。 */
+internal data class BottomCollapse(val sinkDp: Float, val alpha: Float)
+
+/**
+ * 方签排收起（纯函数单测锁）：focus 0→0.35 下沉 0→28dp、
+ * 透明度 1→0，逐签同量不级联；0.35 后完全沉出。列表滑动
+ * focus 停 0.35 即半收起定格（方签已收），与现行上滑收签
+ * 同一形态、同一状态，不再另记收起锁。
+ */
+internal fun bottomChipsCollapse(focus: Float): BottomCollapse {
+    val t = (focus.coerceIn(0f, 1f) / RailWaveSpec.SCROLL_FOCUS)
+        .coerceIn(0f, 1f)
+    return BottomCollapse(
+        sinkDp = RailWaveSpec.BOTTOM_COLLAPSE_SINK_DP * t,
+        alpha = 1f - t,
+    )
+}
+
+/**
+ * 搜索钮收起（纯函数单测锁）：focus 0→0.35 只淡到 20% 不
+ * 位移（列表滑动半收起时搜索弱化保留）；0.35→1 下沉 28dp
+ * 淡出，点选定格整行沉出。横屏搜索只淡不沉（位置在右上/
+ * 右下行动位，下沉会撞列表/手势区），透明度走 chrome 曲线。
+ */
+internal fun bottomSearchCollapse(
+    focus: Float,
+    landscape: Boolean,
+): BottomCollapse {
+    val f = focus.coerceIn(0f, 1f)
+    if (landscape) return BottomCollapse(0f, railChromeAlphaForFocus(f))
+    if (f <= RailWaveSpec.SCROLL_FOCUS) {
+        return BottomCollapse(
+            0f,
+            1f - (1f - RailWaveSpec.CHROME_SCROLL_ALPHA) *
+                (f / RailWaveSpec.SCROLL_FOCUS),
+        )
+    }
+    val t = (f - RailWaveSpec.SCROLL_FOCUS) /
+        (1f - RailWaveSpec.SCROLL_FOCUS)
+    return BottomCollapse(
+        sinkDp = RailWaveSpec.BOTTOM_COLLAPSE_SINK_DP * t,
+        alpha = RailWaveSpec.CHROME_SCROLL_ALPHA * (1f - t),
+    )
 }
 
 /** 高斯波形：dy 为字母中心到波心（手指 y）的物理距离（dp）。 */

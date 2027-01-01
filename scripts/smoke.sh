@@ -3195,6 +3195,25 @@ if [ "$UX_AC_OK" = 1 ]; then
     ng "ux-starred-drag"
     log "ux starred drag: fewer than 2 drag handles found"
   fi
+# --- 32j1. 点选收起底部＋置顶轨迹连续：常态/半收起/入轨中间帧 ---
+  shot "appcenter-normal"
+  # 慢速上滑列表并中途截图：focus=0.35 半收起（方签沉出、
+  # 搜索弱化保留）＋轨入轨图标连续升起的中间帧
+  adb shell input swipe "$(SX 400)" "$(SY 1500)" "$(SX 400)" "$(SY 700)" 16000 &
+  UX_SCROLL_PID=$!
+  sleep 2
+  shot "bottom-half-collapse"
+  shot "trail-entry-mid"
+  ux_dump ux_half_collapse
+  wait $UX_SCROLL_PID || true
+  sleep 1
+  shot "appcenter-after-scroll"
+  if grep -q 'resource-id="appcenter_bottom_search"' "$OUT/ux_half_collapse.xml" 2> /dev/null \
+      && grep -q 'resource-id="appcenter_list"' "$OUT/ux_half_collapse.xml" 2> /dev/null; then
+    ok "ux-bottom-half-collapse"
+  else
+    ng "ux-bottom-half-collapse"
+  fi
 # --- 32j2. 字母导航 v3 聚焦帧：按住 rail 原列表聚焦（无覆盖层）---
   ux_dump ux_rail0
   UX_RAIL=$(ux_node ux_rail0 rid appcenter_rail || true)

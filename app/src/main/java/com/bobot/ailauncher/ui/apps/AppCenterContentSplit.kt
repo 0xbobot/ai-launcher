@@ -579,22 +579,13 @@ internal fun rememberAppCenterSearchBack(
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { AppCenterBackState.consume = null }
     }
-    // 应用上滑签收起（Bob 定版）：上滑累计超 48dp 方签收起只留
-    // 搜索钮，下滑超阈值/回顶恢复；筛选态签保持露出（要能换词）。
-    val verbChipsCollapsedState = remember { mutableStateOf(false) }
-    var verbChipsCollapsed by verbChipsCollapsedState
-    val verbChipsScrollAccumState = remember { mutableStateOf(0f) }
-    var verbChipsScrollAccum by verbChipsScrollAccumState
-    val verbChipsThresholdPx = with(density) { IntentBarCollapseThresholdDp.dp.toPx() }
-    val onVerbChipsScroll: (Float, Boolean) -> Unit = { deltaPx, atTop ->
-        val r = intentBarCollapsedAfterScroll(
-            verbChipsCollapsed, verbChipsScrollAccum, deltaPx, atTop,
-            verbChipsThresholdPx
-        )
-        verbChipsCollapsed = r.first
-        verbChipsScrollAccum = r.second
-    }
-    val verbChipsVisible = !verbChipsCollapsed || filterActive
+    // 点选收起底部（Bob 2027-01-02）：方签收起不再另记上滑锁
+    // 状态，与列表滑动 focus=0.35 半收起收敛一套——滑动时签
+    // 下沉淡出、搜索弱化保留，停稳同弹簧浮回；点选 focus=1
+    // 整行沉出。签恒在场（收起是绘制期下沉＋淡出，见
+    // bottomChipsCollapse），滚动回调不再驱动收起。
+    val onVerbChipsScroll: (Float, Boolean) -> Unit = { _, _ -> }
+    val verbChipsVisible = true
 
     return AppCenterSearchBack(
         intentSearchOpenState, intentBarCollapsedEffective, verbChipsVisible,
@@ -823,15 +814,13 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
             }
         }
         if (!isLandscapeAc) {
-          Box(modifier = Modifier.graphicsLayer {
-              alpha = railChromeAlphaForFocus(railFocusState.value)
-          }) {
             AppCenterStickyTrailRow(
                 trail = stickyTrail,
                 searching = searching,
                 searchCount = displayResults?.size ?: 0,
                 reduceMotion = reduceMotion,
                 railFocusItem = railFocusItem,
+                focusState = railFocusState,
                 onLaunchApp = { launchApp(it) },
                 onJumpToSection = { section ->
                     scope.launch { listState.animateScrollToItem(section.headerIndex) }
@@ -839,7 +828,6 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 settingsGearOffsetPx = settingsGearOffsetPx,
                 onOpenSettings = onOpenSettings
             )
-          }
         }
 
         // C 方签融合：动词签移到底部与搜索同排（见底部栏），
@@ -1221,7 +1209,8 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
     // 兜底抬升真机仍被挡，改整栏挂顶部、框贴右上，键盘停哪
     // 都不挡；其余状态底部栏口径不变。
     val landscapeSearchTop = isLandscapeAc && !intentBarCollapsedEffective
-    // v3：分类签/搜索随同一 focus 弱化/隐藏，位置不动不收起
+    // 点选收起底部：分类签/搜索随同一 focus 下沉收起（见
+    // bottomChipsCollapse/bottomSearchCollapse），不再整栏只淡。
     val bottomFocusState = rememberRailFocusState(
         scrolling = if (isLandscapeAc) p.landscapeScrollingState.value
             else listState.isScrollInProgress,
@@ -1316,10 +1305,8 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
             onMorphButtonBoundsChange = { morphButtonBoundsInRoot = it },
             focusManager = focusManager,
             onOpenSettings = onOpenSettings,
+            railFocusState = bottomFocusState,
             modifier = Modifier
-                .graphicsLayer {
-                    alpha = railChromeAlphaForFocus(bottomFocusState.value)
-                }
                 .align(
                     if (landscapeSearchTop) Alignment.TopCenter
                     else Alignment.BottomCenter
