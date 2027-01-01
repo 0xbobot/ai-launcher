@@ -103,6 +103,71 @@ internal fun railWaveAlpha(dyDp: Float, focus: Float): Float {
     return RailWaveSpec.REST_ALPHA + (focused - RailWaveSpec.REST_ALPHA) * f
 }
 
+/**
+ * 列表滑动波心：相邻两组之间按滚动进度连续插值（from→to，
+ * progress 0→1），不再组级离散跳。focus 仍停 0.35、波幅不变，
+ * 只是波心位置随滚动进度在相邻组字母槽间平滑移动；字母滑动/
+ * 点按波心仍严格等于手指 y，不走这里。纯函数单测锁。
+ */
+internal data class RailScrollWaveCenter(
+    val from: RailItem,
+    val to: RailItem,
+    val progress: Float,
+)
+
+/**
+ * 滚动位置（组起点同单位：竖屏 item、横屏行）→ 波心插值段。
+ * starts 为各组起点（组 rail 项 to 起点位置），不必预排序；
+ * 位置在首组前停首组、末组后停末组，段内 progress 线性。
+ * 跨组瞬间 progress 归零且 from 换到下一组，波心位置连续无台阶。
+ */
+internal fun railScrollWaveCenter(
+    starts: List<Pair<RailItem, Float>>,
+    position: Float,
+): RailScrollWaveCenter? {
+    if (!position.isFinite()) return null
+    val sorted = starts.filter { it.second.isFinite() }.sortedBy { it.second }
+    if (sorted.isEmpty()) return null
+    val fromIndex = sorted.indexOfLast { it.second <= position }
+    if (fromIndex < 0) {
+        val first = sorted.first().first
+        return RailScrollWaveCenter(first, first, 0f)
+    }
+    val from = sorted[fromIndex]
+    val to = sorted.getOrNull(fromIndex + 1)
+        ?: return RailScrollWaveCenter(from.first, from.first, 0f)
+    val span = to.second - from.second
+    if (span <= 0f) return RailScrollWaveCenter(from.first, from.first, 0f)
+    return RailScrollWaveCenter(
+        from.first, to.first,
+        ((position - from.second) / span).coerceIn(0f, 1f),
+    )
+}
+
+/** 波心 y 在相邻组槽中心间插值；一端缺槽（不在 rail 上）退另一端。 */
+internal fun railWaveCenterYLerp(
+    fromY: Float?,
+    toY: Float?,
+    progress: Float,
+): Float? = when {
+    fromY == null -> toY
+    toY == null -> fromY
+    else -> fromY + (toY - fromY) *
+        (if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f)
+}
+
+/**
+ * 滚动位置（item/行单位）：首个可见项下标＋其已滚出比例。
+ * 跨项瞬间下标 +1、比例归零，位置连续；比例夹 [0,1] 防负偏移。
+ */
+internal fun railScrollPosition(
+    firstVisibleIndex: Int,
+    firstVisibleOffsetPx: Int,
+    firstVisibleSizePx: Int,
+): Float = firstVisibleIndex + if (firstVisibleSizePx > 0) {
+    (firstVisibleOffsetPx.toFloat() / firstVisibleSizePx).coerceIn(0f, 1f)
+} else 0f
+
 /** focus 目标：按住字母 1、列表滑动 0.35、常态 0。同一状态机三入口。 */
 internal fun railFocusTarget(scrolling: Boolean, railPressed: Boolean): Float =
     when {

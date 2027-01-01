@@ -611,23 +611,6 @@ internal data class AppCenterStickyTrailState(
     val nextEntry: AppCenterStickyTrailEntry?,
 )
 
-/** 轨段 → rail 项（v3 列表滑动波峰跟随首组用）。 */
-internal fun stickySectionRailItem(section: AppCenterStickySection): RailItem? =
-    when (section.badge) {
-        AppCenterStickyBadge.Dock -> RailItem.Star
-        AppCenterStickyBadge.Unread -> RailItem.Unread
-        AppCenterStickyBadge.Letter -> section.letter?.let { RailItem.Letter(it) }
-        AppCenterStickyBadge.Fold -> RailItem.Fold
-        AppCenterStickyBadge.Hidden -> RailItem.Eye
-    }
-
-/** 当前首组 rail 项：下一个待收段即视口首组，无则最后已滚过段。 */
-internal fun stickyTrailCurrentRailItem(
-    trail: AppCenterStickyTrailState,
-): RailItem? =
-    (trail.nextEntry?.section ?: trail.passedEntries.lastOrNull()?.section)
-        ?.let { stickySectionRailItem(it) }
-
 /** 轨容量 9 格：可见窗口是最近 9 个，左→右最新→最旧。 */
 internal const val AppCenterStickyTrailCapacity = 9
 
@@ -2804,9 +2787,8 @@ internal fun BoxScope.AppCenterRailSection(
     onUnlockHiddenApps: () -> Unit,
     // scrub 聚焦项上报（轨徽章同步强调+focus 状态机），松手 null
     onRailFocusChange: (RailItem?) -> Unit = {},
-    // v3 一套状态机：列表滑动 focus 前段、波峰跟随首组
+    // v3 一套状态机：列表滑动 focus 前段、波心随滚动进度插值
     listScrolling: Boolean = false,
-    scrollCenterItem: RailItem? = null,
 ) {
     // 应用中心底部上滑已删除（Bob 2026-11-03：避免操作干扰）。
     // Rail：波浪字母导航（v0.24，学 Niagara/参考视频）——只做定位
@@ -2908,6 +2890,23 @@ internal fun BoxScope.AppCenterRailSection(
         // （搜索态 rail 按上一条已隐藏，此门不再区分搜索态）
         val railItems = remember(dockApps, letters, hiddenApps, foldVisible, unreadVisible) {
             buildRailItems(dockApps.isNotEmpty(), letters, hiddenApps.isNotEmpty(), hasFold = foldVisible, hasUnread = unreadVisible)
+        }
+        // 列表滑动波心组起点表（item 单位）：与 rail 项目表同
+        // 口径（星/信封/有应用字母/折叠/眼），波心在相邻组槽间
+        // 按滚动进度连续插值，不再组级离散跳。
+        val scrollWaveStarts = remember(
+            dockApps, unreadVisible, unreadFirstIndex, letterAnchors,
+            foldVisible, foldHeaderIndex, hiddenApps, hiddenHeaderIndex
+        ) {
+            buildList {
+                if (dockApps.isNotEmpty()) add(RailItem.Star to 0f)
+                if (unreadVisible) add(RailItem.Unread to unreadFirstIndex.toFloat())
+                letterAnchors.entries.sortedBy { it.value }.forEach { (letter, anchor) ->
+                    add(RailItem.Letter(letter) to anchor.toFloat())
+                }
+                if (foldVisible) add(RailItem.Fold to foldHeaderIndex.toFloat())
+                if (hiddenApps.isNotEmpty()) add(RailItem.Eye to hiddenHeaderIndex.toFloat())
+            }
         }
         // 收藏/隐藏时的脉冲目标
         val pulseItem = when (flashTarget) {
@@ -3019,7 +3018,20 @@ internal fun BoxScope.AppCenterRailSection(
             letterAlpha = 1f,
             railWidth = 48.dp,
             listScrolling = listScrolling,
-            scrollCenterItem = scrollCenterItem,
+            // 逐帧上报滚动位置，WaveRail 内订阅重组；本段不读
+            // listState 偏移，滚动不整段重组。
+            scrollWaveCenter = {
+                railScrollWaveCenter(
+                    scrollWaveStarts,
+                    railScrollPosition(
+                        listState.firstVisibleItemIndex,
+                        listState.firstVisibleItemScrollOffset,
+                        listState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.index == listState.firstVisibleItemIndex }
+                            ?.size ?: 0,
+                    ),
+                )
+            },
             forcedWaveCenterRelYPx = mirrorFingerRelYPx,
             modifier = Modifier
                 .align(Alignment.BottomEnd)

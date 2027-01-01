@@ -1102,9 +1102,7 @@ private fun LandscapeRailSection(
             letterAlpha = 1f,
             railWidth = 48.dp,
             listScrolling = gridState.isScrollInProgress,
-            scrollCenterItem = landscapeScrollCenterItem(
-                gridItems, gridState.firstVisibleItemIndex
-            ),
+            scrollWaveCenter = { landscapeScrollWaveCenter(gridItems, gridState) },
             modifier = Modifier
                 .fillMaxHeight()
         )
@@ -1358,25 +1356,72 @@ internal fun landscapeTitleRailItem(title: String): RailItem? = when (title) {
         ?.let { RailItem.Letter(it) }
 }
 
-/** 网格滑动时首组 rail 项：首个可见项往前最近的组标签。纯函数单测锁。 */
-internal fun landscapeScrollCenterItem(
+/**
+ * 网格项 → 所在行（纯函数单测锁）：组标签/折叠头/组底整行
+ * span，应用格按列数自然换行。列表滑动波心以行单位计进度，
+ * 跨行瞬间行号 +1、行内比例归零，位置连续无台阶。
+ */
+internal fun landscapeGridItemRows(
     items: List<LandscapeGridItem>,
-    firstVisibleIndex: Int,
-): RailItem? {
-    if (items.isEmpty()) return null
-    var section: RailItem? = null
-    for (i in 0..firstVisibleIndex.coerceIn(0, items.lastIndex)) {
-        when (val item = items[i]) {
-            is LandscapeGridItem.GroupLabel ->
-                section = landscapeTitleRailItem(item.title)
-            is LandscapeGridItem.FoldHeader -> section = RailItem.Fold
-            is LandscapeGridItem.UnlockHidden -> section = RailItem.Eye
-            is LandscapeGridItem.App ->
-                if (item.isUnread) section = RailItem.Unread
-            else -> {}
+    columns: Int = LandscapeGridColumns,
+): List<Int> {
+    val cols = columns.coerceAtLeast(1)
+    val rows = ArrayList<Int>(items.size)
+    var row = 0
+    var col = 0
+    for (item in items) {
+        val fullRow = item is LandscapeGridItem.GroupLabel ||
+            item is LandscapeGridItem.FoldHeader ||
+            item is LandscapeGridItem.FoldFooter
+        if (fullRow) {
+            if (col > 0) { row++; col = 0 }
+            rows.add(row)
+            row++
+        } else {
+            if (col >= cols) { row++; col = 0 }
+            rows.add(row)
+            col++
         }
     }
-    return section
+    return rows
+}
+
+/**
+ * 横屏网格滑动波心：组起点（行单位）＋当前滚动行位置 →
+ * 相邻组槽间连续插值（与竖屏同一 railScrollWaveCenter）。
+ * 筛选扁平态无组标签，返回 null（rail 本就隐藏）。
+ */
+internal fun landscapeScrollWaveCenter(
+    items: List<LandscapeGridItem>,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+): RailScrollWaveCenter? {
+    if (items.isEmpty()) return null
+    val rows = landscapeGridItemRows(items)
+    val starts = buildList {
+        items.forEachIndexed { index, item ->
+            val railItem = when (item) {
+                is LandscapeGridItem.GroupLabel -> landscapeTitleRailItem(item.title)
+                is LandscapeGridItem.FoldHeader -> RailItem.Fold
+                is LandscapeGridItem.UnlockHidden -> RailItem.Eye
+                else -> null
+            }
+            // 同组重复起点（已隐藏标签＋解锁格、折叠头＋组底）只留首个
+            if (railItem != null && lastOrNull()?.first != railItem) {
+                add(railItem to rows[index].toFloat())
+            }
+        }
+    }
+    val firstIndex = gridState.firstVisibleItemIndex
+        .coerceIn(0, items.lastIndex)
+    return railScrollWaveCenter(
+        starts,
+        railScrollPosition(
+            rows[firstIndex],
+            gridState.firstVisibleItemScrollOffset,
+            gridState.layoutInfo.visibleItemsInfo
+                .firstOrNull { it.index == firstIndex }?.size?.height ?: 0,
+        ),
+    )
 }
 
 /**

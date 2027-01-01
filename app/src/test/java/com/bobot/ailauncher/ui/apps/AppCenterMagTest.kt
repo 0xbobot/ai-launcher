@@ -367,6 +367,99 @@ class AppCenterMagTest {
     }
 
     @Test
+    fun railScrollWaveCenter_continuousInterpolation_noStep() {
+        // 列表滑动波心：相邻组槽间按滚动进度连续插值，不组级跳；
+        // focus 0.35 波幅不变（22.4 上一测已锁），字母滑动/点按不动。
+        val starts = listOf(
+            RailItem.Letter('A') to 0f,
+            RailItem.Letter('B') to 10f,
+            RailItem.Letter('C') to 25f,
+        )
+        assertEquals(
+            RailScrollWaveCenter(RailItem.Letter('A'), RailItem.Letter('B'), 0f),
+            railScrollWaveCenter(starts, 0f),
+        )
+        assertEquals(
+            RailScrollWaveCenter(RailItem.Letter('A'), RailItem.Letter('B'), 0.5f),
+            railScrollWaveCenter(starts, 5f),
+        )
+        assertEquals(
+            RailScrollWaveCenter(RailItem.Letter('B'), RailItem.Letter('C'), 0f),
+            railScrollWaveCenter(starts, 10f),
+        )
+        // 首组前停首组、末组后停末组；空表/NaN 无波心
+        assertEquals(
+            RailScrollWaveCenter(RailItem.Letter('A'), RailItem.Letter('A'), 0f),
+            railScrollWaveCenter(starts, -3f),
+        )
+        assertEquals(
+            RailScrollWaveCenter(RailItem.Letter('C'), RailItem.Letter('C'), 0f),
+            railScrollWaveCenter(starts, 100f),
+        )
+        assertEquals(null, railScrollWaveCenter(emptyList(), 0f))
+        assertEquals(null, railScrollWaveCenter(starts, Float.NaN))
+        // 跨组无台阶：槽中心 A=100/B=120/C=140，位置扫过 B 起点
+        // 前后波心 y 连续且单调（旧组级跳会在 10 处瞬移 20）
+        fun centerY(position: Float): Float {
+            val center = railScrollWaveCenter(starts, position)!!
+            val slotY = mapOf(
+                RailItem.Letter('A') to 100f,
+                RailItem.Letter('B') to 120f,
+                RailItem.Letter('C') to 140f,
+            )
+            return railWaveCenterYLerp(
+                slotY[center.from], slotY[center.to], center.progress
+            )!!
+        }
+        assertEquals(110f, centerY(5f), 0.001f)
+        assertTrue(kotlin.math.abs(centerY(9.99f) - centerY(10f)) < 0.1f)
+        assertTrue(kotlin.math.abs(centerY(10f) - centerY(10.01f)) < 0.1f)
+        var previous = centerY(0f)
+        var position = 0.25f
+        while (position <= 25f) {
+            val y = centerY(position)
+            assertTrue(y >= previous)
+            assertTrue(y - previous < 1f)
+            previous = y
+            position += 0.25f
+        }
+        // 一端缺槽退另一端；progress 越界夹紧
+        assertEquals(120f, railWaveCenterYLerp(null, 120f, 0.5f))
+        assertEquals(100f, railWaveCenterYLerp(100f, null, 0.5f))
+        assertEquals(null, railWaveCenterYLerp(null, null, 0.5f))
+        assertEquals(120f, railWaveCenterYLerp(100f, 120f, 2f))
+        // 滚动位置：下标＋已滚出比例，跨项连续
+        assertEquals(3.5f, railScrollPosition(3, 26, 52), 0.001f)
+        assertEquals(4f, railScrollPosition(3, 52, 52), 0.001f)
+        assertEquals(4f, railScrollPosition(4, 0, 52), 0.001f)
+        assertEquals(3f, railScrollPosition(3, 26, 0), 0.001f)
+        assertEquals(3f, railScrollPosition(3, -10, 52), 0.001f)
+    }
+
+    @Test
+    fun landscapeGridItemRows_fullRowLabels_wrapApps() {
+        // 横屏行模拟：标签整行、应用 8 列换行，波心行进度连续
+        val app = LandscapeGridItem.App(
+            com.bobot.ailauncher.data.AppInfo(
+                "com.example.a", "A",
+                android.graphics.drawable.ColorDrawable(),
+            )
+        )
+        val items = buildList {
+            add(LandscapeGridItem.GroupLabel("A"))
+            repeat(9) { add(app) }
+            add(LandscapeGridItem.GroupLabel("B"))
+            add(app)
+            add(LandscapeGridItem.FoldHeader(count = 2, expanded = false))
+        }
+        assertEquals(
+            listOf(0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 4, 5),
+            landscapeGridItemRows(items),
+        )
+        assertEquals(emptyList<Int>(), landscapeGridItemRows(emptyList()))
+    }
+
+    @Test
     fun railFocusSection_emptyLetterNearest_semanticsKept() {
         val letters = setOf('A', 'C', 'P')
         assertEquals(RailItem.Letter('C'), railFocusSection(RailItem.Letter('B'), letters, false))

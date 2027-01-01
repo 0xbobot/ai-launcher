@@ -1097,7 +1097,6 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
             // v3：无覆盖层——聚焦就是原列表滚动＋其他组原位淡出
             AppCenterRailSection(
                 listScrolling = listState.isScrollInProgress,
-                scrollCenterItem = stickyTrailCurrentRailItem(stickyTrail),
                 listState = listState,
                 letters = letters,
                 letterAnchors = letterAnchors,

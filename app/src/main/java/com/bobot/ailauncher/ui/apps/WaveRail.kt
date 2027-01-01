@@ -389,11 +389,12 @@ internal fun WaveRail(
     letterAlpha: Float = 0.6f,
     // 竖屏强制全字母不折叠（Bob 2026-12-24）；横屏 false 维持凝缩
     forceFullLetters: Boolean = false,
-    // v3 一套状态机：列表滑动时 focus 停 0.35、波峰跟随首组
-    // （scrollCenterItem 为当前首组对应的 rail 项）；按住字母
-    // focus=1 由内部触摸态驱动，四表面同一份 RailWaveSpec。
+    // v3 一套状态机：列表滑动时 focus 停 0.35、波心按滚动进度
+    // 在相邻组字母槽间连续插值（scrollWaveCenter 逐帧上报，
+    // 只订阅本函数重组）；按住字母 focus=1 由内部触摸态驱动，
+    // 四表面同一份 RailWaveSpec。
     listScrolling: Boolean = false,
-    scrollCenterItem: RailItem? = null,
+    scrollWaveCenter: () -> RailScrollWaveCenter? = { null },
     // 左侧隐形区手指位置（相对 rail 顶 px）镜像给右侧可见 rail，
     // 波心跟手指不跟字母中心；隐形区经 onFingerRelY 上报。
     forcedWaveCenterRelYPx: Float? = null,
@@ -747,20 +748,11 @@ internal fun WaveRail(
             }
         }
 
-        // v3 波浪：波心严格等于手指 y（连续坐标逐帧直算，不走
-        // tween、不量化到字母中心，跟手延迟≤1帧）；列表滑动时
-        // 波心跟随首组槽中心、focus 停 0.35；松手保留最后波心，
-        // focus 弹簧回落波浪原地收回。远处字母位移趋零不动。
-        val scrollCenterIndex = scrollCenterItem?.let { items.indexOf(it) }
-            ?.takeIf { it >= 0 }
-        val waveCenterRelYPx = when {
-            displayIndex >= 0 || tapHold ->
-                forcedWaveCenterRelYPx ?: fingerRelYPx
-                    ?: railItemCenterY(displayIndex, 0f, railHpx, slots)
-            listScrolling && scrollCenterIndex != null ->
-                railItemCenterY(scrollCenterIndex, 0f, railHpx, slots)
-            else -> forcedWaveCenterRelYPx ?: fingerRelYPx
-        }
+        // v3 波浪波心（抽出守函数规模棘轮，见 railWaveCenterRelYPx）
+        val waveCenterRelYPx = railWaveCenterRelYPx(
+            items, slots, railHpx, displayIndex, tapHold,
+            forcedWaveCenterRelYPx, fingerRelYPx, scrollWaveCenter,
+        )
 
         // 锚点列：紧凑靠下，常显（visible=false 的隐形触发区不绘制）。
         // 凝缩索引（Bob 2026-12-05）：静止只画图标槽＋段锚点槽（段标签
@@ -798,6 +790,38 @@ internal fun WaveRail(
         } // if (visible)
 
     }
+}
+
+/**
+ * v3 波心 y（相对 rail 顶 px）：按住/点按严格等于手指 y
+ * （连续坐标逐帧直算，不走 tween、不量化到字母中心，跟手
+ * 延迟≤1帧）；列表滑动按滚动进度在相邻组字母槽间连续插值、
+ * focus 停 0.35 波幅不变（不再组级离散跳），滚动停下波心
+ * 停在当前位置、focus 弹簧回落波浪原地收回。
+ */
+internal fun railWaveCenterRelYPx(
+    items: List<RailItem>,
+    slots: List<RailDisplaySlot>,
+    railHpx: Float,
+    displayIndex: Int,
+    tapHold: Boolean,
+    forcedWaveCenterRelYPx: Float?,
+    fingerRelYPx: Float?,
+    scrollWaveCenter: () -> RailScrollWaveCenter?,
+): Float? {
+    if (displayIndex >= 0 || tapHold) {
+        return forcedWaveCenterRelYPx ?: fingerRelYPx
+            ?: railItemCenterY(displayIndex, 0f, railHpx, slots)
+    }
+    fun slotCenterY(item: RailItem): Float? = items.indexOf(item)
+        .takeIf { it >= 0 }
+        ?.let { railItemCenterY(it, 0f, railHpx, slots) }
+    val scrollCenterY = scrollWaveCenter()?.let { center ->
+        railWaveCenterYLerp(
+            slotCenterY(center.from), slotCenterY(center.to), center.progress,
+        )
+    }
+    return scrollCenterY ?: forcedWaveCenterRelYPx ?: fingerRelYPx
 }
 
 /**
@@ -934,7 +958,7 @@ internal fun AppRail(
     // v3 一套状态机透传（见 WaveRail）：列表滑动 focus 前段、
     // 波峰跟随首组、左侧手指位置镜像。
     listScrolling: Boolean = false,
-    scrollCenterItem: RailItem? = null,
+    scrollWaveCenter: () -> RailScrollWaveCenter? = { null },
     forcedWaveCenterRelYPx: Float? = null,
     modifier: Modifier = Modifier
 ) {
@@ -959,7 +983,7 @@ internal fun AppRail(
         forceFullLetters = forceFullLetters,
         railWidth = railWidth,
         listScrolling = listScrolling,
-        scrollCenterItem = scrollCenterItem,
+        scrollWaveCenter = scrollWaveCenter,
         forcedWaveCenterRelYPx = forcedWaveCenterRelYPx,
         // 应用中心升级：rail 根节点挂 testTag，供 layout_check 做几何断言
         // （在屏 + 与胶囊不相交；节点缺失时断言侧 INFO 跳过）
