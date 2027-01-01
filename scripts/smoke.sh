@@ -3200,7 +3200,9 @@ if [ "$UX_AC_OK" = 1 ]; then
   UX_RAIL=$(ux_node ux_rail0 rid appcenter_rail || true)
   if [ -n "$UX_RAIL" ]; then
     UX_RX=$(( ($(echo "$UX_RAIL" | cut -d' ' -f1) + $(echo "$UX_RAIL" | cut -d' ' -f3)) / 2 ))
-    UX_RY=$(( $(echo "$UX_RAIL" | cut -d' ' -f2) + ($(echo "$UX_RAIL" | cut -d' ' -f4) - $(echo "$UX_RAIL" | cut -d' ' -f2)) * 55 / 100 ))
+    # 按住位置取 rail 高 38%（约 E/F，非尾部组）：聚焦截图可验
+    # 组头与房子槽同线（55% 落 J→P 尾部组，停最高处不对齐）
+    UX_RY=$(( $(echo "$UX_RAIL" | cut -d' ' -f2) + ($(echo "$UX_RAIL" | cut -d' ' -f4) - $(echo "$UX_RAIL" | cut -d' ' -f2)) * 38 / 100 ))
     log "ux rail focus: hold at ($UX_RX,$UX_RY) bounds=[$UX_RAIL]"
     adb shell input swipe "$UX_RX" "$UX_RY" "$UX_RX" $(( UX_RY + 150 )) 16000 &
     UX_HOLD_PID=$!

@@ -85,6 +85,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -2820,6 +2821,10 @@ internal fun BoxScope.AppCenterRailSection(
         val landAtAnchor: (Int) -> Unit = { anchor ->
             scope.launch(Dispatchers.Main.immediate) {
                 listState.scrollToItem(anchor, 0)
+                // 等一帧量测落定再读锚点偏移夹尾部组（scrollToItem
+                // 返回时 layoutInfo 可能还是旧位置，冒烟实证尾部组
+                // 没夹住）；这一帧交叉淡化兜底。
+                withFrameNanos { }
                 onFocusLanded(
                     listState.layoutInfo.visibleItemsInfo
                         .firstOrNull { it.index == anchor }?.offset ?: 0

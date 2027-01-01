@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -810,6 +811,7 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 fav = 0, hidden = hiddenHeaderIndex,
             )?.let { anchor ->
                 listState.scrollToItem(anchor, 0)
+                withFrameNanos { }
                 railTranslation.onLanded(
                     focusLinePx,
                     listState.layoutInfo.visibleItemsInfo

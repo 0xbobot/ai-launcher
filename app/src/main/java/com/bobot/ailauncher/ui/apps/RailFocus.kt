@@ -364,10 +364,12 @@ internal class RailFocusTranslationState {
     internal var targetPx = 0f
     internal var wasFocused = false
     internal var lastHouseLinePx = 0f
+    internal var landed = false
 
     /** 落位后按锚点实际偏移夹下移量（尾部组停最高处）。 */
     fun onLanded(houseLinePx: Float, anchorOffsetPx: Int) {
         targetPx = railFocusTranslationPx(houseLinePx, 0f, anchorOffsetPx)
+        landed = true
         if (wasFocused) translationPx = targetPx
     }
 }
@@ -382,10 +384,14 @@ internal fun rememberRailFocusTranslation(
     // 同帧生效：聚焦当帧下移量就到位，与 alpha 切换、锚点
     // 落位同帧，不等 effect（709 空白帧根因之一）。
     if (focused) {
-        if (!state.wasFocused || state.lastHouseLinePx != houseLinePx) {
+        if ((!state.wasFocused && !state.landed) ||
+            state.lastHouseLinePx != houseLinePx
+        ) {
             state.targetPx = houseLinePx
         }
         state.translationPx = state.targetPx
+    } else {
+        state.landed = false
     }
     state.wasFocused = focused
     state.lastHouseLinePx = houseLinePx

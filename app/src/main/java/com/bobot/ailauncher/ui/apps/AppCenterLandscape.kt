@@ -58,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -947,6 +948,7 @@ private fun LandscapeInitialAndHomeScroll(
             homeTarget, homeLetter, anchors.letters, anchors.fav, anchors.hidden
         )?.let { anchor ->
             gridState.scrollToItem(anchor, 0)
+            withFrameNanos { }
             railTranslation.onLanded(
                 focusLinePx,
                 gridState.layoutInfo.visibleItemsInfo
@@ -993,6 +995,7 @@ private fun LandscapeRailSection(
         val landAtAnchor: (Int) -> Unit = { anchor ->
             scope.launch(Dispatchers.Main.immediate) {
                 gridState.scrollToItem(anchor, 0)
+                withFrameNanos { }
                 onFocusLanded(
                     gridState.layoutInfo.visibleItemsInfo
                         .firstOrNull { it.index == anchor }?.offset?.y ?: 0
