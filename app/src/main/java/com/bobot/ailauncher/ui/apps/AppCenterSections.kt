@@ -1362,8 +1362,7 @@ internal fun intentBottomFadeAlphas(): List<Float> = listOf(0f, 0.18f, 0.55f, 1f
 internal const val IntentChipHeightDp = 36
 internal const val IntentChipTouchHeightDp = 48
 
-/** 底部栏收起阈值/收起钮尺寸/右缘 rail 预留（dp）。 */
-internal const val IntentBarCollapseThresholdDp = 48
+/** 底部栏收起钮尺寸/右缘 rail 预留（dp）。 */
 internal const val IntentBarCollapsedSizeDp = 48
 internal const val IntentBarRailReserveDp = 64
 

@@ -1,19 +1,7 @@
 package com.bobot.ailauncher.data
 
-import androidx.compose.ui.graphics.Color
-
-/** 宠物整理员的四个文件夹 */
-enum class PetCat(
-    val cnName: String,
-    val color: Color,
-    val tabLabel: String,
-    val tabEmoji: String
-) {
-    IMP("重要", Color(0xFFE03131), "重要", "🔴"),
-    WORK("工作", Color(0xFF3B7DE0), "工作", "💼"),
-    FUN("娱乐", Color(0xFF2F9E44), "娱乐", "🎮"),
-    PRIV("隐私", Color(0xFF868E96), "隐私", "🔒");
-}
+/** 消息分类（重要/工作/娱乐/隐私） */
+enum class PetCat { IMP, WORK, FUN, PRIV }
 
 /** 宠物要整理的一件东西：通知或日程；isBatchSummary 时为多条汇总卡片 */
 data class PetItem(

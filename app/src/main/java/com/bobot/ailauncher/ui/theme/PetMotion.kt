@@ -81,9 +81,6 @@ object PetMotion {
     /** 拖拽弱化收敛：应用行蒙层松手回落（MediumBouncy + Low）。 */
     val DragSettle = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
 
-    /** 字母导航回位：Bob 2026-10-25 精修——高硬度 + 0.7 轻欠阻尼，各一次轻微回弹。 */
-    val RailSnap = spring<Float>(dampingRatio = 0.7f, stiffness = Spring.StiffnessHigh)
-
     /** 盲操扇形段半径：段展开/收起半径弹簧（0.62 + 300）。 */
     val FanRadius = spring<Float>(dampingRatio = 0.62f, stiffness = 300f)
 
