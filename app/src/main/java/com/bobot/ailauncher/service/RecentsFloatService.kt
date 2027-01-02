@@ -24,6 +24,7 @@ import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.WindowInsets
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
@@ -35,8 +36,10 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.bobot.ailauncher.R
+import com.bobot.ailauncher.data.RECENTS_BAND_HEIGHT_DP
+import com.bobot.ailauncher.data.RECENTS_BAND_WIDTH_DP
 import com.bobot.ailauncher.data.RECENTS_GESTURE_HOLD_MS
-import com.bobot.ailauncher.data.RECENTS_GESTURE_TRIGGER_DX_DP
+import com.bobot.ailauncher.data.RECENTS_GESTURE_TRIGGER_DY_DP
 import com.bobot.ailauncher.data.RecentAppsTracker
 import com.bobot.ailauncher.data.RecentForegroundEvent
 import com.bobot.ailauncher.data.RecentsFloatGesture
@@ -44,39 +47,36 @@ import com.bobot.ailauncher.data.UiPrefs
 import com.bobot.ailauncher.data.classifyRecentsGesture
 import com.bobot.ailauncher.data.hasUsageStatsPermission
 import com.bobot.ailauncher.data.isTrackablePackage
+import com.bobot.ailauncher.data.recentsBandTouchable
 import com.bobot.ailauncher.data.recentsFloatShouldShow
+import com.bobot.ailauncher.data.recentsHoldShouldSelect
 import com.bobot.ailauncher.data.recentsPanelOrder
 import com.bobot.ailauncher.data.recentsPanelStale
 import com.bobot.ailauncher.data.replayRecentForegroundEvents
 
 /**
- * 多任务手势 v3（Bob 2026-12-31）：v2 常驻三段横线影响应用操作，改成
- * 平时什么都没有——只在屏幕最底边中间留一条隐形触发带（正压系统横线
- * 那一小块手势区，应用底栏/输入框都在它上方，零覆盖零抢点按）。
+ * 多任务手势（Bob 2027-01-02 定口径）：只保留底部上滑触发，屏幕内
+ * 长按/横滑触发入口去掉。平时什么都没有——只在屏幕最底边中间留一条
+ * 极薄隐形触发带（10dp，只压系统手势条区，不压空格键/应用底栏）。
  *
- * - 沿底边横滑：最近应用面板升起（一套面板最多 6 个，当前居中、
- *   最近的左右待命、更早的往外排），高亮随手指逐格走，松手切高亮
- *   那个（704 后改：上滑和系统桌面手势正面冲突、系统会停止响应，
- *   横滑不同轴不抢、不唤起系统桌面）
- * - 按住不动：同一块面板停住点选（同样的排位和个数，没有 3 变 6
- *   的第二段），约 3 秒超时或切换完成自动收起，收起后无常驻元素
- * - 纵向滑动一律不响应；触发带只占底边中间一段，
- *   左右两侧底边上滑仍是系统回家，不碰
+ * - 从最底边上滑：最近应用面板升起（一套面板最多 6 个，当前居中、
+ *   最近的左右待命、更早的往外排），升起后横移选格，松手切高亮那个；
+ *   升起后手指停住转停住点选。静止长按/点按/纯横滑一律不触发。
+ * - 键盘升起时触发带整带触摸透传（IME insets 感知），空格键优先。
+ * - 704 上滑曾与系统手势冲突+遮罩卡住：面板独立窗口只占自身大小、
+ *   手势中不拦截触摸、保险收起随开随挂、系统抢手势发 CANCEL 立刻
+ *   收起自恢复——705 的防线全保留，只换触发判定。
  *
- * 开关在设置「桌面」区（多任务手势），要悬浮窗+使用情况访问两项授权，
- * 设置页展开两项状态并自动依次引导。应用顺序靠使用情况访问的
- * UsageEvents 前台事件回放记账，不再用无障碍（Bob 2026-12-31：
- * 不做全部最近任务，无障碍的两个用途都没了）。前台服务保活
- * （specialUse，与低电量悬浮窗同款）；没授权 startIfEnabled 直接不启动，
- * 看门狗自检触发带被系统摘掉时补回来。704 修复：面板独立窗口不拦截、
- * 打开即挂保险收起、触发震动+横线反馈，触摸流丢失自动恢复。
+ * 开关在设置「桌面」区（多任务手势），要悬浮窗+使用情况访问两项授权。
+ * 应用顺序靠 UsageEvents 前台事件回放记账，不用无障碍。前台服务保活；
+ * 看门狗自检触发带被系统摘掉时补回来。
  */
 class RecentsFloatService : Service() {
 
     companion object {
-        // 隐形触发带：底边中间一小段，落在系统手势区内、应用内容区之外
-        private const val BAND_WIDTH_DP = 190f
-        private const val BAND_HEIGHT_DP = 18f
+        // 隐形触发带尺寸在 data 层（单测钉住极薄）：170x10dp 贴最底边
+        private const val BAND_WIDTH_DP = RECENTS_BAND_WIDTH_DP
+        private const val BAND_HEIGHT_DP = RECENTS_BAND_HEIGHT_DP
         private const val PANEL_TIMEOUT_MS = 3000L
         // 手势中面板的保险收起：UP/CANCEL 丢失（系统抢手势）也绝不常驻
         private const val PANEL_GESTURE_TIMEOUT_MS = 4000L
@@ -135,6 +135,8 @@ class RecentsFloatService : Service() {
     private var panelApps: List<String> = emptyList()
     private var highlightIndex = -1
     private var panelItemWidthDp = PANEL_ITEM_WIDTH_DP
+    // 键盘是否可见（IME insets）：可见时触发带透传，空格键等底部功能优先
+    private var imeVisible = false
 
     private val collapseRunnable = Runnable { collapsePanel() }
 
@@ -221,7 +223,7 @@ class RecentsFloatService : Service() {
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("多任务手势开着")
-            .setContentText("沿屏幕底部横滑选应用松手切换，按住同一面板点选")
+            .setContentText("从屏幕最底边上滑选应用松手切换，键盘打开时自动让开")
             .setOngoing(true)
             .build()
         startForeground(0xBE57, notification)
@@ -259,7 +261,12 @@ class RecentsFloatService : Service() {
         }
         root.visibility = View.VISIBLE
         params?.let { p ->
-            val fixed = p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            // 键盘可见时保持透传，看门狗不许把触摸抢回来压空格键
+            val fixed = if (recentsBandTouchable(imeVisible)) {
+                p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            } else {
+                p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            }
             if (p.flags != fixed || p.gravity != (Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL) ||
                 p.x != 0 || p.y != 0 || p.width != dp(BAND_WIDTH_DP) ||
                 p.height != dp(BAND_HEIGHT_DP)
@@ -295,8 +302,11 @@ class RecentsFloatService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                // 落进导航栏区域：触发带正压系统横线那一小块手势区
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                // 落进导航栏区域：触发带正压系统手势条那一小块区域
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                // 重加窗口时若键盘还开着，直接以透传态出生
+                (if (recentsBandTouchable(imeVisible)) 0
+                else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -313,7 +323,7 @@ class RecentsFloatService : Service() {
 
     private fun buildView(): FrameLayout {
         val root = FrameLayout(this)
-        // 触发反馈小横线：平时全透明，按下浮现、随横滑长大，触发时变金。
+        // 触发反馈小横线：平时全透明，按下浮现、随上滑长大，触发时变金。
         // 只在手指按住期间出现，不常驻、不挡操作（Bob 2026-12-31 要触发反馈）
         val pill = View(this).apply {
             background = GradientDrawable().apply {
@@ -321,21 +331,53 @@ class RecentsFloatService : Service() {
                 setColor(0xFF8A8175.toInt())
             }
             alpha = 0f
-            layoutParams = FrameLayout.LayoutParams(dp(56f), dp(5f)).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(56f), dp(4f)).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(6f)
+                bottomMargin = dp(3f)
             }
         }
         pillView = pill
         root.addView(pill)
+        attachImeListener(root)
         attachTouch(root)
         return root
     }
 
     /**
+     * 键盘感知：悬浮窗收 IME insets（Android 11+ isVisible(ime)），键盘
+     * 升起整带切 FLAG_NOT_TOUCHABLE 透传——空格键长按语音等底部功能
+     * 不再被触发带吃掉；键盘收起恢复上滑触发。个别厂商不给悬浮窗派
+     * IME insets 时 imeVisible 恒假，靠极薄带+静止长按不触发兜底。
+     */
+    private fun attachImeListener(root: View) {
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val visible = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.isVisible(WindowInsets.Type.ime()) ||
+                    insets.getInsets(WindowInsets.Type.ime()).bottom > 0
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom > dp(120f)
+            }
+            if (visible != imeVisible) {
+                imeVisible = visible
+                if (visible) collapsePanel()
+                params?.let { p ->
+                    p.flags = if (recentsBandTouchable(imeVisible)) {
+                        p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                    } else {
+                        p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    }
+                    updateLayout()
+                }
+            }
+            insets
+        }
+    }
+
+    /**
      * 面板是独立窗口、只占面板自身大小（704 根因：旧版把触发带窗口
      * 中途扩到 360x140dp，透明区域整块拦截下方点按，触摸流一丢就常驻）。
-     * 手势中面板 FLAG_NOT_TOUCHABLE 纯展示；按住点选才可点，且只拦面板内。
+     * 手势中面板 FLAG_NOT_TOUCHABLE 纯展示；停住点选才可点，且只拦面板内。
      */
     private fun buildPanelView(): LinearLayout {
         val panel = LinearLayout(this).apply {
@@ -390,10 +432,10 @@ class RecentsFloatService : Service() {
     }
 
     /**
-     * 横滑/按住触发（704 后改）：Bob 判断系统桌面有 bug，底部上滑和系统
-     * 回家/多任务手势正面冲突、唤起时系统停止响应。触发改沿底边横滑——
-     * 和系统上滑不同轴，不抢手势、不唤起系统桌面；按住不动同面板点选。
-     * 纵向滑动一律不响应（不拉起桌面、不切应用），面板立刻收起自恢复。
+     * 只认底部上滑触发（Bob 2027-01-02）：静止长按/点按/纯横滑永不
+     * 触发，不抢空格键等底部功能；上滑过阈值面板升起，之后横移选格、
+     * 松手切换，升起后停住转停住点选。系统抢手势发 CANCEL 立刻收起
+     * 自恢复，面板独立窗不留遮罩（704 防线）。
      */
     @SuppressLint("ClickableViewAccessibility")
     private fun attachTouch(root: View) {
@@ -402,10 +444,14 @@ class RecentsFloatService : Service() {
         var risen = false
         var holdExpanded = false
         var fingerDown = false
+        var holdAnchorX = 0f
+        var holdAnchorY = 0f
         val holdRunnable = Runnable {
-            // 按住不动同面板点选：震一下+面板升起，松手停住点哪个切哪个
-            if (!fingerDown || risen) return@Runnable
-            if (openPanel(select = true)) {
+            // 只有上滑已升起后停住才转点选；静止长按本身永不触发
+            if (!fingerDown || !recentsHoldShouldSelect(risen, holdExpanded)) {
+                return@Runnable
+            }
+            if (openPanel(select = true, preserveHighlight = true)) {
                 holdExpanded = true
                 buzz(20L)
                 showPill(1f, triggered = true)
@@ -417,6 +463,8 @@ class RecentsFloatService : Service() {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
+                    holdAnchorX = event.rawX
+                    holdAnchorY = event.rawY
                     risen = false
                     holdExpanded = false
                     fingerDown = true
@@ -425,28 +473,27 @@ class RecentsFloatService : Service() {
                     // 不摘保险收起：按下后触摸流再丢，面板也要自己收掉
                     if (panelOpen) scheduleCollapse(PANEL_GESTURE_TIMEOUT_MS)
                     handler.removeCallbacks(holdRunnable)
-                    handler.postDelayed(holdRunnable, RECENTS_GESTURE_HOLD_MS)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dxDp = pxToDp(event.rawX - downX)
                     val dyDp = pxToDp(event.rawY - downY)
-                    // 动了就不是按住：取消展开计时
-                    if (kotlin.math.abs(dxDp) > 12f || kotlin.math.abs(dyDp) > 12f) {
-                        handler.removeCallbacks(holdRunnable)
-                    }
-                    showPill(
-                        kotlin.math.abs(dxDp) / RECENTS_GESTURE_TRIGGER_DX_DP, risen
-                    )
-                    // 横滑过触发距离且横向占主导：面板升起，触发瞬间震一下+
-                    // 横线变金，让用户知道手势被接住了；纵向占主导不触发
+                    showPill(-dyDp / RECENTS_GESTURE_TRIGGER_DY_DP, risen)
+                    // 上滑过触发距离且纵向占主导：面板升起，触发瞬间震
+                    // 一下+横线变金；横滑/长按/点按不走到这里
                     if (!risen && !holdExpanded &&
-                        classifyRecentsGesture(dxDp, dyDp) != RecentsFloatGesture.NONE
+                        classifyRecentsGesture(dxDp, dyDp) == RecentsFloatGesture.RISE
                     ) {
                         risen = true
+                        holdAnchorX = event.rawX
+                        holdAnchorY = event.rawY
                         if (openPanel(select = false)) {
                             buzz(20L)
                             showPill(1f, triggered = true)
+                            handler.removeCallbacks(holdRunnable)
+                            handler.postDelayed(
+                                holdRunnable, RECENTS_GESTURE_HOLD_MS
+                            )
                         } else {
                             buzz(40L)
                             Toast.makeText(
@@ -456,12 +503,25 @@ class RecentsFloatService : Service() {
                             ).show()
                         }
                     }
-                    if (risen) updateHighlight(view, dxDp)
+                    if (risen && !holdExpanded) {
+                        updateHighlight(view, dxDp)
+                        // 还在动就不是停住：移动过锚点重计点选计时
+                        val movedDp = kotlin.math.max(
+                            kotlin.math.abs(pxToDp(event.rawX - holdAnchorX)),
+                            kotlin.math.abs(pxToDp(event.rawY - holdAnchorY))
+                        )
+                        if (movedDp > 12f) {
+                            holdAnchorX = event.rawX
+                            holdAnchorY = event.rawY
+                            handler.removeCallbacks(holdRunnable)
+                            handler.postDelayed(
+                                holdRunnable, RECENTS_GESTURE_HOLD_MS
+                            )
+                        }
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val dxDp = pxToDp(event.rawX - downX)
-                    val dyDp = pxToDp(event.rawY - downY)
                     fingerDown = false
                     handler.removeCallbacks(holdRunnable)
                     hidePill()
@@ -472,7 +532,7 @@ class RecentsFloatService : Service() {
                     }
                     when {
                         holdExpanded -> {
-                            // 按住打开的面板停住点选，超时自动收起
+                            // 升起后停住的面板停住点选，超时自动收起
                             scheduleCollapse(PANEL_TIMEOUT_MS)
                         }
                         risen -> {
@@ -484,7 +544,7 @@ class RecentsFloatService : Service() {
                             }
                         }
                         else -> {
-                            // 没滑够/纵向滑动/点按：什么都不发生，面板收起
+                            // 点按/长按/横滑/没滑够：什么都不发生
                             collapsePanel()
                         }
                     }
@@ -497,12 +557,11 @@ class RecentsFloatService : Service() {
 
     /**
      * 打开面板：一套面板、一种排位（[recentsPanelOrder]，当前居中、
-     * 最近左右待命、更早往外，最多 6 个）。横滑（select=false）和
-     * 按住点选（select=true）打开的是同一排，区别只有两点：手势中
-     * 纯展示不拦截触摸、按住停住才可点；保险收起时长不同。
-     * 没有「先露 3 个、停住再展开 6 个」的第二段。
+     * 最近左右待命、更早往外，最多 6 个）。上滑升起（select=false，
+     * 纯展示不拦截触摸）和升起后停住点选（select=true，可点）是
+     * 同一排，保险收起时长不同。没有第二段。
      */
-    private fun openPanel(select: Boolean): Boolean {
+    private fun openPanel(select: Boolean, preserveHighlight: Boolean = false): Boolean {
         val tracker = trackerFor(packageName)
         panelApps = recentsPanelOrder(tracker.recentApps)
         if (panelApps.isEmpty()) return false
@@ -513,7 +572,9 @@ class RecentsFloatService : Service() {
             PANEL_ITEM_WIDTH_DP,
             (screenWidthDp - PANEL_HORIZONTAL_PADDING_DP) / panelApps.size
         ).coerceAtLeast(44f)
-        highlightIndex = panelApps.indexOf(tracker.current)
+        if (!preserveHighlight || highlightIndex !in panelApps.indices) {
+            highlightIndex = panelApps.indexOf(tracker.current)
+        }
         val wm = windowManager
             ?: (getSystemService(Context.WINDOW_SERVICE) as WindowManager)
                 .also { windowManager = it }
@@ -523,7 +584,7 @@ class RecentsFloatService : Service() {
         panelApps.forEachIndexed { index, pkg ->
             row.addView(buildPanelItem(pkg, isCurrent = pkg == tracker.current, index))
         }
-        // 手势中纯展示不拦截触摸；按住点选才放开，且窗口只有面板大小
+        // 手势中纯展示不拦截触摸；停住点选才放开，且窗口只有面板大小
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -575,7 +636,7 @@ class RecentsFloatService : Service() {
             )
             isClickable = true
             setOnClickListener {
-                // 点选只在按住停住态生效；手势中手指还没松开，不会走到这里
+                // 点选只在停住点选态生效；手势中手指还没松开，不会走到这里
                 if (!selectMode) return@setOnClickListener
                 handler.removeCallbacks(collapseRunnable)
                 collapsePanel()
@@ -606,7 +667,7 @@ class RecentsFloatService : Service() {
         return item
     }
 
-    /** 横滑选：：高亮随手指逐格走（以当前为起点），过格轻震。 */
+    /** 升起后横移选格：高亮随手指逐格走（以当前为起点），过格轻震。 */
     private fun updateHighlight(view: View, dxDp: Float) {
         if (panelApps.isEmpty()) return
         val tracker = trackerFor(packageName)

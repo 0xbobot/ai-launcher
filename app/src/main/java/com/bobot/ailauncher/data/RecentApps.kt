@@ -3,9 +3,9 @@ package com.bobot.ailauncher.data
 /**
  * 多任务手势（Bob 2026-12-30 起，v3 2026-12-31）：系统多任务唤不起来，
  * 替代入口。v2 常驻三段横线影响应用操作，v3 平时什么都没有，只在屏幕
- * 最底边中间留一条隐形触发带：沿底边横滑拉起最近应用面板（一套面板，
- * 当前居中、最近的左右待命、更早的继续往外排，最多 6 个），高亮随
- * 手指走、松手切高亮那个；按住不动打开同一块面板停住点选，没有
+ * 最底边中间留一条极薄隐形触发带：从最底边上滑拉起最近应用面板
+ * （一套面板，当前居中、最近的左右待命、更早的继续往外排，最多
+ * 6 个），升起后横移选格、松手切高亮那个，停住转点选；没有
  * 「先 3 个再展开 6 个」的第二段（Bob 2026-12-31：两个太奇怪，合并）。
  * 顺序靠使用情况访问的 UsageEvents 前台事件回放记账（Bob 2026-12-31：
  * 不做全部最近任务，无障碍随之去掉，只留悬浮窗+使用情况访问两项授权）。
@@ -59,15 +59,15 @@ class RecentAppsTracker(private val ownPackage: String) {
     }
 }
 
-/** 面板一排最多露几个最近应用（横滑和按住点选同一排、同一个数）。 */
+/** 面板一排最多露几个最近应用（上滑升起和停住点选同一排、同一个数）。 */
 const val RECENTS_PANEL_MAX_APPS = 6
 
 /**
  * 面板排位（一套面板，Bob 2026-12-31 合并 3/6）：[recentApps] 是 MRU
  * 新到旧（[0]=当前）。当前居中，最近的左右待命——上一个紧挨左侧、
  * 上上个紧挨右侧——更早的继续往外排（第 4 个在左外侧、第 5 个在
- * 右外侧、第 6 个在最左），最多 [maxApps] 个。横滑高亮从当前出发，
- * 朝哪边滑选哪边、滑得越远选得越早；按住点选打开的是同一排，
+ * 右外侧、第 6 个在最左），最多 [maxApps] 个。升起后横移高亮从
+ * 当前出发，朝哪边移选哪边、移得越远选得越早；停住点选同一排，
  * 不再有「手势中 3 个、停住展开 6 个」的第二段。
  * 例：MRU [当前,a,b,c,d,e] → 面板 [e,c,a,当前,b,d]。
  */
@@ -109,37 +109,45 @@ private val SYSTEM_DIALOG_PACKAGES = setOf(
 )
 
 /**
- * 多任务手势判定结果（704 后改横滑触发）：Bob 判断系统桌面本身有 bug，
- * 底部上滑和系统回家/多任务手势正面冲突、唤起时系统停止响应——
- * 触发改成沿底边横滑（和系统上滑完全不同轴，不抢、不唤起系统桌面），
- * 按住不动同面板点选；纵向滑动一律不响应、不拉起桌面。
+ * 多任务手势判定结果（Bob 2027-01-02 定口径）：只保留底部上滑触发，
+ * 屏幕内长按/横滑触发入口去掉——长按空格等底部功能不再误开面板。
+ * 704 上滑曾与系统手势冲突+遮罩卡住，705 的独立面板窗/保险收起/
+ * CANCEL 自恢复保留，只把触发判定换回上滑。
  */
 enum class RecentsFloatGesture {
-    SWITCH_LEFT, SWITCH_RIGHT, EXPAND, NONE
+    RISE, NONE
 }
 
-/** 横滑触发面板的最小横移（dp）：滑过它面板升起并震动反馈。 */
-const val RECENTS_GESTURE_TRIGGER_DX_DP = 24f
+/** 上滑触发面板的最小上移（dp）：滑过它面板升起并震动反馈。 */
+const val RECENTS_GESTURE_TRIGGER_DY_DP = 36f
 
-/** 按住点选的时长（ms）：手指停在触发带上不动过它，同一块面板停住点选。 */
+/** 面板升起后手指停住转点选的时长（ms）：静止长按本身永不触发。 */
 const val RECENTS_GESTURE_HOLD_MS = 320L
 
+/** 触发带尺寸（dp）：极薄贴最底边，只压系统手势条区，不压空格键/应用底栏。 */
+const val RECENTS_BAND_WIDTH_DP = 170f
+const val RECENTS_BAND_HEIGHT_DP = 10f
+
 /**
- * 按总位移判手势（横滑触发）：
- * 纵向分量占主导（上滑/下滑）→ 不响应，避免和系统手势冲突；
- * 横移过触发距离 → 朝哪边滑选哪边（高亮跟手指，松手切高亮）；
- * 没滑够 → 取消（点按不响应，按住点选靠按住计时、服务层判定）。
+ * 按总位移判触发（只认底部上滑）：
+ * 上移过触发距离且纵向占主导 → 升起面板（之后横移选格、松手切）；
+ * 横滑、点按、静止长按、下滑 → 一律不触发，不抢底部功能。
  */
 fun classifyRecentsGesture(dxDp: Float, dyDp: Float): RecentsFloatGesture {
     val adx = kotlin.math.abs(dxDp)
-    val ady = kotlin.math.abs(dyDp)
-    return when {
-        ady > adx -> RecentsFloatGesture.NONE
-        adx < RECENTS_GESTURE_TRIGGER_DX_DP -> RecentsFloatGesture.NONE
-        dxDp < 0 -> RecentsFloatGesture.SWITCH_LEFT
-        else -> RecentsFloatGesture.SWITCH_RIGHT
+    return if (dyDp <= -RECENTS_GESTURE_TRIGGER_DY_DP && -dyDp > adx) {
+        RecentsFloatGesture.RISE
+    } else {
+        RecentsFloatGesture.NONE
     }
 }
+
+/** 键盘可见时触发带整带触摸透传：空格键等底部功能优先，多任务让开。 */
+fun recentsBandTouchable(imeVisible: Boolean): Boolean = !imeVisible
+
+/** 静止长按永不触发；只有上滑已升起面板后停住，才转停住点选。 */
+fun recentsHoldShouldSelect(risen: Boolean, alreadySelect: Boolean): Boolean =
+    risen && !alreadySelect
 
 /**
  * 触发带该不该在（v3）：开关开着且悬浮窗已授权就在——它隐形、不挡操作，

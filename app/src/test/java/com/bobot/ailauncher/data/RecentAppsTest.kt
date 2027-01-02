@@ -145,16 +145,32 @@ class RecentAppsTest {
 
     @Test
     fun gestureClassification() {
-        // 横滑触发：纵向占主导（系统上滑手势）一律不响应，不和系统桌面冲突
-        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(2f, -90f))
-        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(-60f, -90f))
+        // 只认底部上滑触发（Bob 2027-01-02）：上移过阈值且纵向占主导才升起
+        assertEquals(RecentsFloatGesture.RISE, classifyRecentsGesture(2f, -90f))
+        assertEquals(RecentsFloatGesture.RISE, classifyRecentsGesture(0f, -36f))
+        assertEquals(RecentsFloatGesture.RISE, classifyRecentsGesture(-20f, -60f))
+        // 横滑入口去掉：纯横滑/横向占主导不触发
+        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(-60f, -10f))
+        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(60f, 5f))
+        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(-60f, -40f))
+        // 点按/静止长按/没滑够/下滑：不触发，不抢空格键等底部功能
+        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(0f, 0f))
         assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(2f, -3f))
-        // 没滑够触发距离：取消
-        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(-20f, -2f))
-        // 横滑过阈值：朝哪边滑选哪边
-        assertEquals(RecentsFloatGesture.SWITCH_LEFT, classifyRecentsGesture(-60f, -10f))
-        assertEquals(RecentsFloatGesture.SWITCH_RIGHT, classifyRecentsGesture(60f, 5f))
-        assertEquals(RecentsFloatGesture.SWITCH_LEFT, classifyRecentsGesture(-24f, 0f))
+        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(0f, -35f))
+        assertEquals(RecentsFloatGesture.NONE, classifyRecentsGesture(0f, 60f))
+    }
+
+    @Test
+    fun bandYieldsToKeyboardAndStaticHoldNeverTriggers() {
+        // 键盘升起：触发带整带透传；键盘收起才恢复上滑触发
+        assertFalse(recentsBandTouchable(imeVisible = true))
+        assertTrue(recentsBandTouchable(imeVisible = false))
+        // 静止长按不触发；上滑升起后停住才转点选，且只转一次
+        assertFalse(recentsHoldShouldSelect(risen = false, alreadySelect = false))
+        assertTrue(recentsHoldShouldSelect(risen = true, alreadySelect = false))
+        assertFalse(recentsHoldShouldSelect(risen = true, alreadySelect = true))
+        // 触发带极薄贴底边：不压空格键/应用底栏
+        assertTrue(RECENTS_BAND_HEIGHT_DP <= 10f)
     }
 
     @Test
