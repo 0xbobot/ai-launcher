@@ -744,32 +744,18 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
         // 点按同形态；位置全不动，只改透明度。
         val effectiveRailFocus = railFocusItem
             ?: railFocusItemFromHome(homeTarget, homeLetter)
-        val railFocusState = rememberRailFocusState(
-            scrolling = listState.isScrollInProgress,
-            railPressed = effectiveRailFocus != null,
-            reduceMotion = reduceMotion,
-        )
-        val focusSection = railFocusSection(
-            effectiveRailFocus,
-            azGroups.mapTo(mutableSetOf()) { it.first },
-            hiddenUnlocked,
-        )
         // 修闪＋对齐房子：跨组交叉淡化；选中组组头中心与字母列
         // 房子槽中心同线——锚点滚到视口顶＋列表整体下移定位线，
         // 松手下移与滚动补偿同步收回（见 RailFocus.kt）。
-        val railCrossfade = rememberRailGroupCrossfade(
-            focusSection, reduceMotion
+        val railFocus = rememberRailFocusAssembly(
+            scrolling = listState.isScrollInProgress,
+            effectiveRailFocus = effectiveRailFocus,
+            azLetters = azGroups.mapTo(mutableSetOf()) { it.first },
+            hiddenUnlocked = hiddenUnlocked,
+            reduceMotion = reduceMotion,
         )
-        fun groupAlpha(section: RailItem): () -> Float = {
-            railCrossfade.alphaFor(
-                section,
-                railOtherGroupAlpha(
-                    railFocusState.value,
-                    isSelected = focusSection == section,
-                    hasSelection = focusSection != null,
-                ),
-            )
-        }
+        val railFocusState = railFocus.focusState
+        val focusSection = railFocus.focusSection
         var listBoxHeightPx by remember { mutableIntStateOf(0) }
         val railSlotCount = remember(
             dockApps, letters, hiddenApps, foldVisible, unreadVisible
@@ -1051,7 +1037,7 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 item { Spacer(modifier = Modifier.height(16.dp)) }
                 } else {
                 AppCenterDockSection(
-                    groupAlpha = groupAlpha(RailItem.Star),
+                    groupAlpha = railFocus.groupAlpha(RailItem.Star),
                     dockApps = dockApps,
                     dockOrder = dockOrder,
                     draggingDockPkg = draggingDockPkg,
@@ -1083,7 +1069,7 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                     }
                 }
                 AppCenterUnreadSection(
-                    groupAlpha = groupAlpha(RailItem.Unread),
+                    groupAlpha = railFocus.groupAlpha(RailItem.Unread),
                     unreadApps = unreadApps,
                     unreadPreviews = unreadPreviews,
                     unreadDisplayNames = unreadDisplayNames,
@@ -1097,14 +1083,14 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                     onToggleUnreadExpanded = { unreadExpanded = !unreadExpanded }
                 )
                 AppCenterLetterGroupsSection(
-                    groupAlphaFor = { letter -> groupAlpha(RailItem.Letter(letter)) },
+                    groupAlphaFor = { letter -> railFocus.groupAlpha(RailItem.Letter(letter)) },
                     azGroups = azGroups,
                     isLandscapeAc = isLandscapeAc,
                     actions = rowActions,
                     entranceBase = dockSectionSize + unreadSectionSize
                 )
                 AppCenterFoldSection(
-                    groupAlpha = groupAlpha(RailItem.Fold),
+                    groupAlpha = railFocus.groupAlpha(RailItem.Fold),
                     foldMembers = foldMembers,
                     foldVisible = foldVisible,
                     foldExpandedState = foldExpandedState,
@@ -1114,7 +1100,7 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                     actions = rowActions
                 )
                 AppCenterHiddenSection(
-                    groupAlpha = groupAlpha(RailItem.Eye),
+                    groupAlpha = railFocus.groupAlpha(RailItem.Eye),
                     hiddenApps = hiddenApps,
                     hiddenUnlocked = hiddenUnlocked,
                     inactiveTargets = inactiveTargets,

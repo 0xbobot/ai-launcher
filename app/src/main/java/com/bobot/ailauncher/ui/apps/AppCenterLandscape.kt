@@ -222,29 +222,17 @@ internal fun AppCenterLandscape(
         ?: railFocusItemFromHome(homeTarget, homeLetter)
     // v3 一套状态机（与竖屏同一份 RailWaveSpec）：网格滑动
     // focus 0.35、按住字母 focus 1，其他组原位淡出无覆盖层。
-    val railFocusState = rememberRailFocusState(
-        scrolling = gridState.isScrollInProgress,
-        railPressed = effectiveRailFocus != null,
-        reduceMotion = reduceMotion,
-    )
-    val focusSection = railFocusSection(
-        effectiveRailFocus,
-        azGroups.mapTo(mutableSetOf()) { it.first },
-        hiddenUnlocked,
-    )
     // 修闪＋对齐房子（与竖屏同一套）：跨组交叉淡化；组标中心
     // 与房子槽中心同线——锚点到顶＋网格整体下移，松手补偿收回。
-    val railCrossfade = rememberRailGroupCrossfade(focusSection, reduceMotion)
-    fun groupAlpha(section: RailItem?): () -> Float = {
-        railCrossfade.alphaFor(
-            section,
-            railOtherGroupAlpha(
-                railFocusState.value,
-                isSelected = section != null && focusSection == section,
-                hasSelection = focusSection != null,
-            ),
-        )
-    }
+    val railFocus = rememberRailFocusAssembly(
+        scrolling = gridState.isScrollInProgress,
+        effectiveRailFocus = effectiveRailFocus,
+        azLetters = azGroups.mapTo(mutableSetOf()) { it.first },
+        hiddenUnlocked = hiddenUnlocked,
+        reduceMotion = reduceMotion,
+    )
+    val railFocusState = railFocus.focusState
+    val focusSection = railFocus.focusSection
     var outerHeightPx by remember { mutableIntStateOf(0) }
     val focusLinePx = landscapeFocusLinePx(
         outerHeightPx, density.density, favApps, letters, hiddenApps, foldApps, unreadApps
@@ -645,7 +633,7 @@ internal fun AppCenterLandscape(
                                         style = AILauncherType.Title,
                                         color = AILauncherColors.current.Title,
                                         modifier = Modifier
-                                            .railGroupAlpha(groupAlpha(itemSection))
+                                            .railGroupAlpha(railFocus.groupAlpha(itemSection))
                                             .padding(top = 10.dp, bottom = 2.dp)
                                     )
                                 }
@@ -662,7 +650,7 @@ internal fun AppCenterLandscape(
                                 item(key = "fold-header", span = { GridItemSpan(maxLineSpan) }) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth()
-                                            .railGroupAlpha(groupAlpha(itemSection))
+                                            .railGroupAlpha(railFocus.groupAlpha(itemSection))
                                     ) {
                                         Box(
                                             modifier = Modifier
@@ -706,7 +694,7 @@ internal fun AppCenterLandscape(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .railGroupAlpha(groupAlpha(itemSection))
+                                            .railGroupAlpha(railFocus.groupAlpha(itemSection))
                                             .padding(start = 16.dp, end = 8.dp)
                                     ) {
                                         TextButton(onClick = { onUnfold() }) {
@@ -726,7 +714,7 @@ internal fun AppCenterLandscape(
                                 item(key = "hidden-unlock") {
                                     UnlockHiddenCell(
                                         onUnlock = { onUnlockHiddenAppsState.value() },
-                                        modifier = Modifier.railGroupAlpha(groupAlpha(itemSection))
+                                        modifier = Modifier.railGroupAlpha(railFocus.groupAlpha(itemSection))
                                     )
                                 }
                             }
@@ -739,7 +727,7 @@ internal fun AppCenterLandscape(
                                 item(key = "app:$index:$pkg") {
                                     if (gridItem.isUnread) {
                                         LandscapeGridAppCell(
-                                            modifier = Modifier.railGroupAlpha(groupAlpha(itemSection)),
+                                            modifier = Modifier.railGroupAlpha(railFocus.groupAlpha(itemSection)),
                                             app = gridItem.app,
                                             // 置顶图钉（Bob 2026-12-20）：横屏未读格与
                                             // 竖屏未读行同款，置顶才画（格内判）。
@@ -753,7 +741,7 @@ internal fun AppCenterLandscape(
                                         )
                                     } else {
                                         LandscapeGridAppCell(
-                                            modifier = Modifier.railGroupAlpha(groupAlpha(itemSection)),
+                                            modifier = Modifier.railGroupAlpha(railFocus.groupAlpha(itemSection)),
                                             app = gridItem.app,
                                             // Unit 适配（同搜索行）：包一层 lambda 丢返回值。
                                             onLaunch = { onLaunch(it) }

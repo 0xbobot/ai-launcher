@@ -519,6 +519,48 @@ internal fun rememberRailGroupCrossfade(
     return state
 }
 
+/**
+ * 横竖屏共用的 focus 装配：focus 状态机＋选中组＋跨组交叉
+ * 淡化一次装好，组透明度走 [groupAlpha]（绘制期读，位置
+ * 不动）。竖屏/横屏此前各抄一份同样的装配，口径只此一处。
+ */
+internal class RailFocusAssembly internal constructor(
+    val focusState: State<Float>,
+    val focusSection: RailItem?,
+    private val crossfade: RailGroupCrossfadeState,
+) {
+    fun groupAlpha(section: RailItem?): () -> Float = {
+        crossfade.alphaFor(
+            section,
+            railOtherGroupAlpha(
+                focusState.value,
+                isSelected = section != null && focusSection == section,
+                hasSelection = focusSection != null,
+            ),
+        )
+    }
+}
+
+@Composable
+internal fun rememberRailFocusAssembly(
+    scrolling: Boolean,
+    effectiveRailFocus: RailItem?,
+    azLetters: Set<Char>,
+    hiddenUnlocked: Boolean,
+    reduceMotion: Boolean,
+): RailFocusAssembly {
+    val focusState = rememberRailFocusState(
+        scrolling = scrolling,
+        railPressed = effectiveRailFocus != null,
+        reduceMotion = reduceMotion,
+    )
+    val focusSection = railFocusSection(
+        effectiveRailFocus, azLetters, hiddenUnlocked,
+    )
+    val crossfade = rememberRailGroupCrossfade(focusSection, reduceMotion)
+    return RailFocusAssembly(focusState, focusSection, crossfade)
+}
+
 /** 组淡出修饰：只改透明度，位置尺寸不动（不动清单）。 */
 internal fun Modifier.railGroupAlpha(alphaProvider: () -> Float): Modifier =
     graphicsLayer { alpha = alphaProvider() }
