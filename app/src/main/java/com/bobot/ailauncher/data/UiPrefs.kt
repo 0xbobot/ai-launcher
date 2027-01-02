@@ -202,21 +202,6 @@ object UiPrefs {
             .edit().putBoolean(KEY_RECENTS_FLOAT_ENABLED, enabled).apply()
     }
 
-    // 分类筛选首进展开（Bob 2027-01-02）：第一次进应用中心方签
-    // 展开教学，离开后写标记，之后方签收进搜索按钮、点搜索才
-    // 展开。升级用户无标记按首进处理一次；清数据/重装重置。
-    private const val KEY_CHIPS_FIRST_ENTRY_DONE = "chips_first_entry_done"
-
-    fun hasChipsFirstEntryDone(context: Context): Boolean {
-        return prefs(context)
-            .getBoolean(KEY_CHIPS_FIRST_ENTRY_DONE, false)
-    }
-
-    fun setChipsFirstEntryDone(context: Context) {
-        prefs(context)
-            .edit().putBoolean(KEY_CHIPS_FIRST_ENTRY_DONE, true).commit()
-    }
-
     // 签排左右滑引导（Bob 2027-01-02）：手动横滑签排或点过
     // 任意签即算用过，写标记后入场轻滑永不演。
     private const val KEY_CHIPS_GUIDE_DONE = "chips_guide_done"

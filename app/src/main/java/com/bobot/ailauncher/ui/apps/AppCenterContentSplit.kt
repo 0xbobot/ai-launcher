@@ -204,7 +204,9 @@ internal class AppCenterUiParams(
     val chipsMode: ChipsBarMode,
     val chipsGuideDone: Boolean,
     val onChipsGuideUsed: () -> Unit,
-    val onChipsSelected: () -> Unit,
+    val onChipsSelected: (Boolean) -> Unit,
+    val onEntryCollapse: () -> Unit,
+    val chipsGuideEnabled: Boolean,
     val imeVisible: Boolean,
     val showChooserState: MutableState<Boolean>,
     val chooserApps: List<AppInfo>,
@@ -414,7 +416,9 @@ internal class AppCenterSearchBack(
     val chipsMode: ChipsBarMode,
     val chipsGuideDone: Boolean,
     val onChipsGuideUsed: () -> Unit,
-    val onChipsSelected: () -> Unit
+    val onChipsSelected: (Boolean) -> Unit,
+    val onEntryCollapse: () -> Unit,
+    val chipsGuideEnabled: Boolean
 )
 
 /** 搜索开合、键盘收起、返回分层、签收起（原内联段，692 拆出）。 */
@@ -430,7 +434,9 @@ internal fun rememberAppCenterSearchBack(
     aiSelectedState: MutableState<Boolean>,
     onQueryFieldChange: (TextFieldValue) -> Unit,
     focusManager: FocusManager,
-    keyboardController: SoftwareKeyboardController?
+    keyboardController: SoftwareKeyboardController?,
+    railPressed: Boolean,
+    rowActionActive: Boolean
 ): AppCenterSearchBack {
     var intentFocused by intentFocusedState
     var selectedVerb by selectedVerbState
@@ -440,6 +446,15 @@ internal fun rememberAppCenterSearchBack(
     // （此前只是收键盘、顶栏还留着，Bob 指出要回按钮态）。
     val intentSearchOpenState = remember { mutableStateOf(false) }
     var intentSearchOpen by intentSearchOpenState
+    // 本次进入查找方式（Bob 2027-01-02 v3）：每次进入铺开，
+    // 操作即选定方式、其他方式收起让步，选中的操作面保留；
+    // 状态只活在本次组合，离开再进入重新铺开，旋转不重置。
+    var entryMethod by remember { mutableStateOf(EntryMethod.Spread) }
+    var entryScrollAccumPx by remember { mutableStateOf(0f) }
+    fun entryEvent(event: EntryEvent) {
+        entryMethod = entryMethodOnEvent(entryMethod, event)
+        if (entryMethod == EntryMethod.Spread) entryScrollAccumPx = 0f
+    }
     val intentBarCollapsedEffective =
         !intentSearchOpen && !intentFocused && !imeVisible
     // 搜索态取消返回回按钮态（Bob 2026-12-27 双信号）：返回先被
@@ -555,6 +570,7 @@ internal fun rememberAppCenterSearchBack(
             query
         )) {
             AppCenterBackLayer.ClearFilter -> {
+                entryEvent(EntryEvent.ClearAll)
                 selectedVerb = null
                 aiSelected = false
                 onQueryFieldChange(TextFieldValue(""))
@@ -572,6 +588,7 @@ internal fun rememberAppCenterSearchBack(
                 true
             }
             AppCenterBackLayer.ClearQuery -> {
+                entryEvent(EntryEvent.ClearAll)
                 onQueryFieldChange(TextFieldValue(""))
                 intentSearchOpen = false
                 intentFocused = false
@@ -586,27 +603,38 @@ internal fun rememberAppCenterSearchBack(
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { AppCenterBackState.consume = null }
     }
-    // 点选收起底部（Bob 2027-01-02）：方签收起不再另记上滑锁
-    // 状态，与列表滑动 focus=0.35 半收起收敛一套——滑动时签
-    // 下沉淡出、搜索弱化保留，停稳同弹簧浮回；点选 focus=1
-    // 整行沉出。签恒在场（收起是绘制期下沉＋淡出，见
-    // bottomChipsCollapse），滚动回调不再驱动收起。
-    val onVerbChipsScroll: (Float, Boolean) -> Unit = { _, _ -> }
-    val verbChipsVisible = true
-
-    // 分类筛选首进展开（Bob 2027-01-02）：无持久标记即首进，
-    // 方签展开教学，离开应用中心（组合销毁）后写标记，之后
-    // 常态只剩搜索按钮。升级用户无标记按首进一次。选签后本
-    // 会话立即收回搜索态。左右滑引导用过写标记永不演。
-    val chipsFirstEntry = remember {
-        !UiPrefs.hasChipsFirstEntryDone(context)
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            if (chipsFirstEntry) UiPrefs.setChipsFirstEntryDone(context)
+    // 列表滑动选了滚动查找（Bob 2027-01-02 v3）：用户滚动
+    // 累计约 24dp 即选定，方签随 focus 下沉后锁存收起、停滚
+    // 不浮回；分类结果里滑动仍是分类方式签排保留，搜索结果
+    // 里滑动仍是搜索方式。程序滚动不走 UserInput 不误触发。
+    val entryScrollThresholdPx = with(density) { 24.dp.toPx() }
+    val onVerbChipsScroll: (Float, Boolean) -> Unit = { deltaPx, _ ->
+        if (entryMethod != EntryMethod.Category &&
+            entryMethod != EntryMethod.Search
+        ) {
+            entryScrollAccumPx += kotlin.math.abs(deltaPx)
+            if (entryScrollAccumPx >= entryScrollThresholdPx) {
+                entryEvent(EntryEvent.ListScroll)
+            }
         }
     }
-    var chipsDismissed by remember { mutableStateOf(false) }
+    val verbChipsVisible = true
+
+    // 字母按下即选了字母查找：方签搜索全收，松手只回搜索
+    // 按钮；行左右滑/长按非分类时方签收起让步、分类时保留。
+    LaunchedEffect(railPressed) {
+        if (railPressed) entryEvent(EntryEvent.LetterPress)
+    }
+    LaunchedEffect(rowActionActive) {
+        if (rowActionActive) entryEvent(EntryEvent.RowAction)
+    }
+    LaunchedEffect(intentSearchOpen, intentFocused) {
+        if (intentSearchOpen || intentFocused) {
+            entryEvent(EntryEvent.SearchOpen)
+        }
+    }
+    // 左右滑引导用过写持久标记永不演；只在进入铺开时演，
+    // 用户先操作选了别的方式即取消（chipsGuideEnabled 关）。
     var chipsGuideDone by remember {
         mutableStateOf(UiPrefs.hasChipsGuideDone(context))
     }
@@ -616,23 +644,32 @@ internal fun rememberAppCenterSearchBack(
             UiPrefs.setChipsGuideDone(context)
         }
     }
-    val onChipsSelected: () -> Unit = {
-        chipsDismissed = true
+    // 点方签选了分类方式：签排保持展开可换签，搜索同排保留；
+    // 再点取消回铺开。从搜索展开里点签先收输入键盘，签排落
+    // 回底部常驻排，不收进搜索按钮。
+    val onChipsSelected: (Boolean) -> Unit = { selected ->
+        entryEvent(
+            if (selected) EntryEvent.ChipSelect else EntryEvent.ChipCancel
+        )
         intentSearchOpen = false
         intentFocused = false
         focusManager.clearFocus()
         keyboardController?.hide()
     }
+    // 轨迹跳转/齿轮等非查找操作：非分类时收方签让步。
+    val onEntryCollapse: () -> Unit = { entryEvent(EntryEvent.RowAction) }
     val chipsMode = chipsBarMode(
-        firstEntry = chipsFirstEntry,
-        dismissedThisEntry = chipsDismissed,
+        method = entryMethod,
         searchOpen = intentSearchOpen || intentFocused || imeVisible,
+        query = query,
+        filterActive = filterActive,
     )
 
     return AppCenterSearchBack(
         intentSearchOpenState, intentBarCollapsedEffective, verbChipsVisible,
         onVerbChipsScroll, chipsMode, chipsGuideDone, onChipsGuideUsed,
-        onChipsSelected
+        onChipsSelected, onEntryCollapse,
+        chipsGuideEnabled = entryMethod == EntryMethod.Spread
     )
 }
 
@@ -852,8 +889,11 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                 focusState = railFocusState,
                 onLaunchApp = { launchApp(it) },
                 onJumpToSection = { section ->
+                    // 轨迹跳转是滚动查找：方签收起让步（分类时保留）
+                    onEntryCollapse()
                     scope.launch { listState.animateScrollToItem(section.headerIndex) }
                 },
+                dimmed = filterActive,
                 settingsGearOffsetPx = settingsGearOffsetPx,
                 onOpenSettings = onOpenSettings
             )
@@ -1223,11 +1263,9 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
     var intentSearchOpen by p.intentSearchOpenState
     var showChooser by p.showChooserState
     with(p) {
-    // 横屏搜索框固定右上（Bob 2026-12-28）：浮动键盘不报 inset，
-    // 兜底抬升真机仍被挡，改整栏挂顶部、框贴右上，键盘停哪
-    // 都不挡；其余状态底部栏口径不变。
-    val landscapeSearchTop = isLandscapeAc &&
-        (!intentBarCollapsedEffective || chipsMode == ChipsBarMode.SearchOnly)
+    // 横屏双手分工（Bob 2027-01-02 v3）：整栏整幅挂载，签带
+    // 底部左拇指弧、搜索右上常驻，输入框右上键盘停哪都不挡。
+    val landscapeSearchTop = isLandscapeAc
     // 展开态进字母 focus 先收键盘与签排（首进展开稿状态表）：
     // 按住字母时底部回搜索态随 focus 下沉，不与键盘同屏。
     LaunchedEffect(railFocusItem) {
@@ -1285,10 +1323,10 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
             onSelectVerb = {
                 selectedVerb = it
                 if (it != null) aiSelected = false
-                // 选签收回搜索按钮（金点留痕）；查询一并清，
-                // 打字与点签同一入口同一结果不叠加。
+                // 点方签选了分类方式签排保持展开可换签；再点
+                // 取消回铺开。查询一并清，同一入口不叠加。
                 onQueryFieldChange(TextFieldValue(""))
-                onChipsSelected()
+                onChipsSelected(it != null)
             },
             aiPresent = aiApps.isNotEmpty(),
             aiSelected = aiSelected,
@@ -1296,27 +1334,23 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
                 aiSelected = !aiSelected
                 if (aiSelected) selectedVerb = null
                 onQueryFieldChange(TextFieldValue(""))
-                onChipsSelected()
+                onChipsSelected(aiSelected)
             },
             verbChipsVisible = verbChipsVisible,
             onClearFilterAndQuery = {
                 selectedVerb = null
                 aiSelected = false
                 onQueryFieldChange(TextFieldValue(""))
-                intentSearchOpen = false
-                focusManager.clearFocus()
-                keyboardController?.hide()
+                // 清空回初始重新铺开
+                onChipsSelected(false)
             },
             onCancelSearch = {
                 // 「取消」一步回初始（Bob 2026-12-27）：不经结果页，
-                // 查询与筛选一并清空。
+                // 查询与筛选一并清空，重新铺开。
                 selectedVerb = null
                 aiSelected = false
                 onQueryFieldChange(TextFieldValue(""))
-                intentSearchOpen = false
-                intentFocused = false
-                focusManager.clearFocus()
-                keyboardController?.hide()
+                onChipsSelected(false)
             },
             collapsed = intentBarCollapsedEffective,
             snapCollapse = false,
@@ -1344,14 +1378,14 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
             chipsMode = chipsMode,
             chipsGuideDone = chipsGuideDone,
             onChipsGuideUsed = onChipsGuideUsed,
+            chipsGuideEnabled = chipsGuideEnabled,
             modifier = Modifier
                 .align(
                     if (landscapeSearchTop) Alignment.TopCenter
                     else Alignment.BottomCenter
                 )
                 .then(
-                    if (isLandscapeAc && !intentBarCollapsedEffective)
-                        Modifier.fillMaxSize()
+                    if (isLandscapeAc) Modifier.fillMaxSize()
                     else Modifier.fillMaxWidth()
                 )
                 .then(

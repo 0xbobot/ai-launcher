@@ -136,42 +136,87 @@ internal fun bottomSearchCollapse(
 }
 
 /**
- * 分类筛选三态（Bob 2027-01-02，纯函数单测锁）：首进方签
- * 展开教学；之后常态只剩搜索按钮，方签收在按钮里；点搜索
- * 展开方签＋输入。选签后本会话内收回搜索态（dismissed），
- * 不等离开再收。横竖屏共用同一标记、同一状态机。
+ * 本次进入的查找方式（Bob 2027-01-02 v3，纯函数单测锁）：
+ * 每次进应用中心各方式铺开（Spread）；用户一旦操作就选定了
+ * 这次的查找方式，选中的方式操作面保留方便继续用，其他方式
+ * 收起让步。状态只活在本次进入（组合生命周期），不落盘；
+ * 离开再进入重新铺开，旋转不算新进入。分类方式的签排就是
+ * 它的操作面，点签后不收、可直接换签；滚动的操作面是列表
+ * ＋轨迹，字母是波浪列，搜索是输入框。
  */
-internal enum class ChipsBarMode { FirstEntry, SearchOnly, Expanded }
+internal enum class EntryMethod { Spread, Scroll, Letter, Category, Search }
+
+internal enum class EntryEvent {
+    ListScroll, LetterPress, ChipSelect, ChipCancel,
+    SearchOpen, RowAction, ClearAll,
+}
+
+internal fun entryMethodOnEvent(
+    current: EntryMethod,
+    event: EntryEvent,
+): EntryMethod = when (event) {
+    // 列表滑动选了滚动查找，方签收进搜索停滚不浮回；但在
+    // 分类结果里滑动仍是分类方式，签排保留；搜索结果里
+    // 滑动仍是搜索方式。
+    EntryEvent.ListScroll -> when (current) {
+        EntryMethod.Category, EntryMethod.Search -> current
+        else -> EntryMethod.Scroll
+    }
+    EntryEvent.LetterPress -> EntryMethod.Letter
+    EntryEvent.ChipSelect -> EntryMethod.Category
+    // 再点选中签取消筛选，回铺开重新选方式。
+    EntryEvent.ChipCancel -> EntryMethod.Spread
+    EntryEvent.SearchOpen -> EntryMethod.Search
+    // 行左右滑/长按/轨迹跳转/齿轮不是查找：非分类时方签收起
+    // 让步，分类时签排保留，搜索时输入保留。
+    EntryEvent.RowAction -> when (current) {
+        EntryMethod.Category, EntryMethod.Search -> current
+        else -> EntryMethod.Scroll
+    }
+    // 清空查询＋筛选/取消搜索回初始，重新铺开。
+    EntryEvent.ClearAll -> EntryMethod.Spread
+}
+
+/**
+ * 底部栏形态（纯函数）：铺开与分类签排展开同排（Shown）；
+ * 滚动/字母收起后只剩搜索按钮（SearchOnly），本次进入内不
+ * 自动再展开，点搜索是唯一再展开入口；点搜索方签＋输入同
+ * 入口（Expanded），一旦打字方签沉下只留输入（SearchTyping），
+ * 清空方签回来。搜索关闭后：查询还在只剩 × 按钮，筛选还在
+ * 回分类签排，都没有保持收起（不自动铺开）。
+ */
+internal enum class ChipsBarMode { Shown, SearchOnly, Expanded, SearchTyping }
 
 internal fun chipsBarMode(
-    firstEntry: Boolean,
-    dismissedThisEntry: Boolean,
+    method: EntryMethod,
     searchOpen: Boolean,
+    query: String,
+    filterActive: Boolean,
 ): ChipsBarMode = when {
-    searchOpen -> ChipsBarMode.Expanded
-    firstEntry && !dismissedThisEntry -> ChipsBarMode.FirstEntry
+    searchOpen && query.isEmpty() -> ChipsBarMode.Expanded
+    searchOpen -> ChipsBarMode.SearchTyping
+    query.isNotEmpty() -> ChipsBarMode.SearchOnly
+    method == EntryMethod.Spread || method == EntryMethod.Category ||
+        filterActive -> ChipsBarMode.Shown
     else -> ChipsBarMode.SearchOnly
 }
 
-/** 方签是否在场（首进常驻排或点搜索展开排；搜索态收起）。 */
+/** 方签是否在场（铺开/分类常驻排或点搜索展开排）。 */
 internal fun chipsBarShowsChips(mode: ChipsBarMode): Boolean =
-    mode != ChipsBarMode.SearchOnly
+    mode == ChipsBarMode.Shown || mode == ChipsBarMode.Expanded
 
 /**
  * 搜索按钮形态（纯函数）：有查询词变 × 清空（既有口径）；
- * 只有分类筛选生效时仍是放大镜＋金点留痕，点按展开方签
- * 看选中高亮、再点取消，不直接清空。
+ * 分类筛选时签排常驻展开，选中签高亮本身就是留痕，搜索
+ * 按钮保持放大镜，不再需要金点。
  */
 internal fun searchButtonShowsClear(query: String): Boolean =
     query.isNotEmpty()
 
-internal fun searchButtonGoldDot(filterActive: Boolean, query: String): Boolean =
-    filterActive && query.isEmpty()
-
 /**
  * 签排左右滑引导是否演（纯函数）：用过（手动横滑或点过签）
- * 永不演；减动态不演且不写标记；签排不溢出没得滑不演，
- * 之后点搜索展开溢出时可补演一次。
+ * 永不演；减动态不演且不写标记；签排不溢出没得滑不演。
+ * 只在进入铺开时演，用户先操作（选了别的方式）即取消。
  */
 internal fun chipsGuideShouldPlay(
     guideDone: Boolean,

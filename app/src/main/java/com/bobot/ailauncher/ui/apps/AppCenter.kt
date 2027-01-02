@@ -715,7 +715,9 @@ fun AppCenterContent(
         aiSelectedState = verbData.aiSelectedState,
         onQueryFieldChange = onQueryFieldChange,
         focusManager = focusManager,
-        keyboardController = keyboardController
+        keyboardController = keyboardController,
+        railPressed = railFocusItem != null || homeTarget != null,
+        rowActionActive = expandedActionsPkg != null || revealedHidePkg != null || popupApp != null
     )
     val intentBarCollapsedEffective = searchBack.intentBarCollapsedEffective
     val verbChipsVisible = searchBack.verbChipsVisible
@@ -727,7 +729,7 @@ fun AppCenterContent(
             scope = scope,
             hapticView = hapticView,
             modifier = modifier,
-            onOpenSettings = onOpenSettings,
+            onOpenSettings = { searchBack.onEntryCollapse(); onOpenSettings() },
             pageEntranceProgress = pageEntranceProgress,
             intentFocusedState = intentFocusedState,
             intentBoundsInRootState = intentBoundsInRootState,
@@ -813,6 +815,7 @@ fun AppCenterContent(
             chipsGuideDone = searchBack.chipsGuideDone,
             onChipsGuideUsed = searchBack.onChipsGuideUsed,
             onChipsSelected = searchBack.onChipsSelected,
+            onEntryCollapse = searchBack.onEntryCollapse, chipsGuideEnabled = searchBack.chipsGuideEnabled,
             imeVisible = imeVisible,
             showChooserState = searchData.showChooserState,
             chooserApps = chooserApps,

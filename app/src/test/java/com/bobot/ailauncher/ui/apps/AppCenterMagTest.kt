@@ -799,8 +799,8 @@ class AppCenterMagTest {
             AppCenterBackLayer.PassThrough,
             appCenterBackLayer(filterActive = false, searchOpen = false, query = "")
         )
-        // 展开态（筛选生效中点搜索展开）：返回先收回搜索按钮、
-        // 筛选保留，不直接清空（首进展开稿状态表）
+        // 展开态（筛选生效中点搜索展开）：返回先收搜索、
+        // 筛选保留回分类签排，不直接清空
         assertEquals(
             AppCenterBackLayer.CloseSearch,
             appCenterBackLayer(filterActive = true, searchOpen = true, query = "")
@@ -808,38 +808,105 @@ class AppCenterMagTest {
     }
 
     @Test
-    fun chipsBarMode_firstEntrySearchOnlyExpanded() {
-        // 首进展开教学；选签后本会话收回；之后常态只剩搜索
+    fun entryMethod_cycleSpreadSelectYield() {
+        // 每次进入铺开；操作选定方式，选中操作面保留其他让步
         assertEquals(
-            ChipsBarMode.FirstEntry,
-            chipsBarMode(firstEntry = true, dismissedThisEntry = false, searchOpen = false)
+            EntryMethod.Scroll,
+            entryMethodOnEvent(EntryMethod.Spread, EntryEvent.ListScroll)
         )
         assertEquals(
-            ChipsBarMode.SearchOnly,
-            chipsBarMode(firstEntry = true, dismissedThisEntry = true, searchOpen = false)
+            EntryMethod.Letter,
+            entryMethodOnEvent(EntryMethod.Spread, EntryEvent.LetterPress)
         )
         assertEquals(
-            ChipsBarMode.SearchOnly,
-            chipsBarMode(firstEntry = false, dismissedThisEntry = false, searchOpen = false)
+            EntryMethod.Category,
+            entryMethodOnEvent(EntryMethod.Spread, EntryEvent.ChipSelect)
         )
-        // 点搜索展开压过首进/二进两态
+        assertEquals(
+            EntryMethod.Search,
+            entryMethodOnEvent(EntryMethod.Scroll, EntryEvent.SearchOpen)
+        )
+        // 分类结果里滑动/行动作仍是分类，签排不收
+        assertEquals(
+            EntryMethod.Category,
+            entryMethodOnEvent(EntryMethod.Category, EntryEvent.ListScroll)
+        )
+        assertEquals(
+            EntryMethod.Category,
+            entryMethodOnEvent(EntryMethod.Category, EntryEvent.RowAction)
+        )
+        // 搜索结果里滑动仍是搜索
+        assertEquals(
+            EntryMethod.Search,
+            entryMethodOnEvent(EntryMethod.Search, EntryEvent.ListScroll)
+        )
+        // 行动作非分类时收起让步；字母后滑动转滚动（签已收）
+        assertEquals(
+            EntryMethod.Scroll,
+            entryMethodOnEvent(EntryMethod.Spread, EntryEvent.RowAction)
+        )
+        assertEquals(
+            EntryMethod.Scroll,
+            entryMethodOnEvent(EntryMethod.Letter, EntryEvent.ListScroll)
+        )
+        // 再点选中签取消、清空回初始：重新铺开
+        assertEquals(
+            EntryMethod.Spread,
+            entryMethodOnEvent(EntryMethod.Category, EntryEvent.ChipCancel)
+        )
+        assertEquals(
+            EntryMethod.Spread,
+            entryMethodOnEvent(EntryMethod.Search, EntryEvent.ClearAll)
+        )
+        // 分类里点搜索打字转搜索方式
+        assertEquals(
+            EntryMethod.Search,
+            entryMethodOnEvent(EntryMethod.Category, EntryEvent.SearchOpen)
+        )
+    }
+
+    @Test
+    fun chipsBarMode_entryCycleShownSearchOnlyExpandedTyping() {
+        fun mode(
+            m: EntryMethod, open: Boolean = false,
+            q: String = "", filter: Boolean = false,
+        ) = chipsBarMode(m, open, q, filter)
+        // 进入铺开、分类签排常驻
+        assertEquals(ChipsBarMode.Shown, mode(EntryMethod.Spread))
+        assertEquals(
+            ChipsBarMode.Shown,
+            mode(EntryMethod.Category, filter = true)
+        )
+        // 滚动/字母锁存收起只剩搜索
+        assertEquals(ChipsBarMode.SearchOnly, mode(EntryMethod.Scroll))
+        assertEquals(ChipsBarMode.SearchOnly, mode(EntryMethod.Letter))
+        // 点搜索方签＋输入；打字方签沉下；清空回来
         assertEquals(
             ChipsBarMode.Expanded,
-            chipsBarMode(firstEntry = true, dismissedThisEntry = false, searchOpen = true)
+            mode(EntryMethod.Search, open = true)
         )
         assertEquals(
-            ChipsBarMode.Expanded,
-            chipsBarMode(firstEntry = false, dismissedThisEntry = true, searchOpen = true)
+            ChipsBarMode.SearchTyping,
+            mode(EntryMethod.Search, open = true, q = "微")
         )
-        assertEquals(true, chipsBarShowsChips(ChipsBarMode.FirstEntry))
+        // 搜索关闭查询还在只剩 ×；筛选还在回分类签排；
+        // 都没有保持收起不自动铺开
+        assertEquals(
+            ChipsBarMode.SearchOnly,
+            mode(EntryMethod.Search, q = "微")
+        )
+        assertEquals(
+            ChipsBarMode.Shown,
+            mode(EntryMethod.Search, filter = true)
+        )
+        assertEquals(ChipsBarMode.SearchOnly, mode(EntryMethod.Search))
+        assertEquals(true, chipsBarShowsChips(ChipsBarMode.Shown))
         assertEquals(true, chipsBarShowsChips(ChipsBarMode.Expanded))
         assertEquals(false, chipsBarShowsChips(ChipsBarMode.SearchOnly))
-        // 搜索按钮：有查询变 ×；只有筛选金点留痕不清空
+        assertEquals(false, chipsBarShowsChips(ChipsBarMode.SearchTyping))
+        // 搜索按钮：有查询变 ×，分类时保持放大镜
         assertEquals(true, searchButtonShowsClear("微"))
         assertEquals(false, searchButtonShowsClear(""))
-        assertEquals(true, searchButtonGoldDot(filterActive = true, query = ""))
-        assertEquals(false, searchButtonGoldDot(filterActive = true, query = "微"))
-        assertEquals(false, searchButtonGoldDot(filterActive = false, query = ""))
         // 左右滑引导：用过永不演、减动态不演、不溢出不演
         assertEquals(true, chipsGuideShouldPlay(false, false, true))
         assertEquals(false, chipsGuideShouldPlay(true, false, true))

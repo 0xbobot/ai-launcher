@@ -381,6 +381,9 @@ internal fun AppCenterVerbChipsRow(
     // 轻滑永不演；手动横滑或点任意签经 onGuideUsed 写持久标记。
     guideDone: Boolean = false,
     onGuideUsed: () -> Unit = {},
+    // 只在进入铺开时演引导；用户先操作选了别的方式即取消
+    // 本次演（不写标记，下次进入铺开再演）。
+    guideEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (presentVerbs.isEmpty() && !aiPresent) return
@@ -395,8 +398,8 @@ internal fun AppCenterVerbChipsRow(
     // 入场轻滑一次（Bob 2026-12-27 可滑感知）：还有签藏在右边
     // 时，签排自己往左挪一小步再回来，克制不抢焦点。2027-01-02
     // 起用过即停：手动横滑或点过签写持久标记，之后永不演；
-    // 首进没溢出没演成，点搜索展开溢出时补演一次。减动态不演
-    // 且不写标记。引导自己的程序滚动不算用过（guidePlaying 挡）。
+    // 只在进入铺开时演，用户先操作即取消。减动态不演且不写
+    // 标记。引导自己的程序滚动不算用过（guidePlaying 挡）。
     val density = LocalDensity.current
     var guidePlaying by remember { mutableStateOf(false) }
     val guideUsedNow by rememberUpdatedState(onGuideUsed)
@@ -405,8 +408,10 @@ internal fun AppCenterVerbChipsRow(
             if (scrolling && !guidePlaying) guideUsedNow()
         }
     }
-    LaunchedEffect(Unit) {
-        if (guideDone || reduceMotion) return@LaunchedEffect
+    LaunchedEffect(guideEnabled) {
+        if (!guideEnabled || guideDone || reduceMotion) {
+            return@LaunchedEffect
+        }
         kotlinx.coroutines.delay(650)
         if (!chipsGuideShouldPlay(
                 guideDone, reduceMotion,
@@ -953,6 +958,9 @@ internal fun AppCenterStickyTrailRow(
     railFocusItem: RailItem? = null,
     // focus 状态量：整轨上移 6dp＋chrome 弱化，同一插值。
     focusState: State<Float>? = null,
+    // 分类方式时轨迹淡出让步（Bob 2027-01-02 v3）：签排是
+    // 操作面保留，轨迹弱化且不响应跳转，齿轮仍可点。
+    dimmed: Boolean = false,
     onLaunchApp: (AppInfo) -> Unit,
     onJumpToSection: (AppCenterStickySection) -> Unit,
     // 设置齿轮（Bob 2026-12-26）：放原总览位靠右固定，随列表
@@ -988,6 +996,11 @@ internal fun AppCenterStickyTrailRow(
         }
     }
     val entryProgress = entryDisplay.value
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (dimmed) 0.2f else 1f,
+        animationSpec = tween(if (reduceMotion) 0 else 240),
+        label = "trailDim"
+    )
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -1001,7 +1014,7 @@ internal fun AppCenterStickyTrailRow(
                 translationY = with(density) {
                     (-RailWaveSpec.TRAIL_FOCUS_LIFT_DP * focus).dp.toPx()
                 }
-                alpha = railChromeAlphaForFocus(focus)
+                alpha = railChromeAlphaForFocus(focus) * dimAlpha
             },
         contentAlignment = Alignment.CenterStart
     ) {
@@ -1097,8 +1110,10 @@ internal fun AppCenterStickyTrailRow(
                     clickLabel = if (app != null) "打开${app.label}"
                         else "跳到${stickyBadgeLabel(entry.section)}",
                     onClick = {
-                        if (app != null) onLaunchApp(app)
-                        else onJumpToSection(entry.section)
+                        if (!dimmed) {
+                            if (app != null) onLaunchApp(app)
+                            else onJumpToSection(entry.section)
+                        }
                     }
                 ) {
                     StickyTrailEntryContent(
@@ -1540,11 +1555,13 @@ internal fun AppCenterIntentBottomBar(
     // 点选收起底部（Bob 2027-01-02）：同一 focus 状态量驱动
     // 方签/搜索下沉收起，绘制期读不重组；null 时不收起。
     railFocusState: State<Float>? = null,
-    // 首进展开三态（Bob 2027-01-02）：FirstEntry 方签常驻排，
-    // SearchOnly 只剩搜索按钮，Expanded 方签贴输入展开。
-    chipsMode: ChipsBarMode = ChipsBarMode.FirstEntry,
+    // 本次进入周期形态（Bob 2027-01-02 v3）：Shown 铺开/分类
+    // 签排常驻，SearchOnly 只剩搜索按钮，Expanded 方签贴输入，
+    // SearchTyping 打字方签沉下。
+    chipsMode: ChipsBarMode = ChipsBarMode.Shown,
     chipsGuideDone: Boolean = false,
     onChipsGuideUsed: () -> Unit = {},
+    chipsGuideEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val query = queryField.text
@@ -1585,6 +1602,17 @@ internal fun AppCenterIntentBottomBar(
         ),
         label = "chipsExpand"
     )
+    // 签排锁存收起：选了滚动/字母后签下沉淡出并保持收起，
+    // 停滚松手不浮回；动画走完卸载不拦触摸。focus 下沉与
+    // 锁存下沉取大者，同一形态不跳。
+    val chipsShownProgress by animateFloatAsState(
+        targetValue = if (chipsMode == ChipsBarMode.Shown) 1f else 0f,
+        animationSpec = tween(
+            if (reduceMotion) 0 else 240,
+            easing = FastOutSlowInEasing
+        ),
+        label = "chipsShown"
+    )
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val containerWidthDp = maxWidth.value.toInt()
         // 展开态方签排（点搜索展开）：从搜索按钮向左展开，
@@ -1594,15 +1622,25 @@ internal fun AppCenterIntentBottomBar(
             if (verbPresent.isEmpty() && !aiPresent) return
             Box(
                 modifier = rowModifier
+                    // 打字方签沉下：高度随进度收起只留输入，
+                    // 清空高度回来方签再现。
+                    .height((VerbChipTouchDp * chipsExpandProgress).dp)
+                    .clipToBounds()
                     .graphicsLayer {
                         translationX = (1f - chipsExpandProgress) *
                             48.dp.toPx()
+                        translationY = (1f - chipsExpandProgress) *
+                            RailWaveSpec.BOTTOM_COLLAPSE_SINK_DP.dp.toPx()
                         alpha = chipsExpandProgress *
                             railChromeAlphaForFocus(
                                 railFocusState?.value ?: 0f
                             )
                     }
-                    .testTag("appcenter_bottom_chips")
+                    .then(
+                        if (chipsMode == ChipsBarMode.Expanded)
+                            Modifier.testTag("appcenter_bottom_chips")
+                        else Modifier
+                    )
             ) {
                 AppCenterVerbChipsRow(
                     presentVerbs = verbPresent,
@@ -1612,9 +1650,55 @@ internal fun AppCenterIntentBottomBar(
                     aiSelected = aiSelected,
                     onSelectAi = onSelectAi,
                     reduceMotion = reduceMotion,
-                    enabled = chipsEnabled,
+                    enabled = chipsEnabled &&
+                        chipsMode == ChipsBarMode.Expanded,
                     guideDone = chipsGuideDone,
                     onGuideUsed = onChipsGuideUsed,
+                    guideEnabled = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        // 铺开/分类常驻签排：锁存收起动画中仍挂载下沉，
+        // 收完卸载；testTag 只在 Shown 时有，冒烟可区分。
+        @Composable
+        fun ShownChipsBox(boxModifier: Modifier) {
+            if (verbPresent.isEmpty() && !aiPresent) return
+            if (chipsMode != ChipsBarMode.Shown &&
+                chipsShownProgress <= 0.01f
+            ) return
+            Box(
+                modifier = boxModifier
+                    .graphicsLayer {
+                        val c = bottomChipsCollapse(
+                            railFocusState?.value ?: 0f
+                        )
+                        val latchSink = (1f - chipsShownProgress) *
+                            RailWaveSpec.BOTTOM_COLLAPSE_SINK_DP
+                        translationY = with(bottomDensity) {
+                            maxOf(c.sinkDp, latchSink).dp.toPx()
+                        }
+                        alpha = minOf(c.alpha, chipsShownProgress)
+                    }
+                    .then(
+                        if (chipsMode == ChipsBarMode.Shown)
+                            Modifier.testTag("appcenter_bottom_chips")
+                        else Modifier
+                    )
+            ) {
+                AppCenterVerbChipsRow(
+                    presentVerbs = verbPresent,
+                    selected = selectedVerb,
+                    onSelect = onSelectVerb,
+                    aiPresent = aiPresent,
+                    aiSelected = aiSelected,
+                    onSelectAi = onSelectAi,
+                    reduceMotion = reduceMotion,
+                    enabled = chipsEnabled &&
+                        chipsMode == ChipsBarMode.Shown,
+                    guideDone = chipsGuideDone,
+                    onGuideUsed = onChipsGuideUsed,
+                    guideEnabled = chipsGuideEnabled,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1820,195 +1904,207 @@ internal fun AppCenterIntentBottomBar(
             } // Column（展开方签＋键盘顶栏）
             return@BoxWithConstraints
         }
-        // C 方签融合（Bob 2026-12-26 定版）：底部方签排与搜索同排，
-        // 无「全」签，签横滑、搜索固定右下圆形钮；点签按搜索筛选，
-        // 筛选/有查询时搜索变 ×，点 × 清空回初始；上滑签收起只留
-        // 右钮让空间。首签左缘对齐图标列左轴（52dp），右钮右缘让
-        // rail（56dp），与列表同一套轴线。
-        val verbFilterActive = selectedVerb != null || aiSelected
-        val filterActive = verbFilterActive || query.isNotEmpty()
+        // 收起态（Bob 2027-01-02 v3）：铺开/分类方签与搜索
+        // 同排常驻（分类选中高亮可换签）；选了滚动/字母方签
+        // 锁存收起只剩搜索按钮，点搜索再展开。横屏双手分工：
+        // 签带底部左拇指弧、搜索按钮右上常驻，收起签带沉下
+        // 搜索不动位。首签左缘对齐图标列左轴，右钮让 rail。
         val showClear = searchButtonShowsClear(query)
-        val goldDot = searchButtonGoldDot(verbFilterActive, query)
+        if (isLandscape) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 24.dp, bottom = 12.dp)
+            ) {
+                if (chip != null) {
+                    AppCenterIntentChipPill(
+                        chip = chip,
+                        railFocusState = railFocusState,
+                        enabled = chipsEnabled,
+                        onChipClick = onChipClick,
+                    )
+                }
+                ShownChipsBox(
+                    Modifier.width(
+                        landscapeVerbChipsWidthDp(containerWidthDp).dp
+                    )
+                )
+            }
+            AppCenterSearchButton(
+                showClear = showClear,
+                enabled = searchEnabled,
+                railFocusState = railFocusState,
+                isLandscape = true,
+                onClick = {
+                    if (showClear) onClearFilterAndQuery()
+                    else expandAndFocus()
+                },
+                onPositioned = onMorphButtonBoundsChange,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = AppCenterRowEndDp.dp, top = 8.dp)
+            )
+            return@BoxWithConstraints
+        }
         Column(
             modifier = Modifier.fillMaxWidth()
                 .padding(
-                    // 横屏签首签左轴 24 与轨/组标同轴（双手分工稿）；
-                    // 竖屏 52 图标轴不变。右缘两向都让 rail。
-                    start = if (isLandscape) 24.dp else AppCenterIconAxisDp.dp,
+                    start = AppCenterIconAxisDp.dp,
                     end = AppCenterRowEndDp.dp
                 ),
             horizontalAlignment = Alignment.End
         ) {
-            // 高置信意图签整排上方右对齐展开（右缘与搜索钮同轴），
-            // 不抢签排位置；仅按钮态且有高置信下一步时出现。
+            // 高置信意图签整排上方右对齐展开（右缘与搜索钮
+            // 同轴），不抢签排位置；仅按钮态有高置信下一步时。
             if (chip != null) {
-                Box(
-                    modifier = Modifier
-                        .height(IntentChipTouchHeightDp.dp)
-                        .graphicsLayer {
-                            val c = bottomChipsCollapse(
-                                railFocusState?.value ?: 0f
-                            )
-                            translationY = with(bottomDensity) {
-                                c.sinkDp.dp.toPx()
-                            }
-                            alpha = c.alpha
-                        }
-                        .clickable(enabled = chipsEnabled) {
-                            onChipClick(chip)
-                        }
-                        .padding(bottom = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .height(IntentChipHeightDp.dp)
-                            .shadow(2.dp, RoundedCornerShape(50))
-                            .clip(RoundedCornerShape(50))
-                            .background(AILauncherColors.current.AccentSoft)
-                            .border(
-                                1.dp,
-                                AILauncherColors.current.Accent.copy(alpha = 0.35f),
-                                RoundedCornerShape(50)
-                            )
-                            .padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = chip.label,
-                            fontSize = 12.5.sp, // lint-ok 设计图 12.5sp 介于 Caption/Footnote 两档之间
-                            color = AILauncherColors.current.Accent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                AppCenterIntentChipPill(
+                    chip = chip,
+                    railFocusState = railFocusState,
+                    enabled = chipsEnabled,
+                    onChipClick = onChipClick,
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth()
                     .height(IntentBarCollapsedSizeDp.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (verbChipsVisible && chipsMode == ChipsBarMode.FirstEntry &&
-                    (verbPresent.isNotEmpty() || aiPresent)) {
-                    // 签排容器在搜索钮前 8dp 收口；可滑感知（Bob
-                    // 2026-12-27）：容器再收口到下一签半露处＋边缘
-                    // 内容渐隐＋入场轻滑一次，见 AppCenterVerbChipsRow。
-                    Box(
-                        modifier = (if (isLandscape) {
-                            // 签只占左拇指弧（双手分工稿），中下死区
-                            // 留空，搜索钮独守右下。横屏签带同法下沉。
-                            Modifier.width(
-                                landscapeVerbChipsWidthDp(containerWidthDp).dp
-                            )
-                        } else Modifier.weight(1f))
-                            .graphicsLayer {
-                                val c = bottomChipsCollapse(
-                                    railFocusState?.value ?: 0f
-                                )
-                                translationY = with(bottomDensity) {
-                                    c.sinkDp.dp.toPx()
-                                }
-                                alpha = c.alpha
-                            }
-                            .testTag("appcenter_bottom_chips")
-                    ) {
-                        AppCenterVerbChipsRow(
-                            presentVerbs = verbPresent,
-                            selected = selectedVerb,
-                            onSelect = onSelectVerb,
-                            aiPresent = aiPresent,
-                            aiSelected = aiSelected,
-                            onSelectAi = onSelectAi,
-                            reduceMotion = reduceMotion,
-                            enabled = chipsEnabled,
-                            guideDone = chipsGuideDone,
-                            onGuideUsed = onChipsGuideUsed,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                if (verbChipsVisible &&
+                    (verbPresent.isNotEmpty() || aiPresent) &&
+                    (chipsMode == ChipsBarMode.Shown ||
+                        chipsShownProgress > 0.01f)
+                ) {
+                    ShownChipsBox(Modifier.weight(1f))
                     Spacer(modifier = Modifier.width(8.dp))
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }
-                // 搜索固定右下：未筛选放大镜点开 B 键盘顶栏；筛选/
-                // 有查询变 ×（弱化防误触），点 × 清空回初始。
-                Box(
-                    modifier = Modifier
-                        .size(IntentBarCollapsedSizeDp.dp)
-                        .graphicsLayer {
-                            val c = bottomSearchCollapse(
-                                railFocusState?.value ?: 0f, isLandscape
-                            )
-                            translationY = with(bottomDensity) {
-                                c.sinkDp.dp.toPx()
-                            }
-                            alpha = c.alpha
-                        }
-                        .testTag("appcenter_bottom_search")
-                        // 选中后搜索/清除钮方形灰底（Bob 2026-12-27）：
-                        // 触控框先裁圆，按压涟漪贴钮形不再是方框。
-                        .clip(CircleShape)
-                        .semantics {
-                            contentDescription = if (showClear) "清空筛选" else "搜索"
-                        }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(bounded = true),
-                            enabled = searchEnabled
-                        ) {
-                            // 有查询词 × 清空；只有筛选时金点留痕，
-                            // 点按展开方签看选中、再点取消。
-                            if (showClear) onClearFilterAndQuery()
-                            else expandAndFocus()
-                        }
-                        .onGloballyPositioned {
-                            onMorphButtonBoundsChange(it.boundsInRoot())
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    // 分类即搜索缩小：搜索视觉圆 40dp（触控仍 48），只比方签大一档不抢戏
-                    Box(
-                        modifier = Modifier
-                            .size(SearchButtonVisualDp.dp)
-                            .clip(CircleShape)
-                            .background(AILauncherColors.current.AccentSoft)
-                            .border(1.dp, AILauncherColors.current.Divider, CircleShape)
-                    )
-                    if (showClear) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = null,
-                            // 搜索钮降字重（Bob 2026-12-27）：× 同步弱化
-                            tint = AILauncherColors.current.Title.copy(alpha = 0.6f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        Icon(
-                            // 细描边放大镜（Bob 2026-12-27 降字重），
-                            // 不用 Filled 粗笔画抢焦点
-                            Icons.Outlined.Search,
-                            contentDescription = null,
-                            tint = AILauncherColors.current.Title.copy(alpha = 0.85f),
-                            // 放大镜光学居中：圆心偏左上，整图右下移 1.5dp
-                            modifier = Modifier.size(20.dp).offset(x = 1.5.dp, y = 1.5.dp)
-                        )
-                    }
-                    // 筛选生效金点留痕（首进展开稿④）：收起后
-                    // 不消失，点搜索展开选中签高亮、再点取消。
-                    if (goldDot) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .offset(x = (-6).dp, y = 6.dp)
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(AILauncherColors.current.Accent)
-                                .testTag("appcenter_search_gold_dot")
-                        )
-                    }
-                }
+                AppCenterSearchButton(
+                    showClear = showClear,
+                    enabled = searchEnabled,
+                    railFocusState = railFocusState,
+                    isLandscape = false,
+                    onClick = {
+                        if (showClear) onClearFilterAndQuery()
+                        else expandAndFocus()
+                    },
+                    onPositioned = onMorphButtonBoundsChange,
+                )
             }
+        }
+    }
+}
+
+/** 高置信意图签（底部栏上方一颗，focus 时同签排下沉）。 */
+@Composable
+private fun AppCenterIntentChipPill(
+    chip: IntentChip,
+    railFocusState: State<Float>?,
+    enabled: Boolean,
+    onChipClick: (IntentChip) -> Unit,
+) {
+    val density = LocalDensity.current
+    Box(
+        modifier = Modifier
+            .height(IntentChipTouchHeightDp.dp)
+            .graphicsLayer {
+                val c = bottomChipsCollapse(railFocusState?.value ?: 0f)
+                translationY = with(density) { c.sinkDp.dp.toPx() }
+                alpha = c.alpha
+            }
+            .clickable(enabled = enabled) { onChipClick(chip) }
+            .padding(bottom = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .height(IntentChipHeightDp.dp)
+                .shadow(2.dp, RoundedCornerShape(50))
+                .clip(RoundedCornerShape(50))
+                .background(AILauncherColors.current.AccentSoft)
+                .border(
+                    1.dp,
+                    AILauncherColors.current.Accent.copy(alpha = 0.35f),
+                    RoundedCornerShape(50)
+                )
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = chip.label,
+                fontSize = 12.5.sp, // lint-ok 设计图 12.5sp 介于 Caption/Footnote 两档之间
+                color = AILauncherColors.current.Accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * 搜索按钮（竖屏右下/横屏右上同一颗）：有查询词变 × 清空，
+ * 否则放大镜点开输入；分类筛选时签排常驻、选中高亮即留痕，
+ * 按钮保持放大镜。focus 下沉/弱化走 bottomSearchCollapse。
+ */
+@Composable
+private fun AppCenterSearchButton(
+    showClear: Boolean,
+    enabled: Boolean,
+    railFocusState: State<Float>?,
+    isLandscape: Boolean,
+    onClick: () -> Unit,
+    onPositioned: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    Box(
+        modifier = modifier
+            .size(IntentBarCollapsedSizeDp.dp)
+            .graphicsLayer {
+                val c = bottomSearchCollapse(
+                    railFocusState?.value ?: 0f, isLandscape
+                )
+                translationY = with(density) { c.sinkDp.dp.toPx() }
+                alpha = c.alpha
+            }
+            .testTag("appcenter_bottom_search")
+            // 触控框先裁圆，按压涟漪贴钮形不再是方框。
+            .clip(CircleShape)
+            .semantics {
+                contentDescription = if (showClear) "清空筛选" else "搜索"
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = true),
+                enabled = enabled
+            ) { onClick() }
+            .onGloballyPositioned { onPositioned(it.boundsInRoot()) },
+        contentAlignment = Alignment.Center
+    ) {
+        // 搜索视觉圆 40dp（触控仍 48），只比方签大一档不抢戏
+        Box(
+            modifier = Modifier
+                .size(SearchButtonVisualDp.dp)
+                .clip(CircleShape)
+                .background(AILauncherColors.current.AccentSoft)
+                .border(1.dp, AILauncherColors.current.Divider, CircleShape)
+        )
+        if (showClear) {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = null,
+                tint = AILauncherColors.current.Title.copy(alpha = 0.6f),
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            Icon(
+                // 细描边放大镜降字重，不用 Filled 粗笔画抢焦点
+                Icons.Outlined.Search,
+                contentDescription = null,
+                tint = AILauncherColors.current.Title.copy(alpha = 0.85f),
+                // 放大镜光学居中：圆心偏左上，整图右下移 1.5dp
+                modifier = Modifier.size(20.dp).offset(x = 1.5.dp, y = 1.5.dp)
+            )
         }
     }
 }

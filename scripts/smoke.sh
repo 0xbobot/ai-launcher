@@ -3263,79 +3263,117 @@ if [ "$UX_AC_OK" = 1 ]; then
     log "ux rail focus: appcenter_rail node missing"
   fi
 
-# --- 32j3. 分类筛选首进展开：首进方签在场/二进只剩搜索/点搜索
-# 展开/选签收回金点（标记隔离：先删两枚持久标记再走全程）---
-  adb shell am force-stop "$PKG" || true
-  sleep 1
-  adb shell "run-as $PKG sed -i '/chips_first_entry_done/d;/chips_guide_done/d' shared_prefs/ui_prefs.xml" || true
-  if ac_open_d3 ux_chips_first; then
-    shot "chips-first-entry"
-    if grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_first.xml" 2> /dev/null \
-        && grep -q 'resource-id="appcenter_bottom_search"' "$OUT/ux_chips_first.xml" 2> /dev/null; then
-      ok "ux-chips-first-entry"
-    else
-      ng "ux-chips-first-entry"
-    fi
-    # 离开应用中心写首进标记，再进只剩搜索按钮
+# --- 32j3. 本次进入周期：进入铺开/滑动收锁存/离开再进入
+# 重新铺开/字母收/点签不收可换签取消（同进程离开再进入，
+# 不靠强杀；引导标记隔离先删）---
+  ac_reenter() {
+    local DUMP="$1" TRY SW SWX SWY SWEX SWEY
     adb shell input keyevent KEYCODE_BACK || true
     sleep 2
-    if ac_open_d3 ux_chips_second; then
-      shot "chips-search-only"
-      if ! grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_second.xml" 2> /dev/null \
-          && grep -q 'resource-id="appcenter_bottom_search"' "$OUT/ux_chips_second.xml" 2> /dev/null; then
-        ok "ux-chips-search-only"
-      else
-        ng "ux-chips-search-only"
-      fi
-      # 点搜索展开方签＋输入
-      ux_tap_node ux_chips_second rid appcenter_bottom_search || true
-      sleep 2
-      ux_dump ux_chips_expanded
-      shot "chips-expanded"
-      if grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_expanded.xml" 2> /dev/null \
-          && grep -q 'resource-id="intent_input"' "$OUT/ux_chips_expanded.xml" 2> /dev/null; then
-        ok "ux-chips-expanded"
-      else
-        ng "ux-chips-expanded"
-      fi
-      # 点第一颗签：收回搜索按钮＋金点留痕
-      UX_CHIPS=$(ux_node ux_chips_expanded rid appcenter_bottom_chips || true)
-      if [ -n "$UX_CHIPS" ]; then
-        UX_CX=$(( $(echo "$UX_CHIPS" | cut -d' ' -f1) + 24 * DENSITY / 160 ))
-        UX_CY=$(( ($(echo "$UX_CHIPS" | cut -d' ' -f2) + $(echo "$UX_CHIPS" | cut -d' ' -f4)) / 2 ))
-        adb shell input tap "$UX_CX" "$UX_CY" || true
-        sleep 2
-      fi
-      ux_dump ux_chips_selected
-      shot "chips-selected-collapsed"
-      if ! grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_selected.xml" 2> /dev/null \
-          && grep -q 'resource-id="appcenter_search_gold_dot"' "$OUT/ux_chips_selected.xml" 2> /dev/null; then
-        ok "ux-chips-selected-collapsed"
-      else
-        ng "ux-chips-selected-collapsed"
-      fi
-      # 清理：点搜索展开再点同一颗签取消筛选，回干净搜索态给后段
-      ux_tap_node ux_chips_selected rid appcenter_bottom_search || true
-      sleep 2
-      ux_dump ux_chips_reopen
-      UX_CHIPS=$(ux_node ux_chips_reopen rid appcenter_bottom_chips || true)
-      if [ -n "$UX_CHIPS" ]; then
-        UX_CX=$(( $(echo "$UX_CHIPS" | cut -d' ' -f1) + 24 * DENSITY / 160 ))
-        UX_CY=$(( ($(echo "$UX_CHIPS" | cut -d' ' -f2) + $(echo "$UX_CHIPS" | cut -d' ' -f4)) / 2 ))
-        adb shell input tap "$UX_CX" "$UX_CY" || true
-        sleep 2
-      fi
-      ux_dump ux_chips_cleaned
+    SW=$(home_swipe_start)
+    SWX=$(echo "$SW" | cut -d' ' -f1); SWY=$(echo "$SW" | cut -d' ' -f2)
+    SWEX=$(echo "$SW" | cut -d' ' -f3); SWEY=$(echo "$SW" | cut -d' ' -f4)
+    for TRY in 1 2 3; do
+      adb shell input swipe "$SWX" "$SWY" "$SWEX" "$SWEY" 300 || true
+      sleep 3
+      ux_dump "$DUMP"
+      if ac_landed "$OUT/$DUMP.xml"; then return 0; fi
+      log "ac_reenter: try $TRY did not land, retrying"
+    done
+    return 1
+  }
+  adb shell am force-stop "$PKG" || true
+  sleep 1
+  adb shell "run-as $PKG sed -i '/chips_guide_done/d' shared_prefs/ui_prefs.xml" || true
+  if ac_open_d3 ux_chips_entry; then
+    shot "chips-entry-spread"
+    if grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_entry.xml" 2> /dev/null \
+        && grep -q 'resource-id="appcenter_bottom_search"' "$OUT/ux_chips_entry.xml" 2> /dev/null; then
+      ok "ux-chips-entry-spread"
     else
-      ng "ux-chips-search-only"
-      ng "ux-chips-expanded"
-      ng "ux-chips-selected-collapsed"
+      ng "ux-chips-entry-spread"
+    fi
+    # 列表滑动选了滚动查找：停滚后方签锁存收起不浮回
+    adb shell input swipe "$(SX 400)" "$(SY 1500)" "$(SX 400)" "$(SY 700)" 800 || true
+    sleep 2
+    ux_dump ux_chips_scrolled
+    shot "chips-scroll-collapse"
+    if ! grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_scrolled.xml" 2> /dev/null \
+        && grep -q 'resource-id="appcenter_bottom_search"' "$OUT/ux_chips_scrolled.xml" 2> /dev/null; then
+      ok "ux-chips-scroll-collapse"
+    else
+      ng "ux-chips-scroll-collapse"
+    fi
+    # 离开再进入（同进程）：重新铺开
+    if ac_reenter ux_chips_reentry; then
+      shot "chips-reentry-spread"
+      if grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_reentry.xml" 2> /dev/null \
+          && grep -q 'resource-id="appcenter_bottom_search"' "$OUT/ux_chips_reentry.xml" 2> /dev/null; then
+        ok "ux-chips-reentry-spread"
+      else
+        ng "ux-chips-reentry-spread"
+      fi
+      # 点按字母选了字母查找：松手只回搜索按钮
+      UX_RAIL=$(ux_node ux_chips_reentry rid appcenter_rail || true)
+      if [ -n "$UX_RAIL" ]; then
+        UX_RX=$(( ($(echo "$UX_RAIL" | cut -d' ' -f1) + $(echo "$UX_RAIL" | cut -d' ' -f3)) / 2 ))
+        UX_RY=$(( $(echo "$UX_RAIL" | cut -d' ' -f2) + ($(echo "$UX_RAIL" | cut -d' ' -f4) - $(echo "$UX_RAIL" | cut -d' ' -f2)) * 38 / 100 ))
+        adb shell input tap "$UX_RX" "$UX_RY" || true
+        sleep 2
+      fi
+      ux_dump ux_chips_letter
+      shot "chips-letter-collapse"
+      if ! grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_letter.xml" 2> /dev/null \
+          && grep -q 'resource-id="appcenter_bottom_search"' "$OUT/ux_chips_letter.xml" 2> /dev/null; then
+        ok "ux-chips-letter-collapse"
+      else
+        ng "ux-chips-letter-collapse"
+      fi
+      # 再进入铺开，点第一颗签选分类：签排保持展开不收
+      if ac_reenter ux_chips_cat_entry; then
+        UX_CHIPS=$(ux_node ux_chips_cat_entry rid appcenter_bottom_chips || true)
+        if [ -n "$UX_CHIPS" ]; then
+          UX_CX=$(( $(echo "$UX_CHIPS" | cut -d' ' -f1) + 24 * DENSITY / 160 ))
+          UX_CY=$(( ($(echo "$UX_CHIPS" | cut -d' ' -f2) + $(echo "$UX_CHIPS" | cut -d' ' -f4)) / 2 ))
+          adb shell input tap "$UX_CX" "$UX_CY" || true
+          sleep 2
+        fi
+        ux_dump ux_chips_category
+        shot "chips-category-stays"
+        if grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_category.xml" 2> /dev/null \
+            && grep -q 'resource-id="appcenter_bottom_search"' "$OUT/ux_chips_category.xml" 2> /dev/null; then
+          ok "ux-chips-category-stays"
+        else
+          ng "ux-chips-category-stays"
+        fi
+        # 再点同一颗签取消筛选回铺开，给后段干净状态
+        if [ -n "$UX_CHIPS" ]; then
+          adb shell input tap "$UX_CX" "$UX_CY" || true
+          sleep 2
+        fi
+        ux_dump ux_chips_cleaned
+        if grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_cleaned.xml" 2> /dev/null; then
+          ok "ux-chips-category-cancel"
+        else
+          ng "ux-chips-category-cancel"
+        fi
+      else
+        ng "ux-chips-category-stays"
+        ng "ux-chips-category-cancel"
+      fi
+    else
+      ng "ux-chips-reentry-spread"
+      ng "ux-chips-letter-collapse"
+      ng "ux-chips-category-stays"
+      ng "ux-chips-category-cancel"
     fi
   else
-    ng "ux-chips-first-entry"
-    ng "ux-chips-search-only"
-    ng "ux-chips-expanded"
-    ng "ux-chips-selected-collapsed"
+    ng "ux-chips-entry-spread"
+    ng "ux-chips-scroll-collapse"
+    ng "ux-chips-reentry-spread"
+    ng "ux-chips-letter-collapse"
+    ng "ux-chips-category-stays"
+    ng "ux-chips-category-cancel"
   fi
 # --- 32j. 意图输入与结果：点胶囊输 cal，结果行 + 清空钮落点 ---
   ux_dump ux_ac_intent0
