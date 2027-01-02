@@ -1751,7 +1751,7 @@ internal fun AppCenterIntentBottomBar(
                     .background(topBarColor)
                     .padding(
                         horizontal = keyboardTopBarInnerMarginDp(
-                            maxWidth.value.toInt()
+                            containerWidthDp
                         ).dp,
                         vertical = 7.dp
                     )
