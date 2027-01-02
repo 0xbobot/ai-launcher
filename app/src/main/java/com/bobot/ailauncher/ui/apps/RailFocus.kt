@@ -135,6 +135,50 @@ internal fun bottomSearchCollapse(
     )
 }
 
+/**
+ * 分类筛选三态（Bob 2027-01-02，纯函数单测锁）：首进方签
+ * 展开教学；之后常态只剩搜索按钮，方签收在按钮里；点搜索
+ * 展开方签＋输入。选签后本会话内收回搜索态（dismissed），
+ * 不等离开再收。横竖屏共用同一标记、同一状态机。
+ */
+internal enum class ChipsBarMode { FirstEntry, SearchOnly, Expanded }
+
+internal fun chipsBarMode(
+    firstEntry: Boolean,
+    dismissedThisEntry: Boolean,
+    searchOpen: Boolean,
+): ChipsBarMode = when {
+    searchOpen -> ChipsBarMode.Expanded
+    firstEntry && !dismissedThisEntry -> ChipsBarMode.FirstEntry
+    else -> ChipsBarMode.SearchOnly
+}
+
+/** 方签是否在场（首进常驻排或点搜索展开排；搜索态收起）。 */
+internal fun chipsBarShowsChips(mode: ChipsBarMode): Boolean =
+    mode != ChipsBarMode.SearchOnly
+
+/**
+ * 搜索按钮形态（纯函数）：有查询词变 × 清空（既有口径）；
+ * 只有分类筛选生效时仍是放大镜＋金点留痕，点按展开方签
+ * 看选中高亮、再点取消，不直接清空。
+ */
+internal fun searchButtonShowsClear(query: String): Boolean =
+    query.isNotEmpty()
+
+internal fun searchButtonGoldDot(filterActive: Boolean, query: String): Boolean =
+    filterActive && query.isEmpty()
+
+/**
+ * 签排左右滑引导是否演（纯函数）：用过（手动横滑或点过签）
+ * 永不演；减动态不演且不写标记；签排不溢出没得滑不演，
+ * 之后点搜索展开溢出时可补演一次。
+ */
+internal fun chipsGuideShouldPlay(
+    guideDone: Boolean,
+    reduceMotion: Boolean,
+    overflow: Boolean,
+): Boolean = !guideDone && !reduceMotion && overflow
+
 /** 高斯波形：dy 为字母中心到波心（手指 y）的物理距离（dp）。 */
 internal fun railWaveGaussian(dyDp: Float): Float {
     val s = RailWaveSpec.SIGMA_DP

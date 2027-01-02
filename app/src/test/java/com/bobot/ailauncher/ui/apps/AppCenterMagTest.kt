@@ -799,6 +799,52 @@ class AppCenterMagTest {
             AppCenterBackLayer.PassThrough,
             appCenterBackLayer(filterActive = false, searchOpen = false, query = "")
         )
+        // 展开态（筛选生效中点搜索展开）：返回先收回搜索按钮、
+        // 筛选保留，不直接清空（首进展开稿状态表）
+        assertEquals(
+            AppCenterBackLayer.CloseSearch,
+            appCenterBackLayer(filterActive = true, searchOpen = true, query = "")
+        )
+    }
+
+    @Test
+    fun chipsBarMode_firstEntrySearchOnlyExpanded() {
+        // 首进展开教学；选签后本会话收回；之后常态只剩搜索
+        assertEquals(
+            ChipsBarMode.FirstEntry,
+            chipsBarMode(firstEntry = true, dismissedThisEntry = false, searchOpen = false)
+        )
+        assertEquals(
+            ChipsBarMode.SearchOnly,
+            chipsBarMode(firstEntry = true, dismissedThisEntry = true, searchOpen = false)
+        )
+        assertEquals(
+            ChipsBarMode.SearchOnly,
+            chipsBarMode(firstEntry = false, dismissedThisEntry = false, searchOpen = false)
+        )
+        // 点搜索展开压过首进/二进两态
+        assertEquals(
+            ChipsBarMode.Expanded,
+            chipsBarMode(firstEntry = true, dismissedThisEntry = false, searchOpen = true)
+        )
+        assertEquals(
+            ChipsBarMode.Expanded,
+            chipsBarMode(firstEntry = false, dismissedThisEntry = true, searchOpen = true)
+        )
+        assertEquals(true, chipsBarShowsChips(ChipsBarMode.FirstEntry))
+        assertEquals(true, chipsBarShowsChips(ChipsBarMode.Expanded))
+        assertEquals(false, chipsBarShowsChips(ChipsBarMode.SearchOnly))
+        // 搜索按钮：有查询变 ×；只有筛选金点留痕不清空
+        assertEquals(true, searchButtonShowsClear("微"))
+        assertEquals(false, searchButtonShowsClear(""))
+        assertEquals(true, searchButtonGoldDot(filterActive = true, query = ""))
+        assertEquals(false, searchButtonGoldDot(filterActive = true, query = "微"))
+        assertEquals(false, searchButtonGoldDot(filterActive = false, query = ""))
+        // 左右滑引导：用过永不演、减动态不演、不溢出不演
+        assertEquals(true, chipsGuideShouldPlay(false, false, true))
+        assertEquals(false, chipsGuideShouldPlay(true, false, true))
+        assertEquals(false, chipsGuideShouldPlay(false, true, true))
+        assertEquals(false, chipsGuideShouldPlay(false, false, false))
     }
 
     @Test

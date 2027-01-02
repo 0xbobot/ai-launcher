@@ -202,6 +202,10 @@ internal class AppCenterUiParams(
     val presentVerbs: List<AppVerb>,
     val aiApps: List<AppInfo>,
     val intentSearchOpenState: MutableState<Boolean>,
+    val chipsMode: ChipsBarMode,
+    val chipsGuideDone: Boolean,
+    val onChipsGuideUsed: () -> Unit,
+    val onChipsSelected: () -> Unit,
     val imeVisible: Boolean,
     val showChooserState: MutableState<Boolean>,
     val chooserApps: List<AppInfo>,
@@ -407,7 +411,11 @@ internal class AppCenterSearchBack(
     val intentSearchOpenState: MutableState<Boolean>,
     val intentBarCollapsedEffective: Boolean,
     val verbChipsVisible: Boolean,
-    val onVerbChipsScroll: (Float, Boolean) -> Unit
+    val onVerbChipsScroll: (Float, Boolean) -> Unit,
+    val chipsMode: ChipsBarMode,
+    val chipsGuideDone: Boolean,
+    val onChipsGuideUsed: () -> Unit,
+    val onChipsSelected: () -> Unit
 )
 
 /** 搜索开合、键盘收起、返回分层、签收起（原内联段，692 拆出）。 */
@@ -587,9 +595,45 @@ internal fun rememberAppCenterSearchBack(
     val onVerbChipsScroll: (Float, Boolean) -> Unit = { _, _ -> }
     val verbChipsVisible = true
 
+    // 分类筛选首进展开（Bob 2027-01-02）：无持久标记即首进，
+    // 方签展开教学，离开应用中心（组合销毁）后写标记，之后
+    // 常态只剩搜索按钮。升级用户无标记按首进一次。选签后本
+    // 会话立即收回搜索态。左右滑引导用过写标记永不演。
+    val chipsFirstEntry = remember {
+        !UiPrefs.hasChipsFirstEntryDone(context)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (chipsFirstEntry) UiPrefs.setChipsFirstEntryDone(context)
+        }
+    }
+    var chipsDismissed by remember { mutableStateOf(false) }
+    var chipsGuideDone by remember {
+        mutableStateOf(UiPrefs.hasChipsGuideDone(context))
+    }
+    val onChipsGuideUsed: () -> Unit = {
+        if (!chipsGuideDone) {
+            chipsGuideDone = true
+            UiPrefs.setChipsGuideDone(context)
+        }
+    }
+    val onChipsSelected: () -> Unit = {
+        chipsDismissed = true
+        intentSearchOpen = false
+        intentFocused = false
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
+    val chipsMode = chipsBarMode(
+        firstEntry = chipsFirstEntry,
+        dismissedThisEntry = chipsDismissed,
+        searchOpen = intentSearchOpen || intentFocused || imeVisible,
+    )
+
     return AppCenterSearchBack(
         intentSearchOpenState, intentBarCollapsedEffective, verbChipsVisible,
-        onVerbChipsScroll
+        onVerbChipsScroll, chipsMode, chipsGuideDone, onChipsGuideUsed,
+        onChipsSelected
     )
 }
 
@@ -941,7 +985,8 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
             // 网格多露一行、已有行不跳。搜索态输入框在右上，
             // 不留带。
             val landscapeChipsBandDp by animateIntAsState(
-                targetValue = if (verbChipsVisible && !searching &&
+                targetValue = if (verbChipsVisible &&
+                    chipsBarShowsChips(chipsMode) &&
                     (presentVerbs.isNotEmpty() || aiApps.isNotEmpty())
                 ) 60 + if (intentChip != null) 44 else 0 else 0,
                 animationSpec = tween(
@@ -1208,7 +1253,18 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
     // 横屏搜索框固定右上（Bob 2026-12-28）：浮动键盘不报 inset，
     // 兜底抬升真机仍被挡，改整栏挂顶部、框贴右上，键盘停哪
     // 都不挡；其余状态底部栏口径不变。
-    val landscapeSearchTop = isLandscapeAc && !intentBarCollapsedEffective
+    val landscapeSearchTop = isLandscapeAc &&
+        (!intentBarCollapsedEffective || chipsMode == ChipsBarMode.SearchOnly)
+    // 展开态进字母 focus 先收键盘与签排（首进展开稿状态表）：
+    // 按住字母时底部回搜索态随 focus 下沉，不与键盘同屏。
+    LaunchedEffect(railFocusItem) {
+        if (railFocusItem != null && intentSearchOpen) {
+            intentSearchOpen = false
+            intentFocused = false
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }
+    }
     // 点选收起底部：分类签/搜索随同一 focus 下沉收起（见
     // bottomChipsCollapse/bottomSearchCollapse），不再整栏只淡。
     val bottomFocusState = rememberRailFocusState(
@@ -1251,17 +1307,23 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
                 }
                 }
             },
-            verbPresent = if (searching) emptyList() else presentVerbs,
+            verbPresent = presentVerbs,
             selectedVerb = selectedVerb,
             onSelectVerb = {
                 selectedVerb = it
                 if (it != null) aiSelected = false
+                // 选签收回搜索按钮（金点留痕）；查询一并清，
+                // 打字与点签同一入口同一结果不叠加。
+                onQueryFieldChange(TextFieldValue(""))
+                onChipsSelected()
             },
-            aiPresent = !searching && aiApps.isNotEmpty(),
+            aiPresent = aiApps.isNotEmpty(),
             aiSelected = aiSelected,
             onSelectAi = {
                 aiSelected = !aiSelected
                 if (aiSelected) selectedVerb = null
+                onQueryFieldChange(TextFieldValue(""))
+                onChipsSelected()
             },
             verbChipsVisible = verbChipsVisible,
             onClearFilterAndQuery = {
@@ -1306,12 +1368,19 @@ private fun androidx.compose.foundation.layout.BoxScope.AppCenterBottomBarSectio
             focusManager = focusManager,
             onOpenSettings = onOpenSettings,
             railFocusState = bottomFocusState,
+            chipsMode = chipsMode,
+            chipsGuideDone = chipsGuideDone,
+            onChipsGuideUsed = onChipsGuideUsed,
             modifier = Modifier
                 .align(
                     if (landscapeSearchTop) Alignment.TopCenter
                     else Alignment.BottomCenter
                 )
-                .fillMaxWidth()
+                .then(
+                    if (isLandscapeAc && !intentBarCollapsedEffective)
+                        Modifier.fillMaxSize()
+                    else Modifier.fillMaxWidth()
+                )
                 .then(
                     // 横屏搜索框留状态栏位（Bob 2026-12-29 真机重叠）：
                     // 不能用 statusBarsPadding——根 Box 里先组合的

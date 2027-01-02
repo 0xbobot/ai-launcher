@@ -230,6 +230,15 @@ try:
     data = open(path, encoding="utf-8", errors="replace").read()
 except Exception:
     data = ""
+# 首进展开后搜索按钮带 content-desc=搜索（竖屏右下/横屏二进右上
+# 同一节点），优先认它，不靠位置猜（齿轮也在右上）。
+for n in re.findall(r"<node[^>]*>", data):
+    if 'content-desc="搜索"' in n and 'clickable="true"' in n:
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        if b:
+            x1, y1, x2, y2 = map(int, b.groups())
+            print("%d %d" % ((x1 + x2) // 2, (y1 + y2) // 2))
+            sys.exit(0)
 best = None
 for n in re.findall(r"<node[^>]*>", data):
     if 'clickable="true"' not in n:
@@ -3252,6 +3261,81 @@ if [ "$UX_AC_OK" = 1 ]; then
   else
     ng "ux-rail-focus"
     log "ux rail focus: appcenter_rail node missing"
+  fi
+
+# --- 32j3. 分类筛选首进展开：首进方签在场/二进只剩搜索/点搜索
+# 展开/选签收回金点（标记隔离：先删两枚持久标记再走全程）---
+  adb shell am force-stop "$PKG" || true
+  sleep 1
+  adb shell "run-as $PKG sed -i '/chips_first_entry_done/d;/chips_guide_done/d' shared_prefs/ui_prefs.xml" || true
+  if ac_open_d3 ux_chips_first; then
+    shot "chips-first-entry"
+    if grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_first.xml" 2> /dev/null \
+        && grep -q 'resource-id="appcenter_bottom_search"' "$OUT/ux_chips_first.xml" 2> /dev/null; then
+      ok "ux-chips-first-entry"
+    else
+      ng "ux-chips-first-entry"
+    fi
+    # 离开应用中心写首进标记，再进只剩搜索按钮
+    adb shell input keyevent KEYCODE_BACK || true
+    sleep 2
+    if ac_open_d3 ux_chips_second; then
+      shot "chips-search-only"
+      if ! grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_second.xml" 2> /dev/null \
+          && grep -q 'resource-id="appcenter_bottom_search"' "$OUT/ux_chips_second.xml" 2> /dev/null; then
+        ok "ux-chips-search-only"
+      else
+        ng "ux-chips-search-only"
+      fi
+      # 点搜索展开方签＋输入
+      ux_tap_node ux_chips_second rid appcenter_bottom_search || true
+      sleep 2
+      ux_dump ux_chips_expanded
+      shot "chips-expanded"
+      if grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_expanded.xml" 2> /dev/null \
+          && grep -q 'resource-id="intent_input"' "$OUT/ux_chips_expanded.xml" 2> /dev/null; then
+        ok "ux-chips-expanded"
+      else
+        ng "ux-chips-expanded"
+      fi
+      # 点第一颗签：收回搜索按钮＋金点留痕
+      UX_CHIPS=$(ux_node ux_chips_expanded rid appcenter_bottom_chips || true)
+      if [ -n "$UX_CHIPS" ]; then
+        UX_CX=$(( $(echo "$UX_CHIPS" | cut -d' ' -f1) + 24 * DENSITY / 160 ))
+        UX_CY=$(( ($(echo "$UX_CHIPS" | cut -d' ' -f2) + $(echo "$UX_CHIPS" | cut -d' ' -f4)) / 2 ))
+        adb shell input tap "$UX_CX" "$UX_CY" || true
+        sleep 2
+      fi
+      ux_dump ux_chips_selected
+      shot "chips-selected-collapsed"
+      if ! grep -q 'resource-id="appcenter_bottom_chips"' "$OUT/ux_chips_selected.xml" 2> /dev/null \
+          && grep -q 'resource-id="appcenter_search_gold_dot"' "$OUT/ux_chips_selected.xml" 2> /dev/null; then
+        ok "ux-chips-selected-collapsed"
+      else
+        ng "ux-chips-selected-collapsed"
+      fi
+      # 清理：点搜索展开再点同一颗签取消筛选，回干净搜索态给后段
+      ux_tap_node ux_chips_selected rid appcenter_bottom_search || true
+      sleep 2
+      ux_dump ux_chips_reopen
+      UX_CHIPS=$(ux_node ux_chips_reopen rid appcenter_bottom_chips || true)
+      if [ -n "$UX_CHIPS" ]; then
+        UX_CX=$(( $(echo "$UX_CHIPS" | cut -d' ' -f1) + 24 * DENSITY / 160 ))
+        UX_CY=$(( ($(echo "$UX_CHIPS" | cut -d' ' -f2) + $(echo "$UX_CHIPS" | cut -d' ' -f4)) / 2 ))
+        adb shell input tap "$UX_CX" "$UX_CY" || true
+        sleep 2
+      fi
+      ux_dump ux_chips_cleaned
+    else
+      ng "ux-chips-search-only"
+      ng "ux-chips-expanded"
+      ng "ux-chips-selected-collapsed"
+    fi
+  else
+    ng "ux-chips-first-entry"
+    ng "ux-chips-search-only"
+    ng "ux-chips-expanded"
+    ng "ux-chips-selected-collapsed"
   fi
 # --- 32j. 意图输入与结果：点胶囊输 cal，结果行 + 清空钮落点 ---
   ux_dump ux_ac_intent0
