@@ -63,7 +63,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.bobot.ailauncher.ui.theme.AILauncherType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -971,23 +970,11 @@ private fun AppCenterColumnSection(p: AppCenterUiParams) {
                         translationY = railTranslation.translationPx
                     }
                     .nestedScroll(nested)
-                    .nestedScroll(remember {
-                        object : NestedScrollConnection {
-                            override fun onPreScroll(
-                                available: Offset,
-                                source: NestedScrollSource
-                            ): Offset {
-                                if (source == NestedScrollSource.UserInput) {
-                                    // available.y<0 内容上移（上滑）
-                                    onVerbChipsScroll(
-                                        -available.y,
-                                        listState.firstVisibleItemIndex == 0 &&
-                                            listState.firstVisibleItemScrollOffset == 0
-                                    )
-                                }
-                                return Offset.Zero
-                            }
-                        }
+                    .nestedScroll(rememberScrollDeltaConnection(
+                        onVerbChipsScroll
+                    ) {
+                        listState.firstVisibleItemIndex == 0 &&
+                            listState.firstVisibleItemScrollOffset == 0
                     }),
                 // v0.41.7：列表不再统一 padding（之前字母头用负 offset 伸进左留白，
                 // 在某些行渲染异常）；改为每项各自加正向 padding——应用行保持

@@ -12,8 +12,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -469,22 +467,11 @@ internal fun AppCenterLandscape(
                         .fillMaxWidth()
                         .weight(1f)
                         .nestedScroll(pullDownConnection)
-                        .nestedScroll(remember {
-                            object : NestedScrollConnection {
-                                override fun onPreScroll(
-                                    available: Offset,
-                                    source: NestedScrollSource
-                                ): Offset {
-                                    if (source == NestedScrollSource.UserInput) {
-                                        onListScrollDelta(
-                                            -available.y,
-                                            gridState.firstVisibleItemIndex == 0 &&
-                                                gridState.firstVisibleItemScrollOffset == 0
-                                        )
-                                    }
-                                    return Offset.Zero
-                                }
-                            }
+                        .nestedScroll(rememberScrollDeltaConnection(
+                            onListScrollDelta
+                        ) {
+                            gridState.firstVisibleItemIndex == 0 &&
+                                gridState.firstVisibleItemScrollOffset == 0
                         })
                 ) {
                 val results = searchResults

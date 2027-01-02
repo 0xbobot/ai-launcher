@@ -968,6 +968,34 @@ internal fun rememberPullDownConnection(
     }
 }
 
+/**
+ * 滚动增量上报连接（横竖屏共用）：用户输入的 onPreScroll
+ * 把增量（上滑为正）与是否到顶报给底部栏收起判定，不消费
+ * 滚动。回调与到顶判定走 rememberUpdatedState，恒读最新。
+ */
+@Composable
+internal fun rememberScrollDeltaConnection(
+    onScrollDelta: (Float, Boolean) -> Unit,
+    isAtTop: () -> Boolean,
+): NestedScrollConnection {
+    val onScrollDeltaState = rememberUpdatedState(onScrollDelta)
+    val isAtTopState = rememberUpdatedState(isAtTop)
+    return remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    // available.y<0 内容上移（上滑）
+                    onScrollDeltaState.value(-available.y, isAtTopState.value())
+                }
+                return Offset.Zero
+            }
+        }
+    }
+}
+
 /** 686 崩溃修复：吸顶轨段表构建抽出 AppCenterContent 降寄存器，口径不变。 */
 private fun buildAppCenterStickySections(
     dockApps: List<AppInfo>,
